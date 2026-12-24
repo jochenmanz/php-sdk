@@ -18,7 +18,7 @@ final readonly class RollingBackNested implements Slot
 {
     public function __construct(
         private NestedRollbackTicket $ticket,
-        public Active $active,
+        private Active $active,
     ) {}
 
     #[\Override]
@@ -31,6 +31,12 @@ final readonly class RollingBackNested implements Slot
     public function actor(): Actor
     {
         return $this->active->actor();
+    }
+
+    /** What is left after the rollback, or null when every enclosing turn has left meanwhile, and failed. */
+    public function rolledBack(): ?Active
+    {
+        return $this->active->isIdle() ? null : $this->active;
     }
 
     /** An enclosing turn that leaves poisons the activation, because the states it shares are being rolled back. */

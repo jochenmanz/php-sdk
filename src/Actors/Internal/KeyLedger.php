@@ -146,7 +146,7 @@ final class KeyLedger
     ): SharedTurn|PoisonedTurn|NestedRollbackTicket|SettleTicket {
         $slot = $this->requireSlot($ticket, Slot::class, 'leaveTurn');
         if (!$slot instanceof Active) {
-            // A nested turn is still rolling back the states that this turn shares.
+            // Another turn is still committing or rolling back the states that this turn shares.
             $this->unwind($ticket);
 
             return new PoisonedTurn();
@@ -154,11 +154,14 @@ final class KeyLedger
 
         $left = $slot->withoutTurn($ticket->turnId);
 
-        return $left->isIdle()
-            ? $this->leaveOutermostTurn($ticket->key, $left, $exit)
-            : $this->leaveNestedTurn($ticket->key, $left, $exit);
+        $isNested = array_key_exists($left->outermostTurn, $left->openTurns);
+
+        return $isNested && !($ticket->isDeactivationTurn && $exit === TurnExit::Threw)
+            ? $this->leaveNestedTurn($ticket->key, $left, $exit)
+            : $this->leaveUnenclosedTurn($ticket, $left, $exit);
     }
 
+    /** The outermost turn commits for this one, and learns of its failure as the answer to its own call. */
     private function leaveNestedTurn(
         string $key,
         Active $left,
@@ -176,19 +179,23 @@ final class KeyLedger
         return $left->retention === Retention::Poison ? new PoisonedTurn() : new SharedTurn();
     }
 
-    /** After a failed turn, there is nothing to roll back: the activation is forgotten together with its states. */
-    private function leaveOutermostTurn(string $key, Active $left, TurnExit $exit): SettleTicket|PoisonedTurn
+    /**
+     * The outermost turn, one that it left behind, or a failed deactivation. No other turn commits for it or learns of its
+     * failure. So it commits before it answers, or takes the open turns down with it. The activation is then forgotten
+     * together with its states, and there is nothing to roll back.
+     */
+    private function leaveUnenclosedTurn(TurnTicket $ticket, Active $left, TurnExit $exit): SettleTicket|PoisonedTurn
     {
         if ($exit === TurnExit::Threw || $left->retention === Retention::Poison) {
-            $this->vacate($key);
+            $this->unwind($ticket);
 
             return new PoisonedTurn();
         }
 
-        $ticket = new SettleTicket($key, $left->states);
-        $this->slots[$key] = new Settling($ticket, $left);
+        $settle = new SettleTicket($ticket->key, $left->states);
+        $this->slots[$ticket->key] = new Settling($settle, $left);
 
-        return $ticket;
+        return $settle;
     }
 
     /**
@@ -197,32 +204,19 @@ final class KeyLedger
     // @mago-expect lint:no-boolean-flag-parameter — outcome of the finished phase
     public function finishNestedRollback(NestedRollbackTicket $ticket, bool $ok): void
     {
-        $active = $this->requireSlot($ticket, RollingBackNested::class, 'finishNestedRollback')->active;
-        if ($active->isIdle()) {
-            // Every enclosing turn has left during the rollback, and failed.
-            $this->vacate($ticket->key);
-
-            return;
-        }
-
-        $this->slots[$ticket->key] = $ok ? $active : $active->withRetentionRaisedTo(Retention::Poison);
+        $slot = $this->requireSlot($ticket, RollingBackNested::class, 'finishNestedRollback');
+        $this->continueWith($ticket->key, $ok ? $slot->rolledBack() : $slot->unwound($ticket));
     }
 
     /**
-     * The states are committed. After a failed commit, {@see unwind()} forgets the activation instead.
+     * The states are committed. After a failed commit, {@see unwind()} forgets the activation, or poisons it for the turns
+     * that are still open.
      *
      * @throws IllegalStateTransition When the ticket is stale
      */
     public function finishSettle(SettleTicket $ticket): void
     {
-        $active = $this->requireSlot($ticket, Settling::class, 'finishSettle')->active;
-        if ($active->retention === Retention::Keep) {
-            $this->slots[$ticket->key] = $active;
-
-            return;
-        }
-
-        $this->vacate($ticket->key);
+        $this->continueWith($ticket->key, $this->requireSlot($ticket, Settling::class, 'finishSettle')->committed());
     }
 
     /**
@@ -290,14 +284,7 @@ final class KeyLedger
             return;
         }
 
-        $remaining = $slot->unwound($ticket);
-        if ($remaining === null) {
-            $this->vacate($ticket->key);
-
-            return;
-        }
-
-        $this->slots[$ticket->key] = $remaining;
+        $this->continueWith($ticket->key, $slot->unwound($ticket));
     }
 
     public function slot(string $key): ?Slot
@@ -334,8 +321,15 @@ final class KeyLedger
         return new TurnTicket($key, $turnId, $active->reference, $active->actor(), $isDeactivationTurn);
     }
 
-    private function vacate(string $key): void
+    /** @param ?Slot $next null when the key becomes vacant */
+    private function continueWith(string $key, ?Slot $next): void
     {
+        if ($next !== null) {
+            $this->slots[$key] = $next;
+
+            return;
+        }
+
         $actor = $this->slot($key)?->actor();
         if ($actor !== null) {
             unset($this->holders[$actor]);

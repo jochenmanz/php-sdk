@@ -12,6 +12,7 @@ use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\Transport\SidecarTransport;
+use Dapr\Concurrency\Concurrent;
 use Dapr\Tests\Mocks\ScheduleExplorer;
 use Fiber;
 use GuzzleHttp\Promise\FulfilledPromise;
@@ -68,6 +69,7 @@ final class ScheduledActor extends Actor implements ScheduledActorApi
     public static int $mostRunning = 0;
     public static int $mostDeactivations = 0;
     public static ?Closure $callItself = null;
+    public static bool $failsToDeactivate = false;
 
     private int $deactivations = 0;
 
@@ -83,6 +85,9 @@ final class ScheduledActor extends Actor implements ScheduledActorApi
         self::$mostDeactivations = max(self::$mostDeactivations, ++$this->deactivations);
         $this->state(ScheduledState::class)->goodbye = new SlowText('saved');
         ScheduleExplorer::pause();
+        if (self::$failsToDeactivate) {
+            throw new RuntimeException('fails after it has written');
+        }
     }
 
     #[\Override]
@@ -136,7 +141,7 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
     /**
      * Each call writes the property that it is named after.
      *
-     * @return iterable<string, array{calls: array<string, array{0: string, 1?: string}>, statuses: list<int>, keepActive?: bool, refusesSave?: bool, abandons?: bool, together?: int}>
+     * @return iterable<string, array{calls: array<string, array{0: string, 1?: string}>, statuses: list<int>, keepActive?: bool, refusesSave?: bool, abandons?: bool, together?: int, failsToDeactivate?: bool}>
      */
     public static function calls(): iterable
     {
@@ -149,7 +154,7 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         ];
         yield 'two calls of one chain' => [
             'calls' => ['a' => ['write', 'chain'], 'b' => ['write', 'chain']],
-            'statuses' => [200, 503],
+            'statuses' => [200, 500, 503], // 500 when one ends while the other is being saved, and cannot wait
             'together' => 2,
         ];
         yield 'a save that the sidecar refuses' => [
@@ -164,8 +169,14 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         ];
         yield 'a call and a deactivation' => [
             'calls' => ['a' => ['write', 'chain a'], 'goodbye' => ['deactivate']],
-            'statuses' => [200, 503],
+            'statuses' => [200, 500, 503],
             'keepActive' => true,
+        ];
+        yield 'a call and a failed deactivation' => [
+            'calls' => ['a' => ['write', 'chain a'], 'deactivation' => ['deactivate']],
+            'statuses' => [200, 500, 503],
+            'keepActive' => true,
+            'failsToDeactivate' => true,
         ];
         yield 'two deactivations' => [
             'calls' => ['goodbye' => ['deactivate'], 'goodbye again' => ['deactivate']],
@@ -205,11 +216,13 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         bool $refusesSave = false,
         bool $abandons = false,
         int $together = 1,
+        bool $failsToDeactivate = false,
     ): void {
         $seen = [];
         ScheduledActor::$running = ScheduledActor::$mostRunning = ScheduledActor::$mostDeactivations = 0;
         $orders = ScheduleExplorer::explore(
-            function () use ($calls, $keepActive, $refusesSave): array {
+            function () use ($calls, $keepActive, $refusesSave, $failsToDeactivate): array {
+                ScheduledActor::$failsToDeactivate = $failsToDeactivate;
                 $this->store = ['a' => ['text' => 'before']];
                 $this->app = $this->app($keepActive);
                 ScheduledActor::$callItself = fn(): ResponseInterface => $this->send('writeAndFail', 'nested', 'chain');
@@ -223,10 +236,13 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
 
                 return $sent;
             },
-            function (array $answers, string $order) use (&$seen): void {
+            function (array $answers, string $order) use (&$seen, $together): void {
                 $seen = [...$seen, ...array_values($answers)];
                 $this->refusesNextSave = false;
                 foreach (['a', 'b'] as $key) {
+                    if ($together > 1 && ($answers[$key] ?? null) === 500) {
+                        continue; // The other call may have saved what they share.
+                    }
                     self::assertSame(
                         ($answers[$key] ?? null) === 200 ? 'saved' : ['a' => 'before', 'b' => null][$key],
                         $this->store[$key]['text'] ?? null,
@@ -258,6 +274,48 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         self::assertSame($statuses, $seen, "In {$orders} orders");
         self::assertSame($together, ScheduledActor::$mostRunning, 'Calls that ran at the same time');
         self::assertLessThanOrEqual(1, ScheduledActor::$mostDeactivations, 'onDeactivation() runs once');
+    }
+
+    public function testAnOverlappingCallWaitsWhileAnotherOneIsSaved(): void
+    {
+        $this->app = $this->app(keepActive: true);
+        self::assertSame(200, $this->send('read')->getStatusCode());
+
+        $statuses = Concurrent::all(
+            fn(): int => $this->send('write', 'a', 'chain')->getStatusCode(),
+            fn(): int => $this->send('write', 'b', 'chain')->getStatusCode(),
+        );
+
+        self::assertSame([200, 200], $statuses);
+        self::assertSame(['a' => ['text' => 'saved'], 'b' => ['text' => 'saved']], $this->store);
+    }
+
+    /** The sidecar answers a call at once, so what it reported as saved must not depend on calls that go on. */
+    public function testACallThatSucceededKeepsItsWriteWhenAnOverlappingCallFailsLater(): void
+    {
+        $this->app = $this->app(keepActive: true);
+        $calls = array_map(
+            fn(string $method, string $key): Fiber => new Fiber(
+                fn(): int => $this->send($method, $key, 'chain')->getStatusCode(),
+            ),
+            ['write', 'write', 'writeAndFail'],
+            ['a', 'b', 'nested'],
+        );
+        $calls[0]->start();
+        $calls[0]->resume(); // activated, and has written
+        $calls[1]->start();
+        $calls[2]->start();
+
+        foreach ([200, 200, 500] as $call => $status) {
+            while (!$calls[$call]->isTerminated()) {
+                $calls[$call]->resume();
+            }
+            self::assertSame($status, $calls[$call]->getReturn());
+        }
+
+        self::assertSame(['text' => 'saved'], $this->store['a'] ?? null);
+        self::assertSame(['text' => 'saved'], $this->store['b'] ?? null);
+        self::assertEquals($this->store, array_filter(json_decode((string) $this->send('read')->getBody(), true)));
     }
 
     /** @return iterable<string, array{Closure(Fiber): void}> what happens to a nested call that waits after its write */

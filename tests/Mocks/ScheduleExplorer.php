@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Tests\Mocks;
 
 use Closure;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Scheduler;
 use Fiber;
 use LogicException;
 use WeakReference;
@@ -14,9 +16,14 @@ use WeakReference;
  */
 final class ScheduleExplorer
 {
-    /** Lets the other calls go on. Does nothing outside of an explored call. */
+    /** Lets the other calls go on. Does nothing outside of an explored call or a task. */
     public static function pause(): void
     {
+        if (Scheduler::get()->suspendable() !== null) {
+            Concurrent::delay(0.01);
+
+            return;
+        }
         if (Fiber::getCurrent() !== null) {
             Fiber::suspend();
         }

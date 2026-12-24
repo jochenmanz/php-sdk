@@ -305,7 +305,7 @@ class Order implements \JsonSerializable
 
 **Arrays of objects in state objects.** After loading, such a property holds plain arrays, and after you add an object, a mix of both.
 Convert it before you use the elements:
-`array_map(fn(Line|array $line) => is_array($line) ? Line::fromArray($line) : $line, $this->state->lines)`. In the same way, a
+`array_map(fn(Line|array $line) => is_array($line) ? Line::fromArray($line) : $line, $this->state(CartState::class)->lines)`. In the same way, a
 proxy method that returns an `array` gives you decoded JSON.
 
 **Classes stored as text or a number.** `fromArray()` receives arrays only. If your class writes itself as a single value,
@@ -705,7 +705,7 @@ What behaves differently:
 | After `unset($state->count)`, reading the property gave the value that was still stored. | It throws until the deletion is saved. After that, the property has its default. |
 | Assigning a property that the class does not declare, for example because of a typing error, threw an exception. | PHP only reports a deprecation, and the value is not saved. |
 
-Properties that are `readonly` or have hooks are refused. As in all of 2.0, an `array` property holds decoded JSON after loading.
+Properties that are `readonly` or have hooks are refused, except those that only compute a value from others. As in all of 2.0, an `array` property holds decoded JSON after loading.
 Dapr shortens long fractions, so store decimals as strings.
 
 If an actor method throws, all its unsaved changes are rolled back, including those of nested calls in the same PHP process.

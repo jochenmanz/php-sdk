@@ -241,7 +241,10 @@ class ActorLifecycleTest extends TestCase
     {
         $saved = [];
         foreach ($this->sidecar->requests as $request) {
-            if ($request->method === 'POST' && preg_match('~^/v1\.0/actors/(.+)/state$~', $request->path, $actor) === 1) {
+            if (
+                $request->method === 'POST'
+                && preg_match('~^/v1\.0/actors/(.+)/state$~', $request->path, $actor) === 1
+            ) {
                 $saved[$actor[1]] = $request->json()[0]['request']['value'];
             }
         }

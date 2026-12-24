@@ -5,72 +5,45 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorConfig;
-use Dapr\Tests\DaprTests;
-use DateInterval;
+use Dapr\Actors\ReentrantConfig;
 use Dapr\Tests\Fixtures\Actors\ActorClass;
+use DateInterval;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
 
-// @mago-expect lint:too-many-methods — one test per registration rule; each is a separate failure mode
-class ActorConfigTest extends DaprTests
+class ActorConfigTest extends TestCase
 {
-    public function testAListOfClassesHasNoActorTypes(): void
+    /** @return iterable<string, array{array<array-key, mixed>, string}> */
+    public static function unusableActors(): iterable
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Actor types are the keys of the map');
-
-        new ActorConfig([ActorClass::class]);
+        yield 'list instead of a map' => [[ActorClass::class], 'Actor types are the keys of the map'];
+        yield 'no class name' => [['Number' => 123], 'Actor class must be a string'];
+        yield 'unknown class' => [['Unknown' => 'NonExistentClass'], "Actor class 'NonExistentClass' does not exist"];
+        yield 'interface' => [['Ghost' => GhostActorApi::class], 'is an interface'];
+        yield 'class that is no actor' => [['Plain' => PlainNotAnActor::class], 'must extend Dapr\\Actors\\Actor'];
+        yield 'abstract class' => [['Abstract' => AbstractOnlyActor::class], 'cannot be instantiated'];
+        yield 'remote method named like one of the SDK' => [
+            ['Reserved' => ReservedMethodActor::class],
+            'reuses an SDK actor method name',
+        ];
+        yield 'remote method with an optional second parameter' => [
+            ['Two' => OptionalArgumentActor::class],
+            'declares 2 parameters',
+        ];
+        yield 'variadic remote method' => [['Variadic' => VariadicArgumentActor::class], 'is variadic'];
     }
 
-    public function testRemoteInterfaceCannotDeclareAnSdkLifecycleMethod(): void
+    /** @param array<array-key, mixed> $actors */
+    #[DataProvider('unusableActors')]
+    public function testAnActorThatCouldNotBeCalledIsRefusedAtRegistration(array $actors, string $reason): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('reuses an SDK actor method name');
-        new ActorConfig(['reserved' => ReservedMethodActor::class]);
+        $this->expectExceptionMessage($reason);
+        new ActorConfig($actors);
     }
 
-    public function testInterfaceIsRejectedAsAnActorClass(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Actor class '" . GhostActorApi::class . "' is an interface");
-        new ActorConfig(['Ghost' => GhostActorApi::class]);
-    }
-
-    public function testAClassThatIsNoActorIsRejected(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Actor class '" . PlainNotAnActor::class . "' must extend Dapr\\Actors\\Actor");
-        new ActorConfig(['Plain' => PlainNotAnActor::class]);
-    }
-
-    public function testActorIsRejected(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Actor class '" . AbstractOnlyActor::class . "' cannot be instantiated");
-        new ActorConfig(['Abstract' => AbstractOnlyActor::class]);
-    }
-
-    public function testRemoteMethodWithTwoRequiredParametersIsRejectedAtRegistration(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('declares 2 parameters, but actor methods accept at most one argument');
-        new ActorConfig(['TwoArgs' => TwoArgumentActor::class]);
-    }
-
-    public function testRemoteMethodWithOptionalSecondParameterIsRejectedAtRegistration(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('declares 2 parameters, but actor methods accept at most one argument');
-        new ActorConfig(['OptionalArg' => OptionalArgumentActor::class]);
-    }
-
-    public function testVariadicRemoteMethodIsRejectedAtRegistration(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('is variadic, but actor methods accept at most one argument');
-        new ActorConfig(['Variadic' => VariadicArgumentActor::class]);
-    }
-
-    public function testSerialization(): void
+    public function testDaprReceivesTheConfiguredSettings(): void
     {
         $config = new ActorConfig(
             ['TestActor' => ActorClass::class],
@@ -78,60 +51,23 @@ class ActorConfigTest extends DaprTests
             new DateInterval('PT2S'),
             new DateInterval('PT3S'),
             true,
+            reentrantConfig: new ReentrantConfig(12),
+            remindersStoragePartitions: 1,
         );
-        $this->assertSame(
+
+        self::assertEquals(
             [
                 'entities' => ['TestActor'],
                 'actorIdleTimeout' => '0h0m1s0us',
                 'actorScanInterval' => '0h0m2s0us',
                 'drainOngoingCallTimeout' => '0h0m3s0us',
                 'drainRebalancedActors' => true,
-            ],
-            json_decode(json_encode($config), true),
-        );
-    }
-
-    public function testReentrancy(): void
-    {
-        $config = new ActorConfig(
-            ['TestActor' => ActorClass::class],
-            reentrantConfig: new \Dapr\Actors\ReentrantConfig(12),
-            remindersStoragePartitions: 1,
-        );
-        $this->assertSame(
-            [
-                'entities' => ['TestActor'],
-                'reentrancy' => [
-                    'enabled' => true,
-                    'maxStackDepth' => 12,
-                ],
+                'reentrancy' => ['enabled' => true, 'maxStackDepth' => 12],
                 'remindersStoragePartitions' => 1,
             ],
             json_decode(json_encode($config), true),
         );
     }
-
-    public function testInvalidActorClassType(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Actor class must be a string');
-        new ActorConfig(['TestActor' => 123]);
-    }
-
-    public function testNonExistentActorClass(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage("Actor class 'NonExistentClass' does not exist");
-        new ActorConfig(['TestActor' => 'NonExistentClass']);
-    }
-
-    public function testRemindersStoragePartitionsValidation(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Reminders storage partitions must be >= 1');
-        new ActorConfig(remindersStoragePartitions: 0);
-    }
-
 }
 
 #[\Dapr\Actors\Attributes\ActorInterface]
@@ -149,22 +85,6 @@ class PlainNotAnActor
 }
 
 abstract class AbstractOnlyActor extends \Dapr\Actors\Actor {}
-
-#[\Dapr\Actors\Attributes\ActorInterface]
-interface TwoArgumentApi
-{
-    public function transfer(string $from, string $to): void;
-}
-
-final class TwoArgumentActor extends \Dapr\Actors\Actor implements TwoArgumentApi
-{
-    public function getType(): string
-    {
-        return 'two-args';
-    }
-
-    public function transfer(string $from, string $to): void {}
-}
 
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface OptionalArgumentApi

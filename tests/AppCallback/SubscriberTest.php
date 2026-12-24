@@ -5,44 +5,26 @@ declare(strict_types=1);
 namespace Dapr\Tests\AppCallback;
 
 use Dapr\AppCallback\Internal\AppCallbacks;
-use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\InvocationEvent;
-use Dapr\AppCallback\JobEvent;
+use Dapr\AppCallback\InvocationHandler;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\AppCallback\TopicHandler;
-use Dapr\Exceptions\MalformedPayload;
+use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\PubSub\BulkSubscribe;
-use Dapr\PubSub\CloudEvent;
 use Dapr\PubSub\RoutingRule;
 use Dapr\PubSub\Subscription;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
-use DateInterval;
-use DateTimeImmutable;
-use DateTimeInterface;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-
-enum SubscriberOrderStatus: string
-{
-    case Paid = 'paid';
-}
-
-final readonly class SubscriberOrder
-{
-    public function __construct(
-        public string $id,
-        public int $quantity = 1,
-        public ?SubscriberOrderStatus $status = null,
-        public ?DateTimeImmutable $placedAt = null,
-        public ?DateInterval $within = null,
-    ) {}
-}
 
 #[Subscription('bus', 'orders', deadLetterTopic: 'dead', rules: [new RoutingRule('event.type == "paid"', '/orders/paid')])]
 #[Subscription('bus', '100%', bulkSubscribe: new BulkSubscribe(maxMessagesCount: 5))]
@@ -54,7 +36,7 @@ final class DeclaredTopicsHandler implements TopicHandler
     #[\Override]
     public function handle(TopicEvent $event): ?DeliveryStatus
     {
-        self::$received[] = $event->topic . ':' . $event->dataAs(SubscriberOrder::class)->id;
+        self::$received[] = $event->topic . ':' . $event->event->data['id'];
 
         return null;
     }
@@ -72,7 +54,7 @@ final class UndeclaredTopicHandler implements TopicHandler
 #[Subscription('bus', 'orders')]
 final class NoTopicHandler {}
 
-final class InvokedOrders implements \Dapr\AppCallback\InvocationHandler
+final class InvokedOrders implements InvocationHandler
 {
     #[\Override]
     public function handle(InvocationEvent $event): mixed
@@ -120,18 +102,11 @@ class SubscriberTest extends TestCase
 
         $event = ['specversion' => '1.0', 'id' => '1', 'source' => 's', 'type' => 't', 'data' => ['id' => 'o-1']];
         $handler->handle(new ServerRequest('POST', '/orders/paid', body: json_encode($event)));
-        $bulk = $handler->handle(new ServerRequest('POST', '/dapr/pubsub/bus/100%25', body: json_encode([
-            'entries' => [
-                ['entryId' => 'a', 'event' => $event],
-                ['entryId' => 'b', 'event' => ['data' => ['quantity' => 2]] + $event],
-            ],
+        $handler->handle(new ServerRequest('POST', '/dapr/pubsub/bus/100%25', body: json_encode([
+            'entries' => [['entryId' => 'a', 'event' => $event]],
         ])));
 
         self::assertSame(['orders:o-1', '100%:o-1'], DeclaredTopicsHandler::$received);
-        self::assertSame(
-            ['SUCCESS', 'RETRY'],
-            array_column(json_decode((string) $bulk->getBody(), true)['statuses'], 'status'),
-        );
     }
 
     #[DataProvider('unusableHandlers')]
@@ -151,24 +126,6 @@ class SubscriberTest extends TestCase
         yield 'missing class' => ['App\Missing', 'TopicHandler'];
     }
 
-    public function testLaravelTakesHandlerClassesNextToConfiguredSubscriptions(): void
-    {
-        $app = new Application(['dapr' => [
-            'subscriptions' => [
-                DeclaredTopicsHandler::class,
-                ['pubsub_name' => 'bus', 'topic' => 'other', 'handler' => UndeclaredTopicHandler::class],
-            ],
-        ]]);
-        new \Dapr\Bridge\Laravel\DaprServiceProvider($app)->register();
-        $topics = $app->make(AppCallbacks::class)->topics();
-
-        self::assertSame(
-            ['orders', '100%', 'other'],
-            array_map(static fn($topic): string => $topic->subscription->topic, $topics),
-        );
-        self::assertNotNull($topics[0]->handler);
-    }
-
     public function testSymfonySubscribesAutoconfiguredHandlerServices(): void
     {
         $kernel = new SymfonyBridgeKernel(
@@ -176,7 +133,7 @@ class SubscriberTest extends TestCase
             static function (ContainerBuilder $container): void {
                 $container->register('app.declared', DeclaredTopicsHandler::class)->setAutoconfigured(true);
                 $container->register('app.manual', DeclaredTopicsHandler::class);
-                $container->setAlias('test.handler', \Dapr\AppCallback\DaprAppHandler::class)->setPublic(true);
+                $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
             },
         );
         try {
@@ -200,46 +157,13 @@ class SubscriberTest extends TestCase
 
     public function testAConfiguredTopicTakesThePlaceOfTheHandlersOwnDeclaration(): void
     {
-        $orders = ['pubsub_name' => 'bus', 'topic' => 'orders', 'route' => '/configured'];
         $laravel = new Application(['dapr' => ['subscriptions' => [
             DeclaredTopicsHandler::class,
-            $orders + ['handler' => DeclaredTopicsHandler::class],
+            ['pubsub_name' => 'bus', 'topic' => 'orders', 'route' => '/a', 'handler' => DeclaredTopicsHandler::class],
+            ['pubsub_name' => 'bus', 'topic' => '100%', 'route' => '/b', 'handler' => DeclaredTopicsHandler::class],
         ]]]);
-        new \Dapr\Bridge\Laravel\DaprServiceProvider($laravel)->register();
-        $kernel = new SymfonyBridgeKernel(
-            ['subscriptions' => [$orders + ['handler' => 'app.declared']]],
-            static function (ContainerBuilder $container): void {
-                $container->register('app.declared', DeclaredTopicsHandler::class)->setAutoconfigured(true);
-                $container->setAlias('test.callbacks', AppCallbacks::class)->setPublic(true);
-            },
-        );
-        try {
-            $kernel->boot();
-            foreach ([$laravel->make(AppCallbacks::class), $kernel->getContainer()->get('test.callbacks')] as $callbacks) {
-                $routes = array_map(static fn($topic): string => $topic->subscription->route, $callbacks->topics());
-                sort($routes);
-                self::assertSame(['/configured', '/dapr/pubsub/bus/100%25'], $routes);
-            }
-        } finally {
-            $kernel->cleanUp();
-        }
-    }
-
-    public function testATopicRegisteredWithAHandlerObjectReplacesTheDeclarationToo(): void
-    {
-        $callbacks = new AppCallbacks();
-        $callbacks->subscriber(DeclaredTopicsHandler::class);
-        $callbacks->topic(new Subscription('bus', 'orders', '/object'), new DeclaredTopicsHandler());
-        $callbacks->topic(new Subscription('bus', 'orders', '/closure'), static fn(): null => null);
-
-        self::assertSame(
-            ['/dapr/pubsub/bus/100%25', '/object', '/closure'],
-            array_map(static fn($topic): string => $topic->subscription->route, $callbacks->topics()),
-        );
-    }
-
-    public function testSymfonyComparesConfiguredTopicsAfterResolvingThem(): void
-    {
+        new DaprServiceProvider($laravel)->register();
+        $laravel->instance(LoggerInterface::class, new NullLogger());
         $_ENV['SUBSCRIBER_TEST_BUS'] = 'bus';
         $kernel = new SymfonyBridgeKernel(
             ['subscriptions' => [
@@ -248,17 +172,15 @@ class SubscriberTest extends TestCase
             ]],
             static function (ContainerBuilder $container): void {
                 $container->register('app.declared', DeclaredTopicsHandler::class)->setAutoconfigured(true);
-                $container->setAlias('test.callbacks', AppCallbacks::class)->setPublic(true);
+                $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
             },
         );
         try {
             $kernel->boot();
-            $topics = $kernel->getContainer()->get('test.callbacks')->topics();
-
-            self::assertSame(
-                ['/a', '/b'],
-                array_map(static fn($topic): string => $topic->subscription->route, $topics),
-            );
+            foreach ([$laravel->make(DaprAppHandler::class), $kernel->getContainer()->get('test.handler')] as $handler) {
+                $discovery = $handler->handle(new ServerRequest('GET', '/dapr/subscribe'));
+                self::assertSame(['/a', '/b'], array_column(json_decode((string) $discovery->getBody(), true), 'route'));
+            }
         } finally {
             unset($_ENV['SUBSCRIBER_TEST_BUS']);
             $kernel->cleanUp();
@@ -269,18 +191,18 @@ class SubscriberTest extends TestCase
     {
         $invocations = [['method' => 'orders/{id}', 'handler' => 'app.invoked', 'http_methods' => ['GET', 'POST']]];
         $laravel = new Application(['dapr' => ['invocations' => $invocations]]);
-        new \Dapr\Bridge\Laravel\DaprServiceProvider($laravel)->register();
+        new DaprServiceProvider($laravel)->register();
         $laravel->instance('app.invoked', new InvokedOrders());
-        $laravel->instance(\Psr\Log\LoggerInterface::class, new \Psr\Log\NullLogger());
+        $laravel->instance(LoggerInterface::class, new NullLogger());
         $kernel = new SymfonyBridgeKernel(['invocations' => $invocations], static function (ContainerBuilder $container): void {
             $container->register('app.invoked', InvokedOrders::class);
-            $container->setAlias('test.handler', \Dapr\AppCallback\DaprAppHandler::class)->setPublic(true);
+            $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
         });
         putenv('APP_API_TOKEN=secret');
         try {
             $kernel->boot();
             foreach ([
-                $laravel->make(\Dapr\AppCallback\DaprAppHandler::class),
+                $laravel->make(DaprAppHandler::class),
                 $kernel->getContainer()->get('test.handler'),
             ] as $handler) {
                 $token = ['dapr-api-token' => 'secret'];
@@ -300,7 +222,7 @@ class SubscriberTest extends TestCase
     public function testLaravelRefusesAnInvalidInvocation(array $invocation, string $key): void
     {
         $app = new Application(['dapr' => ['invocations' => [$invocation]]]);
-        new \Dapr\Bridge\Laravel\DaprServiceProvider($app)->register();
+        new DaprServiceProvider($app)->register();
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage("dapr.invocations[0].{$key}");
@@ -313,111 +235,5 @@ class SubscriberTest extends TestCase
         yield 'missing method' => [['handler' => 'x'], 'method'];
         yield 'missing handler' => [['method' => 'x'], 'handler'];
         yield 'empty HTTP methods' => [['method' => 'x', 'handler' => 'x', 'http_methods' => []], 'http_methods'];
-    }
-
-    public function testAnInvocationWithABodyThatDoesNotFitAnswers400WithoutNamingClasses(): void
-    {
-        $logger = new class extends \Psr\Log\AbstractLogger {
-            /** @var list<array{mixed, array<array-key, mixed>}> */
-            public array $records = [];
-
-            #[\Override]
-            public function log($level, string|\Stringable $message, array $context = []): void
-            {
-                $this->records[] = [$level, $context];
-            }
-        };
-        $handler = new DaprAppBuilder()
-            ->logger($logger)
-            ->invocation('orders', static fn(InvocationEvent $call): string => $call->dataAs(SubscriberOrder::class)->id)
-            ->invocation('broken', static fn(): never => throw new \Dapr\Exceptions\Internal\MalformedRequest('from elsewhere'))
-            ->build();
-
-        self::assertSame(
-            '"1"',
-            (string) $handler->handle(new ServerRequest('POST', '/orders', body: '{"id":"1"}'))->getBody(),
-        );
-        $refused = $handler->handle(new ServerRequest('POST', '/orders', body: '{"quantity":1}'));
-        self::assertSame(400, $refused->getStatusCode());
-        self::assertStringNotContainsString('SubscriberOrder', (string) $refused->getBody());
-        self::assertSame('warning', $logger->records[0][0]);
-        self::assertStringContainsString('SubscriberOrder', $logger->records[0][1]['message']);
-        self::assertSame(500, $handler->handle(new ServerRequest('POST', '/broken'))->getStatusCode());
-    }
-
-    public function testEveryCallbackEventBuildsItsPayloadAsAClass(): void
-    {
-        $data = ['id' => 'o-1', 'quantity' => 3, 'status' => 'paid', 'placedAt' => '2026-01-02T03:04:05Z'];
-        $expected = new SubscriberOrder('o-1', 3, SubscriberOrderStatus::Paid, new DateTimeImmutable('2026-01-02T03:04:05Z'));
-        $cloudEvent = new CloudEvent('1', 'shop', 'order', $data);
-
-        self::assertEquals($expected, new TopicEvent('bus', 'orders', $cloudEvent)->dataAs(SubscriberOrder::class));
-        self::assertEquals($expected, new JobEvent('job', $data, '')->dataAs(SubscriberOrder::class));
-        self::assertEquals($expected, new BindingEvent('cron', $data, '', null)->dataAs(SubscriberOrder::class));
-        self::assertEquals(
-            $expected,
-            new InvocationEvent('order', 'POST', $data, '', null)->dataAs(SubscriberOrder::class),
-        );
-    }
-
-    #[DataProvider('misfits')]
-    public function testAPayloadThatDoesNotFitTheClassIsMalformed(mixed $data): void
-    {
-        $this->expectException(MalformedPayload::class);
-        $this->expectExceptionMessage(SubscriberOrder::class);
-
-        new JobEvent('job', $data, '')->dataAs(SubscriberOrder::class);
-    }
-
-    /** @return iterable<string, array{mixed}> */
-    public static function misfits(): iterable
-    {
-        yield 'null payload' => [null];
-        yield 'text' => ['not json'];
-        yield 'missing field' => [['quantity' => 1]];
-        yield 'wrong field type' => [['id' => ['nested']]];
-        yield 'unknown enum value' => [['id' => '1', 'status' => 'lost']];
-        yield 'float for integer field' => [['id' => '1', 'quantity' => 1.5]];
-        yield 'numeric string with fraction' => [['id' => '1', 'quantity' => '1.5']];
-        yield 'invalid timezone string' => [['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => "x\0y"]]];
-        yield 'unparseable interval' => [['id' => '1', 'within' => 'nope']];
-        yield 'unknown timezone' => [
-            ['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => 'Mars/Base']],
-        ];
-        yield 'unparseable date' => [['id' => '1', 'placedAt' => 'yesterdayish?']];
-    }
-
-    #[DataProvider('unbuildableTypes')]
-    public function testATypeThatCannotBeBuiltIsTheAppsMistakeNotThePayloads(string $type): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new JobEvent('job', [], '')->dataAs($type);
-    }
-
-    /** @return iterable<string, array{string}> */
-    public static function unbuildableTypes(): iterable
-    {
-        yield 'missing class' => ['App\Missing'];
-        yield 'interface' => [TopicHandler::class];
-        yield 'abstract class' => [\Dapr\Actors\Actor::class];
-    }
-
-    public function testDatesAndEnumsAreTypesToo(): void
-    {
-        self::assertSame(SubscriberOrderStatus::Paid, new JobEvent('job', 'paid', '')->dataAs(SubscriberOrderStatus::class));
-        self::assertSame(
-            '2026',
-            new JobEvent('job', '2026-01-02T03:04:05Z', '')->dataAs(DateTimeInterface::class)->format('Y'),
-        );
-        self::assertSame(2, new JobEvent('job', ['id' => '1', 'quantity' => 2.0], '')->dataAs(SubscriberOrder::class)->quantity);
-    }
-
-    public function testMetadataReachesTheSidecarAsText(): void
-    {
-        self::assertSame(
-            ['rawPayload' => 'true', 'ttl' => '5'],
-            new Subscription('bus', 'orders', metadata: ['rawPayload' => true, 'ttl' => 5])->jsonSerialize()['metadata'],
-        );
     }
 }

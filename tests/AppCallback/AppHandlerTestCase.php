@@ -11,7 +11,7 @@ use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
-use Dapr\Tests\Fixtures\AppCallback\RecordingLogger;
+use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -22,7 +22,7 @@ abstract class AppHandlerTestCase extends DaprTests
 {
     protected ?MockedHttpClientContainer $sidecar = null;
 
-    protected RecordingLogger $logger;
+    protected TopicLogger $logger;
 
     protected ReentrancyTokenContext $context;
 
@@ -32,7 +32,7 @@ abstract class AppHandlerTestCase extends DaprTests
         parent::setUp();
         CallbackActor::$log = [];
         CallbackActor::$onRemind = null;
-        $this->logger = new RecordingLogger();
+        $this->logger = new TopicLogger();
         $this->context = new ReentrancyTokenContext();
     }
 

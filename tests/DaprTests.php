@@ -16,30 +16,11 @@ use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use DI\Container;
 use DI\ContainerBuilder;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LogLevel;
 use WeakMap;
 
 abstract class DaprTests extends TestCase
 {
     private ?Container $container = null;
-
-    public function setUp(): void
-    {
-    }
-
-    protected function createBuilder(array $config = []): void
-    {
-        $builder = new ContainerBuilder();
-        $builder->addDefinitions(__DIR__ . '/config.php');
-        $builder->addDefinitions(['dapr.log.level' => LogLevel::EMERGENCY]);
-        $builder->addDefinitions($config);
-        $this->container = $builder->build();
-    }
-
-    public function tearDown(): void
-    {
-        parent::tearDown();
-    }
 
     public function assertRequestMethod(string $expectedMethod, \GuzzleHttp\Psr7\Request $request): void
     {
@@ -68,11 +49,6 @@ abstract class DaprTests extends TestCase
     public function assertRequestBody(string $body, \GuzzleHttp\Psr7\Request $request): void
     {
         $this->assertSame($body, $request->getBody()->getContents());
-    }
-
-    protected function deserialize(string $json): mixed
-    {
-        return json_decode($json, true);
     }
 
     protected function getHttpClientStack(
@@ -171,9 +147,6 @@ abstract class DaprTests extends TestCase
 
     private function container(): Container
     {
-        if ($this->container === null) {
-            $this->createBuilder();
-        }
-        return $this->container;
+        return $this->container ??= new ContainerBuilder()->addDefinitions(__DIR__ . '/config.php')->build();
     }
 }

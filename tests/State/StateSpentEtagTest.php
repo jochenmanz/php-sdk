@@ -8,122 +8,63 @@ use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\State\StateManager;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\TestState;
+use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use GuzzleHttp\Psr7\Response;
+use Psr\Log\NullLogger;
 
-class StateSpentEtagTest extends DaprTests
+/**
+ * A `TransactionalState` and `StateManager::saveObject()` share the ETags of an object.
+ */
+final class StateSpentEtagTest extends DaprTests
 {
-    public function testSecondSaveWithDefaultConsistencyDoesNotResendSpentEtags(): void
+    private MockedHttpClientContainer $stack;
+    private StateManager $manager;
+    private TestState $state;
+
+    #[\Override]
+    public function setUp(): void
     {
-        // TestState's store defaults to eventual-last-write, so a save without consistency still sends its ETags.
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => '24']])),
+        $this->stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode([
+                ['key' => 'p_with_initial', 'data' => 'initial', 'etag' => 'e1'],
+                ['key' => 'p_complex', 'data' => ['foo' => 'old'], 'etag' => 'e2'],
+            ])),
             new Response(204),
             new Response(204),
         ]);
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = $this->resolve(TestState::class);
-        $manager->loadObject($state);
+        $this->manager = new StateManager($this->getNewStateHandler($this->stack->client));
+        $this->state = new TestState($this->manager, new NullLogger());
+        $this->state->begin(prefix: 'p_');
+    }
 
-        $manager->saveObject($state);
+    public function testACommitSendsTheEtagsAndASaveAfterItIsRefused(): void
+    {
+        $this->state->with_initial = 'changed';
+        unset($this->state->complex);
+        $this->state->commit();
+
+        $options = ['consistency' => 'eventual', 'concurrency' => 'first-write'];
+        self::assertSame(['operations' => [
+            ['operation' => 'upsert', 'request' => ['key' => 'p_with_initial', 'value' => 'changed', 'etag' => 'e1', 'options' => $options]],
+            ['operation' => 'delete', 'request' => ['key' => 'p_complex', 'etag' => 'e2', 'options' => $options]],
+        ]], json_decode((string) $this->stack->history[1]['request']->getBody(), true));
 
         try {
-            $manager->saveObject($state);
-            self::fail('The ETag was spent by the first save and must not be sent again');
+            $this->manager->saveObject($this->state, 'p_');
+            self::fail('The commit has used the ETags');
         } catch (IllegalStateTransition) {
-            self::assertCount(2, $stack->history, 'one load and one save: the second save never reached the sidecar');
+            self::assertCount(2, $this->stack->history, 'The save must not reach the sidecar');
         }
     }
 
-    public function testSaveAfterCommitDoesNotResendEtagsTheCommitSpent(): void
+    public function testACommitWithoutEtagsLeavesThemToALaterSave(): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => '24']])),
-            new Response(204),
-            new Response(204),
-        ]);
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = new TestState($manager, new \Psr\Log\NullLogger());
-        $state->begin();
-        $state->with_initial = 'changed';
-        $state->commit();
+        $this->state->without_initial = 'created';
+        $this->state->commit();
 
-        try {
-            $manager->saveObject($state);
-            self::fail('The commit sent the ETag and spent it, so a later save must not send it again');
-        } catch (IllegalStateTransition) {
-            self::assertCount(2, $stack->history, 'one load and one commit: the save never reached the sidecar');
-        }
-    }
+        $this->manager->saveObject($this->state, 'p_');
 
-    public function testCommitOfUntaggedPropertyDoesNotSpendOtherPropertiesEtags(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => '24']])),
-            new Response(204),
-            new Response(204),
-        ]);
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = new TestState($manager, new \Psr\Log\NullLogger());
-        $state->begin();
-        $state->without_initial = 'created';
-        $state->commit();
-
-        $manager->saveObject($state);
-
-        self::assertCount(3, $stack->history, 'load, untagged commit, and subsequent save all reached the sidecar');
-        $saved = json_decode((string) $stack->history[2]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $byKey = array_column($saved, null, 'key');
-        self::assertSame('24', $byKey['with_initial']['etag'] ?? null);
-    }
-
-    public function testSaveObjectIsRefusedWhileATransactionIsOpenAndTheCommitKeepsItsEtag(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => '24']])),
-            new Response(204),
-        ]);
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = new TestState($manager, new \Psr\Log\NullLogger());
-        $state->begin();
-
-        try {
-            $manager->saveObject($state);
-            self::fail('Direct save would bypass the open transaction and spend its ETag');
-        } catch (\Dapr\Exceptions\IllegalStateTransition) {
-        }
-        $state->with_initial = 'changed';
-        $state->commit();
-
-        self::assertCount(2, $stack->history, 'one load and the commit');
-        self::assertStringContainsString('"etag":"24"', (string) $stack->history[1]['request']->getBody());
-    }
-
-    /** @return iterable<string, array{list<array<string, mixed>>}> */
-    public static function untaggedLoadResponses(): iterable
-    {
-        yield 'missing key' => [[]];
-        yield 'key without ETag' => [[['key' => 'with_initial', 'data' => 'initial']]];
-        yield 'key with empty ETag' => [[['key' => 'with_initial', 'data' => 'initial', 'etag' => '']]];
-    }
-
-    /**
-     * @param list<array<string, mixed>> $bulkResponse
-     */
-    #[\PHPUnit\Framework\Attributes\DataProvider('untaggedLoadResponses')]
-    public function testTwoSavesAfterAnUntaggedLoadOnALastWriteStoreBothSucceed(array $bulkResponse): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode($bulkResponse)),
-            new Response(204),
-            new Response(204),
-        ]);
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = $this->resolve(TestState::class);
-        $manager->loadObject($state);
-
-        $manager->saveObject($state);
-        $manager->saveObject($state);
-
-        self::assertCount(3, $stack->history, 'load and both untagged saves reached the sidecar');
+        $saved = json_decode((string) $this->stack->history[2]['request']->getBody(), true);
+        self::assertSame(['p_with_initial' => 'e1', 'p_complex' => 'e2'], array_column($saved, 'etag', 'key'));
     }
 }

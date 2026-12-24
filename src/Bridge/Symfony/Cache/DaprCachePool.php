@@ -15,7 +15,13 @@ use Symfony\Component\Cache\Adapter\AbstractAdapter;
  */
 final class DaprCachePool extends AbstractAdapter
 {
+    /** No entry has this key, because Symfony puts a colon only after a namespace. */
+    private const string VERSION = ':version';
+
     private readonly CacheEnvelope $envelope;
+
+    /** Comes before every key; null until it has been read. */
+    private ?string $version = null;
 
     /**
      * @param ?string $serializationKey signs the entries, which allows objects in them
@@ -29,7 +35,6 @@ final class DaprCachePool extends AbstractAdapter
     ) {
         parent::__construct();
         $this->envelope = new CacheEnvelope($storeName, $prefix, $serializationKey);
-        $this->enableVersioning();
     }
 
     /**
@@ -42,7 +47,8 @@ final class DaprCachePool extends AbstractAdapter
     {
         /** @var string $id */
         foreach (array_unique($ids) as $id) {
-            $entry = $this->envelope->decode($id, $this->state->get($this->storeName, $this->prefix . $id)->value);
+            $key = $this->version() . $id;
+            $entry = $this->envelope->decode($key, $this->state->get($this->storeName, $this->prefix . $key)->value);
             if ($entry !== null) {
                 yield $id => $entry['value'];
             }
@@ -56,20 +62,52 @@ final class DaprCachePool extends AbstractAdapter
     }
 
     /**
-     * Dapr cannot list the keys of a store. The adapter puts a version into every key instead, and clears the pool by changing it.
+     * Dapr cannot list the keys of a store, so this gives all of them another name.
      */
     #[\Override]
     protected function doClear(string $namespace): bool
     {
-        return false;
+        $version = bin2hex(random_bytes(6)) . ':';
+        $this->state->save($this->storeName, new StateItem($this->prefix . self::VERSION, $version));
+        $this->version = $version;
+
+        return true;
+    }
+
+    /**
+     * Empty until the pool is cleared for the first time. Symfony's own versions (`enableVersioning()`) are not used, because they
+     * put a wrong one in place while the right one is read, or when it cannot be read: a delete would then miss its entry.
+     */
+    private function version(): string
+    {
+        if ($this->version === null) {
+            // @mago-expect analysis:mixed-assignment — stored values have any type
+            $stored = $this->state->get($this->storeName, $this->prefix . self::VERSION)->value;
+            // Another task may have read it, or cleared the pool, in the meantime.
+            // @mago-expect analysis:redundant-null-coalesce — the analyzer does not see the other task
+            $this->version ??= is_string($stored) ? $stored : '';
+        }
+
+        return $this->version;
+    }
+
+    /**
+     * Symfony calls this between two requests or messages, so that the next one notices when another process has cleared the pool.
+     */
+    #[\Override]
+    public function reset(): void
+    {
+        parent::reset();
+        $this->version = null;
     }
 
     #[\Override]
     protected function doDelete(array $ids): bool
     {
+        $prefix = $this->prefix . $this->version();
         $this->state->delete(
             $this->storeName,
-            ...array_map(fn(string $id): string => $this->prefix . $id, array_values($ids)),
+            ...array_map(static fn(string $id): string => $prefix . $id, array_values($ids)),
         );
 
         return true;
@@ -83,18 +121,19 @@ final class DaprCachePool extends AbstractAdapter
     #[\Override]
     protected function doSave(array $values, int $lifetime): array
     {
+        $version = $this->version();
         $items = [];
         $refused = [];
         $expiration = $lifetime > 0 ? time() + $lifetime : null;
         // @mago-expect analysis:mixed-assignment — A cache takes any value.
         foreach ($values as $id => $value) {
-            $entry = $this->envelope->encode((string) $id, $value, $expiration);
+            $entry = $this->envelope->encode($version . $id, $value, $expiration);
             if ($entry === null) {
                 $refused[] = $id;
                 continue;
             }
             $metadata = $lifetime > 0 ? ['ttlInSeconds' => $lifetime] : [];
-            $items[] = new StateItem($this->prefix . $id, $entry, metadata: $metadata);
+            $items[] = new StateItem($this->prefix . $version . $id, $entry, metadata: $metadata);
         }
         if ($items !== []) {
             $this->state->save($this->storeName, ...$items);

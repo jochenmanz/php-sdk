@@ -33,10 +33,6 @@ final class DaprCacheEntryTest extends TestCase
     protected function setUp(): void
     {
         $this->state = new FakeSidecar()->client()->state;
-        // The version that is part of every key until somebody clears the pool
-        foreach ([['statestore', 'cache:'], ['statestore', 'other:'], ['second', 'cache:']] as [$store, $prefix]) {
-            $this->state->save($store, new StateItem("{$prefix}:", self::entry(serialize('v1:'), null, ':', $store, $prefix)));
-        }
     }
 
     private function pool(?string $key = null): DaprCachePool
@@ -46,23 +42,17 @@ final class DaprCacheEntryTest extends TestCase
 
     private function store(mixed $entry): void
     {
-        $this->state->save('statestore', new StateItem('cache:v1:key', $entry));
+        $this->state->save('statestore', new StateItem('cache:key', $entry));
     }
 
     /** @return array{codec: int, value: string, expiration: int|null, signature: string} */
-    private static function entry(
-        string $bytes,
-        ?int $expiration = null,
-        string $key = 'v1:key',
-        string $store = 'statestore',
-        string $prefix = 'cache:',
-    ): array
+    private static function entry(string $bytes, ?int $expiration = null): array
     {
         return [
             'codec' => 1,
             'value' => base64_encode($bytes),
             'expiration' => $expiration,
-            'signature' => hash_hmac('sha256', serialize([$store, $prefix, $key, $expiration, $bytes]), self::SECRET),
+            'signature' => hash_hmac('sha256', serialize(['statestore', 'cache:', 'key', $expiration, $bytes]), self::SECRET),
         ];
     }
 
@@ -109,7 +99,7 @@ final class DaprCacheEntryTest extends TestCase
         yield 'without value' => [['expiration' => null]];
         yield 'expiration is text' => [['value' => 'stale', 'expiration' => '1']];
         yield 'expired' => [self::entry(serialize('a'), 946684800)];
-        yield 'without a codec' => [['value' => 'a', 'expiration' => null]];
+        yield 'expired entry of version 1' => [['value' => 'a', 'expiration' => 946684800]];
         yield 'unknown codec' => [['codec' => 2] + self::entry(serialize('a'))];
         yield 'invalid base64' => [['value' => '***'] + self::entry('')];
         yield 'object' => [self::entry(serialize(new CacheHook()))];
@@ -162,12 +152,21 @@ final class DaprCacheEntryTest extends TestCase
     public function testASignatureHoldsForOneKeyOfOnePool(): void
     {
         $entry = self::entry(serialize('payload'));
-        $this->state->save('statestore', new StateItem('cache:v1:other', $entry), new StateItem('other:v1:key', $entry));
-        $this->state->save('second', new StateItem('cache:v1:key', $entry));
+        $this->state->save('statestore', new StateItem('cache:other', $entry), new StateItem('other:key', $entry));
+        $this->state->save('second', new StateItem('cache:key', $entry));
 
         self::assertFalse($this->pool(self::SECRET)->getItem('other')->isHit());
         self::assertFalse(new DaprCachePool($this->state, prefix: 'other:', serializationKey: self::SECRET)->getItem('key')->isHit());
         self::assertFalse(new DaprCachePool($this->state, 'second', serializationKey: self::SECRET)->getItem('key')->isHit());
+    }
+
+    /** Nobody can tell who has written an entry of version 1, so a pool with a key does not trust it. */
+    public function testAnEntryOfVersion1IsReadOnlyWithoutASerializationKey(): void
+    {
+        $this->store(['value' => ['role' => 'admin'], 'expiration' => null]);
+
+        self::assertSame(['role' => 'admin'], $this->pool()->getItem('key')->get());
+        self::assertFalse($this->pool(self::SECRET)->getItem('key')->isHit());
     }
 
     /** @return iterable<string, array{?string, mixed}> */

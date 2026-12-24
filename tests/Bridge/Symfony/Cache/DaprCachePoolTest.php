@@ -91,9 +91,8 @@ final class DaprCachePoolTest extends TestCase
     public function testWithoutASidecarEveryReadIsAMissAndEveryWriteReportsAFailure(): void
     {
         $refused = new SidecarUnavailable('The Dapr sidecar could not be reached');
-        $this->sidecar->respond('GET', self::STORE . '/cache%3A%3A', $refused); // the version, which becomes 1
-        $this->sidecar->respond('GET', self::STORE . '/cache%3A1%3Aprice', $refused);
-        $this->sidecar->respond('DELETE', self::STORE . '/cache%3A1%3Aprice', $refused);
+        $this->sidecar->respond('GET', self::STORE . '/cache%3Aprice', $refused);
+        $this->sidecar->respond('DELETE', self::STORE . '/cache%3Aprice', $refused);
         $this->sidecar->respond('POST', self::STORE, $refused);
         $item = $this->pool->getItem('price')->set(5);
 
@@ -146,7 +145,8 @@ final class DaprCachePoolTest extends TestCase
         $this->pool->save($this->pool->getItem('price')->set(5)->expiresAfter(60));
         $this->pool->save($this->pool->getItem('name')->set('for ever'));
 
-        self::assertEquals(['price' => '60', 'name' => null], $this->lifetimes());
+        self::assertSame(['ttlInSeconds' => '60'], $this->requests('POST')[0]->json()[0]['metadata']);
+        self::assertArrayNotHasKey('metadata', $this->requests('POST')[1]->json()[0]);
     }
 
     public function testATaggedPoolWithADefaultLifetimeKeepsItsTagsForEver(): void
@@ -155,7 +155,13 @@ final class DaprCachePoolTest extends TestCase
 
         $cache->get('price', static fn(ItemInterface $item): int => $item->tag('prices') ? 5 : 0);
 
-        self::assertEquals(['price' => '60', "prices\x01tags\x01" => null], $this->lifetimes());
+        $lifetimes = [];
+        foreach ($this->requests('POST') as $request) {
+            foreach ($request->json() as $entry) {
+                $lifetimes[$entry['key']] = $entry['metadata']['ttlInSeconds'] ?? null;
+            }
+        }
+        self::assertEquals(['cache:app:price' => '60', "cache:app:prices\x01tags\x01" => null], $lifetimes);
     }
 
     public function testAKeyThatIsAskedForTwiceDoesNotHideTheOthers(): void
@@ -172,8 +178,8 @@ final class DaprCachePoolTest extends TestCase
     {
         self::assertTrue($this->pool->save($this->pool->getItem('price')->set(5)->expiresAfter(-5)));
 
-        self::assertSame([], $this->lifetimes());
-        self::assertStringEndsWith('price', $this->requests('DELETE')[0]->path);
+        self::assertSame([], $this->requests('POST'));
+        self::assertSame([self::STORE . '/cache%3Aprice'], array_column($this->requests('DELETE'), 'path'));
     }
 
     public function testDeletedEntriesAreMisses(): void
@@ -195,26 +201,41 @@ final class DaprCachePoolTest extends TestCase
     {
         $this->pool->get('price', static fn(): int => 5);
 
-        self::assertTrue(new DaprCachePool($this->sidecar->client()->state)->clear());
+        self::assertTrue($this->anotherProcess()->clear());
 
         $this->pool->reset(); // what Symfony does between two requests
         self::assertSame(6, $this->pool->get('price', static fn(): int => 6));
-        self::assertSame(6, $this->pool->get('price', static fn(): int => 7));
+        self::assertSame(6, $this->anotherProcess()->get('price', static fn(): int => 7));
     }
 
-    /** @return array<string, ?string> of the entries that were stored, by the key of the app */
-    private function lifetimes(): array
+    public function testWhatIsDeletedWhileAnotherTaskReadsIsGone(): void
     {
-        $lifetimes = [];
-        foreach ($this->requests('POST') as $request) {
-            foreach ($request->json() as $entry) {
-                $key = substr($entry['key'], (int) strrpos($entry['key'], ':') + 1);
-                $lifetimes[$key] = $entry['metadata']['ttlInSeconds'] ?? null;
-            }
-        }
-        unset($lifetimes['']); // the version of the pool
+        $sidecar = new VirtualSidecar(answers: static fn(string $path): ?array => str_ends_with($path, '%3Aversion') ? [200, '"v1:"'] : null);
+        Scheduler::get()->attach($sidecar);
+        $pool = new DaprCachePool(new StateHandler($sidecar));
 
-        return $lifetimes;
+        Concurrent::all(static fn() => $pool->getItem('other'), static fn() => $pool->deleteItem('price'));
+
+        self::assertContains('cache:v1:price', $sidecar->requested);
+    }
+
+    /** Otherwise the caller believes that an outdated price is gone. */
+    public function testADeleteFailsIfItCannotTellWhichEntryIsMeant(): void
+    {
+        $this->pool->get('price', static fn(): int => 5);
+        $this->anotherProcess()->clear();
+        $refused = new SidecarUnavailable('The Dapr sidecar could not be reached');
+        $pool = $this->anotherProcess();
+        $this->sidecar->respond('GET', self::STORE . '/cache%3A%3Aversion', $refused);
+        $this->sidecar->respond('POST', self::STORE, $refused);
+
+        self::assertFalse($pool->deleteItem('price'));
+        self::assertFalse($pool->clear());
+    }
+
+    private function anotherProcess(): DaprCachePool
+    {
+        return new DaprCachePool($this->sidecar->client()->state);
     }
 
     /** @return list<RecordedRequest> */

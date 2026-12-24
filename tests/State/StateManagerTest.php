@@ -35,6 +35,15 @@ final class StoredGiftCart extends StoredCart
     public string $greeting = 'hello';
 }
 
+#[StateStore('store')]
+final class StoredPrices
+{
+    public array $prices = [];
+    public int $total {
+        get => array_sum($this->prices);
+    }
+}
+
 final class StateManagerTest extends TestCase
 {
     private MockTransport $sidecar;
@@ -244,6 +253,21 @@ final class StateManagerTest extends TestCase
             'options' => ['consistency' => 'strong', 'concurrency' => 'first-write'],
             'metadata' => ['ttlInSeconds' => '60'],
         ]], $this->saved());
+    }
+
+    public function testAComputedPropertyIsNoKey(): void
+    {
+        $this->sidecar->append(
+            new Response(200, body: '[{"key":"prices","data":[1,2]},{"key":"total","data":99}]'),
+            new Response(204),
+        );
+        $prices = new StoredPrices();
+
+        $this->manager->loadObject($prices);
+        $this->manager->saveObject($prices);
+
+        self::assertSame(3, $prices->total);
+        self::assertSame(['prices'], array_column($this->saved(), 'key'));
     }
 
     /** Version 1 stored numbers and booleans as text. */

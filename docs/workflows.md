@@ -323,6 +323,7 @@ try {
 ```
 
 Without the `catch`, the workflow fails. The exception class is a name here, not an object, because the activity ran elsewhere.
+If the worker does not know the activity, the name is `Dapr\Workflow\NotRegisteredException`.
 
 ### Retry policies
 

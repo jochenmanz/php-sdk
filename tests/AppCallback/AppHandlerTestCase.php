@@ -8,10 +8,9 @@ use Dapr\Client\DaprClient;
 use Dapr\Actors\ActorConfig;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
-use Dapr\Tests\Fixtures\AppCallback\RecordingLogger;
+use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -22,9 +21,10 @@ abstract class AppHandlerTestCase extends DaprTests
 {
     protected ?MockedHttpClientContainer $sidecar = null;
 
-    protected RecordingLogger $logger;
+    protected TopicLogger $logger;
 
-    protected ReentrancyTokenContext $context;
+    /** The client that the app handler shares with the rest of the app. */
+    protected DaprClient $client;
 
     #[\Override]
     public function setUp(): void
@@ -32,8 +32,7 @@ abstract class AppHandlerTestCase extends DaprTests
         parent::setUp();
         CallbackActor::$log = [];
         CallbackActor::$onRemind = null;
-        $this->logger = new RecordingLogger();
-        $this->context = new ReentrancyTokenContext();
+        $this->logger = new TopicLogger();
     }
 
     #[\Override]
@@ -50,9 +49,10 @@ abstract class AppHandlerTestCase extends DaprTests
     protected function handler(?callable $configure = null, array $sidecar = []): DaprAppHandler
     {
         $this->sidecar = $this->getHttpClientStack($sidecar);
+        $this->client = DaprClient::over($this->sidecar->client);
         $builder = new DaprAppBuilder()
             ->actors(new ActorConfig(['CallbackActor' => CallbackActor::class], keepActive: true))
-            ->daprClient(DaprClient::over($this->sidecar->client, reentrancy: $this->context))
+            ->daprClient($this->client)
             ->logger($this->logger);
         if ($configure !== null) {
             $configure($builder);

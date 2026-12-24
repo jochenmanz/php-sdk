@@ -215,12 +215,12 @@ final class OperationsTest extends TestCase
             'GET /v1.0/secrets/my%2Fstore/a%2Fb?metadata.v=1',
         ];
         yield 'configuration' => [
-            static fn(DaprClient $dapr) => $dapr->configuration->get('my/store', [3 => 'a b', 7 => 2], ['limit' => 5, 'fresh' => true]),
-            'GET /v1.0/configuration/my%2Fstore?key=a%20b&key=2&metadata.limit=5&metadata.fresh=1',
+            static fn(DaprClient $dapr) => $dapr->configuration->get('my/store', [3 => 'a b', 7 => 2], ['limit' => 5, 'fresh' => true, 'old' => false]),
+            'GET /v1.0/configuration/my%2Fstore?key=a%20b&key=2&metadata.limit=5&metadata.fresh=true&metadata.old=false',
         ];
         yield 'configuration subscribe' => [
-            static fn(DaprClient $dapr) => $dapr->configuration->subscribe('my/store', ['a b', 'c'], ['zone' => 'w']),
-            'GET /v1.0/configuration/my%2Fstore/subscribe?key=a%20b&key=c&metadata.zone=w',
+            static fn(DaprClient $dapr) => $dapr->configuration->subscribe('my/store', ['a b', 'c'], ['fresh' => true, 'old' => false]),
+            'GET /v1.0/configuration/my%2Fstore/subscribe?key=a%20b&key=c&metadata.fresh=true&metadata.old=false',
         ];
         yield 'configuration subscribe to all keys' => [
             static fn(DaprClient $dapr) => $dapr->configuration->subscribe('config'),

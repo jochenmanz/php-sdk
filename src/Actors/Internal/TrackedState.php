@@ -1,0 +1,148 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Actors\Internal;
+
+use Dapr\Helpers\Internal\Hydrator;
+use Dapr\Helpers\Internal\JsonHelper;
+use Dapr\State\Internal\DeclaredProperties;
+use Dapr\State\Transaction;
+use ReflectionClass;
+use ReflectionProperty;
+
+/**
+ * EXPERIMENT, see EXPERIMENT.md. A plain state object with the JSON that each of its properties had when it was loaded or
+ * last saved. What differs from that JSON is a change.
+ *
+ * @internal
+ */
+final class TrackedState
+{
+    /** @var array<string, ReflectionProperty> */
+    private array $properties = [];
+
+    /** @var array<string, ?string> JSON by property; null for a property without a value */
+    private array $saved;
+
+    /** @var array<string, ?string> what the save in flight, or the last one, has sent */
+    private array $sent = [];
+
+    /** @var array<string, true> keys whose save failed: the store may or may not have the value that was sent */
+    private array $uncertain = [];
+
+    /**
+     * @param array<string, mixed> $values decoded JSON of the keys that exist
+     */
+    public function __construct(
+        public readonly object $object,
+        array $values,
+    ) {
+        foreach (DeclaredProperties::of(new ReflectionClass($object)) as $property) {
+            $this->properties[$property->getName()] = $property;
+        }
+        foreach (array_keys($values) as $name) {
+            $this->assign($name, $values[$name]);
+        }
+        // Not the JSON from the store: its numbers and dates may be written in another way than ours.
+        $this->saved = $this->snapshot();
+    }
+
+    public function stage(): Transaction
+    {
+        $transaction = new Transaction();
+        $now = $this->snapshot();
+        foreach ($now as $name => $json) {
+            if ($json === $this->saved[$name] && !isset($this->uncertain[$name])) {
+                continue;
+            }
+            if ($json !== null) {
+                // Decoded again, so that a write during the save cannot change what is sent.
+                $transaction->upsert($name, json_decode($json, false, 512, JSON_THROW_ON_ERROR));
+            } else {
+                $transaction->delete($name);
+            }
+            $this->uncertain[$name] = true;
+        }
+        $this->sent = $now;
+
+        return $transaction;
+    }
+
+    /** The sidecar has confirmed what {@see stage()} returned. A write since then stays a change for the next save. */
+    public function acknowledge(): void
+    {
+        $this->saved = $this->sent;
+        $this->uncertain = [];
+        foreach ($this->snapshot() as $name => $json) {
+            if ($json === null && $this->sent[$name] === null) {
+                $this->restoreDefault($name);
+                $this->saved[$name] = $this->encode($name);
+            }
+        }
+    }
+
+    /** @return list<string> properties that were written after they had been sent */
+    public function unsaved(): array
+    {
+        return array_keys(array_filter(
+            $this->snapshot(),
+            fn(?string $json, string $name): bool => $json !== $this->saved[$name],
+            ARRAY_FILTER_USE_BOTH,
+        ));
+    }
+
+    /** Gives every changed property its last saved value, in the same object. */
+    public function rollBack(): void
+    {
+        foreach ($this->unsaved() as $name) {
+            $json = $this->saved[$name];
+            if ($json === null) {
+                unset($this->object->{$name});
+                continue;
+            }
+            $this->assign($name, JsonHelper::decode($json));
+        }
+    }
+
+    /** @return array<string, ?string> */
+    private function snapshot(): array
+    {
+        $snapshot = [];
+        foreach (array_keys($this->properties) as $name) {
+            $snapshot[$name] = $this->encode($name);
+        }
+
+        return $snapshot;
+    }
+
+    private function encode(string $name): ?string
+    {
+        $property = $this->properties[$name];
+
+        return $property->isInitialized($this->object)
+            ? JsonHelper::encode($property->getValue($this->object))
+            : null;
+    }
+
+    private function assign(string $name, mixed $value): void
+    {
+        $property = $this->properties[$name];
+        try {
+            $property->setValue($this->object, Hydrator::resolveFromProperty($property, $value));
+        } catch (\TypeError|\InvalidArgumentException $mismatch) {
+            throw new \InvalidArgumentException(
+                "The stored value of '{$name}' does not fit " . $this->object::class . ": {$mismatch->getMessage()}",
+                previous: $mismatch,
+            );
+        }
+    }
+
+    private function restoreDefault(string $name): void
+    {
+        $property = $this->properties[$name];
+        if ($property->hasDefaultValue()) {
+            $property->setValue($this->object, $property->getDefaultValue());
+        }
+    }
+}

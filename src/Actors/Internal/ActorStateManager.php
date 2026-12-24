@@ -35,6 +35,9 @@ final readonly class ActorStateManager
     {
         $stateTypes = $this->actorConfig->getStateTypes($className);
         $states = [];
+        if (method_exists($className, 'bindPlainStates')) {
+            $stateTypes['plainStates'] = PlainStates::class;
+        }
         foreach ($stateTypes as $paramName => $typeName) {
             $state = $this->factory->make($typeName);
             $state->init($reference, $this->getCacheForActor($reference, $typeName));
@@ -73,7 +76,13 @@ final readonly class ActorStateManager
     public function commit(array $states): bool
     {
         try {
-            return ActorState::saveBatch($states);
+            $isClean = ActorState::saveBatch($states);
+            $plain = $states['plainStates'] ?? null;
+            if ($plain instanceof PlainStates) {
+                $plain->reportLateWrites();
+            }
+
+            return $isClean;
         } catch (DaprException $e) {
             throw new SaveStateFailure('Failed to commit actor state', previous: $e);
         }

@@ -61,6 +61,9 @@ final readonly class Activation
 
             $this->classes->bind($actor, $class);
             TraitHelpers::init($actor, $this->actorHandler, $ticket->reference);
+            if (($states['plainStates'] ?? null) instanceof PlainStates && method_exists($actor, 'bindPlainStates')) {
+                $actor->bindPlainStates($states['plainStates']);
+            }
             $actor->onActivation();
 
             return $this->ledger->succeedActivation($ticket, $actor, $states);

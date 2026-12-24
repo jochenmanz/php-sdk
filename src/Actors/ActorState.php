@@ -122,6 +122,9 @@ abstract class ActorState
         // Guard against sibling tasks mutating state while building, logging, or awaiting the commit.
         self::setPhase($states, ActorStatePhase::Committing);
         try {
+            foreach ($states as $state) {
+                $state->transaction = $state->stage() ?? $state->transaction;
+            }
             $transaction = Transaction::merge(...array_map(
                 static fn(self $state): Transaction => $state->transaction,
                 array_values($states),
@@ -162,6 +165,7 @@ abstract class ActorState
         // during flush cannot leave later states holding already-applied operations.
         foreach ($states as $state) {
             $state->transaction = new Transaction();
+            $state->acknowledged();
         }
         $isClean = true;
         foreach ($states as $state) {
@@ -170,6 +174,15 @@ abstract class ActorState
 
         return $isClean;
     }
+
+    /** EXPERIMENT: what {@see Internal\PlainStates} has to save */
+    protected function stage(): ?Transaction
+    {
+        return null;
+    }
+
+    /** EXPERIMENT: the sidecar has confirmed the save */
+    protected function acknowledged(): void {}
 
     public function rollBack(): void
     {

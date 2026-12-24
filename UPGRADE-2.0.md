@@ -401,7 +401,8 @@ $client->state->save('statestore', $item->withValue($statistics)); // one key fo
 - **Check your use of prefixes.** `begin(prefix: 'a-')` of 1.x read the keys with the prefix, but wrote to the keys without it. So
   call `loadObject()` without a prefix for values that 1.x saved this way.
 - Numbers and booleans are stored as such. 1.x stored them as text (`"1"`), which `loadObject()` still reads.
-- `unset()` of a property deletes nothing. Use `state->delete()`.
+- `#[StateStore]` applies to `StateManager` only. For an object under one key, pass the `consistency` to `get()`; `withValue()` keeps it.
+- Do not `unset()` a property to delete its key: `saveObject()` cannot read a typed property without a value. Use `state->delete()`.
 
 ## 7. Replace `App`
 

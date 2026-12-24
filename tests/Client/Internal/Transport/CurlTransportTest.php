@@ -157,7 +157,7 @@ final class CurlTransportTest extends TestCase
 
     public function testARefusedConnectionSaysThatNothingWasSent(): void
     {
-        $transport = new CurlTransport(new SidecarConfig('http://127.0.0.1:1'));
+        $transport = new CurlTransport(new SidecarConfig('http://127.0.0.1:1'), retries: 1);
         foreach ([false, true] as $stream) {
             $failure = $this->failure(['stream' => $stream], '/v1.0/state/s/k', $transport);
 

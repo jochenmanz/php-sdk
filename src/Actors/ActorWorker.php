@@ -12,6 +12,7 @@ use Dapr\Grpc\Internal\Channel;
 use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
+use Dapr\Worker\Internal\WorkerLimits;
 use Dapr\Worker\Internal\WorkScope;
 use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -105,6 +106,12 @@ final readonly class ActorWorker
         $this->worker->stop();
     }
 
+    /** @internal the commands of the framework bridges use this */
+    public function limit(WorkerLimits $limits): void
+    {
+        $this->worker->limits = $limits;
+    }
+
     private static function with(
         RequestHandlerInterface $app,
         int $concurrency,
@@ -122,7 +129,7 @@ final readonly class ActorWorker
                 'actor',
                 static fn(): Channel => $app instanceof RemoteApp
                     ? Channel::open($sidecar)
-                    : Channel::openForBlockingWork($sidecar),
+                    : Channel::openForBlockingWork($sidecar, $logger),
                 new ActorStream($app, $concurrency, $logger, scope: $scope),
                 $logger,
             ),

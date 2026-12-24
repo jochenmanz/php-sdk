@@ -13,6 +13,7 @@ use Dapr\Grpc\Internal\Channel;
 use Dapr\Worker\Internal\MessageQueue;
 use Dapr\Worker\Internal\StreamSession;
 use Dapr\Worker\Internal\StreamWorker;
+use Dapr\Worker\Internal\WorkerLimits;
 use Dapr\Worker\Internal\WorkScope;
 use Psr\Log\LoggerInterface;
 
@@ -73,6 +74,11 @@ final class WorkItemLoop implements StreamSession
     public function stop(): void
     {
         $this->worker->stop();
+    }
+
+    public function limit(WorkerLimits $limits): void
+    {
+        $this->worker->limits = $limits;
     }
 
     #[\Override]

@@ -36,10 +36,16 @@ final class Customer
     /** @var list<?string> what each piece of work found when it ended */
     public static array $kept = [];
 
+    /** What a leak has left behind. */
+    public static string $leaked = '';
+
     public ?string $name = null;
 
     public function serve(string $name): void
     {
+        if ($name === 'leak') {
+            self::$leaked = str_repeat('x', 32 * 1024 * 1024);
+        }
         self::$found[] = $this->name;
         $this->name = $name;
         Concurrent::delay($name === 'slow' ? 0.05 : 0.0);
@@ -127,6 +133,7 @@ final class WorkerCommandTest extends TestCase
         parent::setUp();
         Customer::$found = [];
         Customer::$kept = [];
+        Customer::$leaked = '';
     }
 
     /** @return iterable<string, array{string}> */
@@ -162,10 +169,77 @@ final class WorkerCommandTest extends TestCase
         self::assertContains('slow: fast', Customer::$kept, 'Both share the service, and nothing resets it below the slow one');
     }
 
+    public function testAWorkerThatReachesItsMemoryLimitReportsItsWorkAndTakesNoMore(): void
+    {
+        $limit = (string) (memory_get_usage(true) + (24 * 1024 * 1024));
+        $answers = $this->serveUntilTheWorkerEnds(['leak', 'b', 'c'], fn(\Closure $serve) => $this->inSymfony(
+            'dapr:workflows',
+            static fn(CommandTester $tester) => $serve(static fn(): int => $tester->execute(['--memory-limit' => $limit])),
+        ));
+
+        self::assertSame(['leak: leak'], Customer::$kept);
+        self::assertSame(1, $answers);
+    }
+
+    public function testAWorkerEndsAtItsTimeLimit(): void
+    {
+        $laravel = $this->app->make(\Illuminate\Contracts\Console\Kernel::class);
+
+        $answers = $this->serveUntilTheWorkerEnds(['a'], static fn(\Closure $serve) => $serve(
+            static fn(): int => $laravel->call('dapr:workflows', ['--max-time' => '1']),
+        ));
+
+        self::assertSame(1, $answers);
+    }
+
+    /** The worker would end before it has done anything, again and again. */
+    public function testAMemoryLimitThatTheAppHasReachedAlreadyIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('memory limit of 1M');
+
+        $this->app->make(\Illuminate\Contracts\Console\Kernel::class)->call('dapr:topics', ['--memory' => '1']);
+    }
+
+    /**
+     * @param list<string> $names of the activities that wait for the worker
+     * @param \Closure(\Closure(\Closure(): int): void): void $run
+     *
+     * @return int how many of them the worker has reported
+     */
+    private function serveUntilTheWorkerEnds(array $names, \Closure $run): int
+    {
+        $answers = 0;
+        $sidecar = new GrpcListener(onMessage: static function (GrpcServer $server, int $stream, string $path) use ($names, &$answers): void {
+            if (str_ends_with($path, '/GetWorkItems')) {
+                $server->respond($stream, ...self::messages('dapr:workflows', $names));
+
+                return;
+            }
+            $answers += str_ends_with($path, '/CompleteActivityTask') ? 1 : 0;
+            $server->respond($stream, '');
+            $server->end($stream);
+        });
+        putenv("DAPR_GRPC_ENDPOINT=127.0.0.1:{$sidecar->port}");
+        $run(static fn(\Closure $command) => self::assertSame(0, $command()));
+
+        return $answers;
+    }
+
     /**
      * @param list<string> $names
      */
     private function runInSymfony(string $command, array $names, int $concurrency = 1): void
+    {
+        $this->inSymfony($command, fn(CommandTester $tester) => $this->serve(
+            $command,
+            $names,
+            static fn(): int => $tester->execute(['--concurrency' => (string) $concurrency]),
+        ));
+    }
+
+    /** @param \Closure(CommandTester): mixed $run */
+    private function inSymfony(string $command, \Closure $run): void
     {
         $kernel = new SymfonyFrameworkKernel([...self::config(), 'transports' => ['cache' => true]], static function (ContainerBuilder $container) use ($command): void {
             $container->register(Customer::class, Customer::class);
@@ -181,8 +255,7 @@ final class WorkerCommandTest extends TestCase
         });
         try {
             $kernel->boot();
-            $tester = new CommandTester($kernel->getContainer()->get('test.command'));
-            $this->serve($command, $names, static fn(): int => $tester->execute(['--concurrency' => (string) $concurrency]));
+            $run(new CommandTester($kernel->getContainer()->get('test.command')));
         } finally {
             $kernel->cleanUp();
         }

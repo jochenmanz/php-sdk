@@ -38,6 +38,7 @@ final readonly class WorkerOptions
         mixed $dispatch,
         mixed $concurrency,
         private ?Closure $reset,
+        private WorkerLimits $limits,
     ) {
         $this->url = is_string($dispatch) && $dispatch !== '' ? $dispatch : null;
         $limit = $concurrency === null ? null : filter_var($concurrency, FILTER_VALIDATE_INT);
@@ -53,9 +54,12 @@ final readonly class WorkerOptions
      */
     public function actorWorker(RequestHandlerInterface $app, LoggerInterface $logger): ActorWorker
     {
-        return $this->url === null
+        $worker = $this->url === null
             ? ActorWorker::inScope(new WorkScope($this->reset, $logger), $app, ...$this->limit, logger: $logger)
             : ActorWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
+        $worker->limit($this->limits);
+
+        return $worker;
     }
 
     /**
@@ -63,7 +67,7 @@ final readonly class WorkerOptions
      */
     public function topicWorker(RequestHandlerInterface $app, LoggerInterface $logger): TopicWorker
     {
-        return $this->url === null
+        $worker = $this->url === null
             ? TopicWorker::inScope(
                 new WorkScope($this->reset, $logger, self::HOLD_AFTER),
                 $app,
@@ -71,6 +75,9 @@ final readonly class WorkerOptions
                 logger: $logger,
             )
             : TopicWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
+        $worker->limit($this->limits);
+
+        return $worker;
     }
 
     /**
@@ -78,7 +85,7 @@ final readonly class WorkerOptions
      */
     public function workflowWorker(Registry $registry, LoggerInterface $logger): WorkflowWorker
     {
-        return $this->url === null
+        $worker = $this->url === null
             ? WorkflowWorker::inScope(
                 new WorkScope($this->reset, $logger, self::HOLD_AFTER),
                 $registry,
@@ -86,5 +93,8 @@ final readonly class WorkerOptions
                 logger: $logger,
             )
             : WorkflowWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
+        $worker->limit($this->limits);
+
+        return $worker;
     }
 }

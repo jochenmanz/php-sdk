@@ -11,6 +11,7 @@ use Dapr\Grpc\Internal\Channel;
 use Dapr\Helpers\Internal\Environment;
 use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\Worker\Internal\AppTransport;
+use Dapr\Worker\Internal\WorkerLimits;
 use Dapr\Worker\Internal\WorkScope;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
@@ -129,6 +130,12 @@ final readonly class WorkflowWorker
         $this->loop->stop();
     }
 
+    /** @internal the commands of the framework bridges use this */
+    public function limit(WorkerLimits $limits): void
+    {
+        $this->loop->limit($limits);
+    }
+
     private static function with(
         WorkItemExecutor $executor,
         int $concurrency,
@@ -145,7 +152,7 @@ final readonly class WorkflowWorker
             new WorkItemLoop(
                 static fn(): Channel => $executor instanceof HttpExecutor
                     ? Channel::open($sidecar)
-                    : Channel::openForBlockingWork($sidecar),
+                    : Channel::openForBlockingWork($sidecar, $logger),
                 $executor,
                 $concurrency,
                 $logger,

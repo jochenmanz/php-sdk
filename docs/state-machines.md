@@ -287,7 +287,7 @@ server may end a stream while the client still sends, so a worker asks `MessageQ
 | Idle | `run()` | | Running | |
 | Idle | `stop()` | | StopPending | |
 | StopPending | `run()` | | Idle | returns at once |
-| Running | `stop()`, stop signal | | Stopping | nothing new is taken |
+| Running | `stop()`, stop signal, a time or memory limit is reached | | Stopping | nothing new is taken |
 | Running | the session ends or fails | fewer than 5 failures in a row, not refused | Running | reconnects after a backoff |
 | Running | the session fails | otherwise | Idle | throws the failure |
 | Stopping | the session ends or fails | fewer than 5 failures in a row, not refused | Idle | returns |

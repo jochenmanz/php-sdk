@@ -12,6 +12,7 @@ use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\PubSub\Internal\TopicStreams;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
+use Dapr\Worker\Internal\WorkerLimits;
 use Dapr\Worker\Internal\WorkScope;
 use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -36,8 +37,8 @@ final readonly class TopicWorker
      *
      * @param RequestHandlerInterface $app a {@see \Dapr\AppCallback\DaprAppHandler} with the subscriptions
      * @param int $concurrency max concurrent events per topic (shared single thread: another event advances only while a
-     *                         handler suspends on an SDK call). A handler that blocks for more than about ten seconds
-     *                         costs the connection, so pass long work on with {@see dispatchingTo()}.
+     *                         handler suspends on an SDK call). No other event is handled while a handler blocks, so
+     *                         pass long work on with {@see dispatchingTo()}.
      */
     public static function inProcess(
         RequestHandlerInterface $app,
@@ -102,6 +103,12 @@ final readonly class TopicWorker
         $this->worker->stop();
     }
 
+    /** @internal the commands of the framework bridges use this */
+    public function limit(WorkerLimits $limits): void
+    {
+        $this->worker->limits = $limits;
+    }
+
     private static function with(
         RequestHandlerInterface $app,
         int $concurrency,
@@ -119,7 +126,7 @@ final readonly class TopicWorker
                 'topic',
                 static fn(): Channel => $app instanceof RemoteApp
                     ? Channel::open($sidecar)
-                    : Channel::openForBlockingWork($sidecar),
+                    : Channel::openForBlockingWork($sidecar, $logger),
                 new TopicStreams($app, $concurrency, $logger, scope: $scope),
                 $logger,
             ),

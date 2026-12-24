@@ -44,7 +44,6 @@ final class InvokeHandler
      * @throws \InvalidArgumentException when the response does not fit `$as`
      * @throws \Dapr\Exceptions\MalformedResponse when a JSON (or unlabeled) response body is invalid JSON
      */
-    // @mago-expect lint:excessive-parameter-list — target, body, and request options (all optional except target/method)
     public function invoke(
         string $appId,
         string $methodName,
@@ -79,7 +78,6 @@ final class InvokeHandler
      *
      * @throws DaprException when the sidecar or target app returns an error status
      */
-    // @mago-expect lint:excessive-parameter-list — mirrors HTTP request fields: method, target, body, headers, query, type
     public function invokeMethod(
         string $appId,
         string $methodName,

@@ -13,7 +13,6 @@ use InvalidArgumentException;
  *
  * @internal
  */
-// @mago-expect lint:kan-defect — one loop over the properties per step of a save
 final class TrackedState
 {
     /** @var array<string, TrackedProperty> by name */

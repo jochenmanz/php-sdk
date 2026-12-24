@@ -20,7 +20,6 @@ use InvalidArgumentException;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — an event and a timer compete for each wait
 final class EventWaits
 {
     /**

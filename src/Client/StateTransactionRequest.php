@@ -12,7 +12,6 @@ use Dapr\Helpers\Internal\MetadataValue;
  */
 final readonly class StateTransactionRequest
 {
-    // @mago-expect lint:excessive-parameter-list — the fields of one operation
     /**
      * @param 'upsert'|'delete' $operation
      * @param array<string, string|int|float|bool> $metadata

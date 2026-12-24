@@ -16,7 +16,6 @@ final readonly class TurnTicket
     /**
      * @param ?OutgoingCalls $outgoingCalls null when no caller relies on the success of the turn, as for a deactivation
      */
-    // @mago-expect lint:excessive-parameter-list — readonly snapshot of one turn
     public function __construct(
         public string $key,
         public int $turnId,

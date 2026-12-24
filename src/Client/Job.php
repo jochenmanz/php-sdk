@@ -15,7 +15,6 @@ final readonly class Job
      * @param string|null $schedule cron expression or `@every 1m`-style period
      * @param string|null $dueTime initial trigger time (RFC 3339 timestamp or Go duration such as `10s`)
      */
-    // @mago-expect lint:excessive-parameter-list — the fields of the Dapr job
     public function __construct(
         public string $name,
         public mixed $data = null,

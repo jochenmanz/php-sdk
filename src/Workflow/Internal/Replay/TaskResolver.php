@@ -16,7 +16,6 @@ use Dapr\Workflow\TaskFailedException;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,kan-defect — one small branch per kind of task and outcome
 final readonly class TaskResolver
 {
     public function __construct(

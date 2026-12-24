@@ -17,7 +17,6 @@ final readonly class InvocationEvent
      * @param array<string, string> $parameters the values of the route's `{placeholders}`, percent-decoded: `orders/{id}`
      *                                          called as `orders/17` gives `['id' => '17']`
      */
-    // @mago-expect lint:excessive-parameter-list — the parts of the incoming request
     public function __construct(
         public string $method,
         public string $httpMethod,

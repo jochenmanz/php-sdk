@@ -26,7 +26,6 @@ use Throwable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods — one method per frame about the connection beside the calls
 final class Connection implements NetworkTicker
 {
     /** Receive windows granted to the server: for the whole connection and for each stream. */

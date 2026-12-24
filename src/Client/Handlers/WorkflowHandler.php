@@ -25,8 +25,6 @@ use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:too-many-methods — one method per workflow operation
-// @mago-expect lint:cyclomatic-complexity — workflow operations and response shape validation
 final class WorkflowHandler
 {
     private RpcTransport $rpc;

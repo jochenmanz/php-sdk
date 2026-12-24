@@ -17,7 +17,6 @@ use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small method per source of the trace
 final class CurrentTrace
 {
     /** @var FiberLocal<array<string, string>>|null */

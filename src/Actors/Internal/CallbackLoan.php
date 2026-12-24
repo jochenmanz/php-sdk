@@ -27,7 +27,6 @@ final class CallbackLoan
      * @param string $chain reentrancy token of the call, empty without one
      * @param ?OutgoingCalls $outgoingCalls null for a deactivation, which reports no result to a caller
      */
-    // @mago-expect lint:excessive-parameter-list — readonly facts about one callback
     public function __construct(
         public readonly ActorReference $reference,
         private readonly Closure $loan,

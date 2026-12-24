@@ -84,7 +84,6 @@ final readonly class WorkflowWorker
      *
      * @throws InvalidArgumentException when no secret is configured
      */
-    // @mago-expect lint:excessive-parameter-list — all arguments after URL are optional and named
     public static function dispatchingTo(
         string $url,
         int $concurrency = 8,

@@ -14,7 +14,6 @@ use Psr\Http\Message\StreamInterface;
 /**
  * @experimental an alpha API of Dapr, which may change in any version
  */
-// @mago-expect lint:excessive-parameter-list — maps to Dapr crypto API headers
 final class CryptoHandler
 {
     /**
@@ -73,7 +72,6 @@ final class CryptoHandler
      *
      * @throws DaprException when the sidecar rejects the request
      */
-    // @mago-expect lint:excessive-parameter-list — mirrors encrypt(): key, algorithm, and optional cipher settings
     public function encryptStream(
         string $storeName,
         string $keyName,

@@ -30,7 +30,6 @@ use Throwable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — a turn can end in many ways
 class OrchestrationExecutor
 {
     /** The latest run of the workflow function, which its `WorkflowContext` talks to. */

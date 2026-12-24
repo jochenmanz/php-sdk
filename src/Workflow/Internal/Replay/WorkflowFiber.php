@@ -19,7 +19,6 @@ use WeakReference;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — a wait can be right, too late, or in the wrong place
 final class WorkflowFiber
 {
     /** The one that runs right now; a task that is not its own cannot name it. */

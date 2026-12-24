@@ -16,7 +16,6 @@ use Dapr\Grpc\Internal\Endpoint;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per way the process can fail to start
 final class RelayProcess
 {
     private const string SCRIPT = __DIR__ . '/../../Resources/relay-to-sidecar.php';

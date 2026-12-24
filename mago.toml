@@ -21,3 +21,11 @@ excludes = [
 [linter.rules]
 literal-named-argument = { enabled = false }
 no-shorthand-ternary = { enabled = false }
+# `bca check` limits size and complexity.
+cyclomatic-complexity = { enabled = false }
+excessive-parameter-list = { enabled = false }
+halstead = { enabled = false }
+kan-defect = { enabled = false }
+too-many-enum-cases = { enabled = false }
+too-many-methods = { enabled = false }
+too-many-properties = { enabled = false }

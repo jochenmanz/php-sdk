@@ -14,7 +14,6 @@ final readonly class ActivityContext
     /**
      * @param list<PropagatedHistory> $propagatedHistory
      */
-    // @mago-expect lint:excessive-parameter-list — what the protocol says about a call
     public function __construct(
         private string $activityName,
         private string $instanceId,

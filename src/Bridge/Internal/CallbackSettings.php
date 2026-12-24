@@ -19,8 +19,6 @@ use InvalidArgumentException;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one validator for the three callback blocks; splitting it would scatter the rules
-// @mago-expect lint:kan-defect — the same branches: each block checks its entries, and the pragma is for the whole class
 final readonly class CallbackSettings
 {
     /**

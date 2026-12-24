@@ -23,7 +23,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one branch per kind of admission, deactivation and method argument
 class ActorRuntime
 {
     private readonly KeyLedger $ledger;

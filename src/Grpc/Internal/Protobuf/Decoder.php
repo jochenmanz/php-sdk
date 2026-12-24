@@ -16,7 +16,6 @@ use InvalidArgumentException;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,kan-defect — one branch per kind of field and type
 final class Decoder
 {
     /**
@@ -50,7 +49,7 @@ final class Decoder
     /**
      * @return array<string, mixed>
      *
-     * @mago-expect lint:halstead — one loop over the fields, because a call per field is slow on long histories
+     * One loop over the fields, because a call per field is slow on long histories.
      */
     private function decodeRange(string $message, string $bytes, int $offset, int $end): array
     {

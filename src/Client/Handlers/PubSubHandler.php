@@ -17,7 +17,6 @@ use Dapr\Helpers\Internal\MetadataValue;
 use Dapr\PubSub\CloudEvent;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:cyclomatic-complexity — reads failed entries from both success and error responses
 final class PubSubHandler
 {
     // Dapr wraps any other content type into a CloudEvent of its own.

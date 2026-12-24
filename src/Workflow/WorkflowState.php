@@ -14,7 +14,6 @@ final readonly class WorkflowState
      *
      * @param array<array-key, mixed> $properties what Dapr reports besides, such as `dapr.workflow.output`
      */
-    // @mago-expect lint:excessive-parameter-list
     public function __construct(
         public string $instanceId,
         public string $workflowName,

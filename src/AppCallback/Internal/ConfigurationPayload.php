@@ -15,7 +15,6 @@ use stdClass;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — the sidecar's payload is validated field by field at the app boundary
 final class ConfigurationPayload
 {
     /**

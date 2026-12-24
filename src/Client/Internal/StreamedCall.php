@@ -14,7 +14,6 @@ use Psr\Http\Message\ResponseInterface;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — the loops of a call that no scheduler drives
 final class StreamedCall
 {
     /** Longest wait in seconds while cURL has nothing to report. */

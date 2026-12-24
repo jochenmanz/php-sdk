@@ -12,7 +12,6 @@ use InvalidArgumentException;
 /**
  * The actor types of the app, and the options that Dapr reads from it.
  */
-// @mago-expect lint:cyclomatic-complexity — configuration fields map independently to optional Dapr JSON keys; registration checks run in order
 final readonly class ActorConfig implements \JsonSerializable
 {
     /** @var array<string, class-string<Actor>> */
@@ -24,7 +23,6 @@ final readonly class ActorConfig implements \JsonSerializable
      *                         when a single long-running PHP process serves the app; multiple processes would hold
      *                         divergent copies and overwrite one another's changes.
      */
-    // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
         array $actors = [],
         private ?DateInterval $idleTimeout = null,

@@ -28,7 +28,6 @@ final readonly class Subscription implements JsonSerializable
      * @param list<RoutingRule> $rules content-based routing rules evaluated in order; unmatched events fall through to
      *                                 `$route`. The same callback handler serves every path.
      */
-    // @mago-expect lint:excessive-parameter-list — mirrors discovery document fields; optional params trail for positional compatibility
     public function __construct(
         public string $pubsubName,
         public string $topic,

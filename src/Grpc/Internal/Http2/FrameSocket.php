@@ -13,7 +13,6 @@ use Generator;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per way a socket can end
 final class FrameSocket
 {
     private const string PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";

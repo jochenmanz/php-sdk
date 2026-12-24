@@ -18,7 +18,6 @@ use Throwable;
  */
 class DaprException extends RuntimeException implements DaprThrowable
 {
-    // @mago-expect lint:excessive-parameter-list — preserves RuntimeException's arguments plus sidecar error context
     public function __construct(
         string $message = '',
         int $code = 0,

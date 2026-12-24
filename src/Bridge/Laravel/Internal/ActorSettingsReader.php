@@ -18,7 +18,6 @@ use InvalidArgumentException;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one validator for one config block; splitting it would scatter the rules
 final readonly class ActorSettingsReader
 {
     /**

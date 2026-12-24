@@ -11,7 +11,6 @@ use Psr\Http\Message\StreamInterface;
  *
  * @internal
  */
-// @mago-expect lint:too-many-methods — PSR-7 decides on them
 final class StreamedBody implements StreamInterface
 {
     private string $buffer = '';

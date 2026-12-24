@@ -20,7 +20,6 @@ use Psr\Log\LoggerInterface;
  *
  * @internal
  */
-// @mago-expect lint:too-many-methods — the call shapes of gRPC and the state of the connection
 final readonly class Channel
 {
     private const float CONNECT_TIMEOUT = 5.0;

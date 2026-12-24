@@ -16,8 +16,6 @@ use Psr\Http\Message\StreamInterface;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — reads the head of an answer and explains a failure
-// @mago-expect lint:too-many-methods — cURL's callbacks beside what callers ask
 final class CurlAttempt
 {
     private const string HEADER_LINE = '/^([^\s:]+):[ \t]*(.*?)[ \t]*\r?$/m';

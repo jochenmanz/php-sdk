@@ -22,8 +22,6 @@ use WeakMap;
  *
  * @internal
  */
-// @mago-expect lint:too-many-methods — one method per transition
-// @mago-expect lint:cyclomatic-complexity — cohesive single-key transition table covering all slot variants
 final class KeyLedger
 {
     /** @var array<string, Slot> */

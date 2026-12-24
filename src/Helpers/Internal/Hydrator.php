@@ -10,9 +10,6 @@ use ReflectionParameter;
 use ReflectionProperty;
 use ReflectionType;
 
-// @mago-expect lint:cyclomatic-complexity — centralizes reflection and scalar/date dispatch to preserve one conversion contract
-// @mago-expect lint:too-many-methods — one method per supported hydration form keeps each branch readable
-// @mago-expect lint:kan-defect — branches cover distinct hydration forms; splitting would obscure the shared conversion contract
 /**
  * @internal used by the SDK's own handlers; not part of the public API
  */

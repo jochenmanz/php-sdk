@@ -23,7 +23,6 @@ use Throwable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per way a call or the stream can end
 final class ActorStream implements StreamSession
 {
     private const string SUBSCRIBE = '/dapr.proto.runtime.v1.Dapr/SubscribeActorEventsAlpha1';

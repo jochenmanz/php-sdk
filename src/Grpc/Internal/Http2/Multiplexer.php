@@ -17,7 +17,6 @@ use Throwable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods — one method per event in the life of a stream
 final class Multiplexer
 {
     /** @var array<int, Stream> streams that have not ended, by ID */

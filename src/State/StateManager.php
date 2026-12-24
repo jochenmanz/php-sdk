@@ -15,7 +15,6 @@ use Dapr\State\Internal\ObjectEtags;
 /**
  * Reads and writes objects whose public properties are keys. For single keys, use the {@see StateHandler} of the client.
  */
-// @mago-expect lint:cyclomatic-complexity — loading and saving an object belong together
 final class StateManager
 {
     /** @var \WeakMap<object, ObjectEtags> what each object was loaded with */

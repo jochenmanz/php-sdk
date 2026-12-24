@@ -107,7 +107,6 @@ final class Replay
      * own sequence ID, unless an explicit instance ID is given: that ID is then reused by every
      * attempt, as durabletask-go does.
      */
-    // @mago-expect lint:excessive-parameter-list — the arguments of WorkflowContext::callChildWorkflow()
     public function scheduleChildWorkflow(
         string $name,
         mixed $input,

@@ -18,8 +18,6 @@ use Throwable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,too-many-methods — both directions of the stream share its state
-// @mago-expect lint:kan-defect — one small branch per event in the life of a call
 final class Stream
 {
     /** Sentinel length for compressed frames (no compression was negotiated). */
@@ -257,7 +255,6 @@ final class Stream
         return $complete || $prefix['length'] > self::LARGEST_MESSAGE ? $prefix['length'] : null;
     }
 
-    // @mago-expect lint:halstead — resolves each reader with a message, failure, or EOF
     private function deliver(): void
     {
         while ($this->readers !== [] && ($this->inbox !== [] || $this->phase === StreamPhase::Ended)) {

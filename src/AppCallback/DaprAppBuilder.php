@@ -23,7 +23,6 @@ use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
 
-// @mago-expect lint:too-many-properties,too-many-methods — one property and one setter per overridable default or callback kind
 final class DaprAppBuilder
 {
     private ?ActorConfig $actorConfig = null;

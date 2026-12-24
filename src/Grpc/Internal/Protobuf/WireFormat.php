@@ -11,7 +11,6 @@ use Dapr\Grpc\Internal\MalformedMessage;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — every malformed number is refused with its reason
 final class WireFormat
 {
     public const int VARINT = 0;

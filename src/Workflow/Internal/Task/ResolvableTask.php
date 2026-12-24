@@ -19,7 +19,6 @@ use Dapr\Workflow\TaskKind;
  *
  * @implements Task<mixed>
  */
-// @mago-expect lint:too-many-methods — two transitions and one reader per part of the outcome
 class ResolvableTask implements Task
 {
     /** Null while the task is pending. */

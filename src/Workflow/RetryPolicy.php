@@ -15,7 +15,6 @@ final readonly class RetryPolicy
     public ?int $retryTimeout;
 
     /** @param ?\Closure(TaskFailedException): bool $handle Pure predicate, evaluated again during replay. */
-    // @mago-expect lint:excessive-parameter-list — public policy options follow the workflow retry contract
     public function __construct(
         /** @internal */
         public int $maxAttempts,

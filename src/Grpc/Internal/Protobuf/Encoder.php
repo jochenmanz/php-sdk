@@ -13,7 +13,6 @@ use InvalidArgumentException;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one branch per kind of field and type
 final class Encoder
 {
     /** @var array<string, array<string, int>> field numbers by message and name */

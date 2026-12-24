@@ -18,7 +18,6 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
-// @mago-expect lint:too-many-methods — one test per configuration rule of the bundle
 interface SymfonyCounterClient
 {
     public function get(): int;

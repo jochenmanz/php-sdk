@@ -25,7 +25,6 @@ final readonly class HistoryEvent
      * @param ?int $scheduledId {@see $id} of the scheduling event that a completion, failure or fired timer belongs to
      * @param ?string $failure error type and message of a failed step
      */
-    // @mago-expect lint:excessive-parameter-list — the fields that history events share
     public function __construct(
         public int $id,
         public string $type,

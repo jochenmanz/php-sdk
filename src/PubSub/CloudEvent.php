@@ -12,7 +12,6 @@ use LogicException;
  * A CloudEvent 1.0. Pass one to {@see \Dapr\Client\Handlers\PubSubHandler::publish()} to choose its attributes; otherwise the sidecar wraps the
  * payload in an event of its own.
  */
-// @mago-expect lint:cyclomatic-complexity — one check per attribute of untyped JSON
 final readonly class CloudEvent implements \JsonSerializable
 {
     private const string SPEC_VERSION = '1.0';
@@ -25,7 +24,6 @@ final readonly class CloudEvent implements \JsonSerializable
      *
      * @throws InvalidArgumentException when `$id`, `$source` or `$type` is empty
      */
-    // @mago-expect lint:excessive-parameter-list — the attributes of the CloudEvents specification
     public function __construct(
         public string $id,
         public string $source,

@@ -45,7 +45,6 @@ final class WorkItemLoop implements StreamSession
      * @param positive-int $concurrency max concurrent work items
      * @param int $firstDelayMs initial reconnect backoff in ms (doubles on each failure)
      */
-    // @mago-expect lint:excessive-parameter-list — the last two are optional and named
     public function __construct(
         Closure $connect,
         private readonly WorkItemExecutor $executor,

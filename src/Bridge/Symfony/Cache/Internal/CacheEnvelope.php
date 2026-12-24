@@ -14,7 +14,6 @@ use Dapr\Helpers\Internal\Secret;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — validates untrusted stored payloads before restoring them
 final readonly class CacheEnvelope
 {
     private const int CODEC = 1;

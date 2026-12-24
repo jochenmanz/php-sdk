@@ -34,7 +34,6 @@ final class RetryingTask extends ResolvableTask
      * @param \DateTimeImmutable $startedAt Orchestration time when the call was made
      * @param ?string $instanceId Child workflows only: the explicit instance ID, reused by every attempt
      */
-    // @mago-expect lint:excessive-parameter-list — the chain's immutable inputs, set once at the call
     public function __construct(
         int $firstAttemptTaskId,
         TaskKind $kind,

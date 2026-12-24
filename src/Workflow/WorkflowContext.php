@@ -32,7 +32,6 @@ use Dapr\Workflow\Internal\Worker\JsonPayload;
  *
  * Predicates, such as the `handle` of a RetryPolicy, run again on every replay too.
  */
-// @mago-expect lint:too-many-methods — workflow authoring APIs are exposed through this context
 final class WorkflowContext
 {
     /**
@@ -149,7 +148,6 @@ final class WorkflowContext
      *
      * @throws \InvalidArgumentException When the app ID is empty or the type unknown
      */
-    // @mago-expect lint:excessive-parameter-list — all arguments after the name are optional and named
     public function callActivity(
         string $name,
         mixed $input = null,
@@ -194,7 +192,6 @@ final class WorkflowContext
      *
      * @throws \InvalidArgumentException When the app ID is empty or the type unknown
      */
-    // @mago-expect lint:excessive-parameter-list — all arguments after the name are optional and named
     public function callChildWorkflow(
         string $name,
         mixed $input = null,

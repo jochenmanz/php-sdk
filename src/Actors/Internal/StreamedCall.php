@@ -30,7 +30,6 @@ use Psr\Http\Message\ServerRequestInterface;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per kind of call
 final readonly class StreamedCall
 {
     /** Metadata that the caller must not decide: where and how the request is sent, and who sends it. */

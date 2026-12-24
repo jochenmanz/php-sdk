@@ -14,7 +14,6 @@ use Dapr\Grpc\Internal\MalformedMessage;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one branch per HPACK representation type
 final class HeaderDecoder
 {
     private const int MAX_TABLE_BYTES = 4096;

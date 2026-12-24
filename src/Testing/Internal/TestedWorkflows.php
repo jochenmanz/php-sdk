@@ -27,7 +27,6 @@ final class TestedWorkflows
      * @param array{value: string}|null $input
      * @param array{seconds: int, nanos: int}|null $startAt
      */
-    // @mago-expect lint:excessive-parameter-list — what the protocol says about a new instance
     public function start(
         string $name,
         ?array $input,

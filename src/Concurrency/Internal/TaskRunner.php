@@ -10,7 +10,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 /**
  * @internal
  */
-// @mago-expect lint:kan-defect — launching, resuming, ending, and cancelling tasks are mutually recursive (failures cancel groups, cancellations resume tasks)
 final class TaskRunner
 {
     public function __construct(

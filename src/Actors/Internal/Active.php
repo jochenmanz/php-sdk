@@ -20,7 +20,6 @@ final readonly class Active implements Slot
      * @param ?string $chain reentrancy token of the outermost turn; null when it did not come from the sidecar
      * @param int $outermostTurn ID of the turn that started while no other was open; it may have left before the others
      */
-    // @mago-expect lint:excessive-parameter-list — readonly snapshot of one activation and its open turns
     public function __construct(
         public ActorReference $reference,
         private Actor $actor,

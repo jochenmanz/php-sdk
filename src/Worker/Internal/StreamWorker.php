@@ -25,7 +25,6 @@ use Psr\Log\LoggerInterface;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — manages the worker lifecycle alongside scheduler ticker hooks
 final class StreamWorker implements Ticker
 {
     private const int LONGEST_DELAY_MS = 30_000;

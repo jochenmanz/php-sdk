@@ -13,7 +13,6 @@ use Dapr\Workflow\WorkflowStatus;
  *
  * @internal
  */
-// @mago-expect lint:too-many-properties — the parts of a stored instance
 final class TestedWorkflow
 {
     /** The app ID that callees see; Dapr always sends one. */
@@ -55,7 +54,6 @@ final class TestedWorkflow
      * @param ?string $appId the other app that runs it; null for the app under test
      * @param ?self $parent the workflow that waits for this one, at sequence ID `$parentTaskId`
      */
-    // @mago-expect lint:excessive-parameter-list — the identity of the instance and its place among the others
     public function __construct(
         public readonly string $id,
         public readonly string $name,

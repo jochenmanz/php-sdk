@@ -15,7 +15,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Contracts\Cache\ItemInterface;
 
-// @mago-expect lint:too-many-methods — one test per wiring concern of the compiled router
 class SymfonyFrameworkBundleTest extends TestCase
 {
     private static ?SymfonyFrameworkKernel $sharedKernel = null;

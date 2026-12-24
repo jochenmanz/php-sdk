@@ -27,8 +27,6 @@ use DateTimeImmutable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,kan-defect — one small branch per kind of event
-// @mago-expect lint:too-many-properties — one per question that a replay asks
 final class RecordedHistory
 {
     /** @var array<int, array{event: TaskEvent, order: int}> by sequence ID */

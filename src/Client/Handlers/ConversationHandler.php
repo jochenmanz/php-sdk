@@ -18,7 +18,6 @@ use Dapr\Helpers\Internal\MetadataValue;
 /**
  * @experimental an alpha API of Dapr, which may change in any version
  */
-// @mago-expect lint:excessive-parameter-list — maps to Dapr conversation API request body
 final class ConversationHandler
 {
     /**

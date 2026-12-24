@@ -24,7 +24,6 @@ use GuzzleHttp\Promise\Utils;
  *
  * @internal
  */
-// @mago-expect lint:too-many-methods — one public entry per `Concurrent` operation (`all`, `race`, `delay`) alongside host hooks
 final class Scheduler
 {
     private static ?self $instance = null;

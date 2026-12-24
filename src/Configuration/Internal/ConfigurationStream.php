@@ -26,7 +26,6 @@ use Throwable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per state of the stream and kind of change
 final class ConfigurationStream implements StreamSession
 {
     private const string SUBSCRIBE = '/dapr.proto.runtime.v1.Dapr/SubscribeConfiguration';
@@ -50,7 +49,6 @@ final class ConfigurationStream implements StreamSession
      * @param float $compareEvery seconds between two comparisons
      * @param float $settling seconds until the first one, for changes made before the component had subscribed
      */
-    // @mago-expect lint:excessive-parameter-list — the two pauses are set by the worker and by tests
     public function __construct(
         private readonly array $request,
         private readonly Closure $onUpdate,

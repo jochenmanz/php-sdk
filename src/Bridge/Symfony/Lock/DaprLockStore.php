@@ -19,7 +19,6 @@ use Symfony\Component\Lock\PersistingStoreInterface;
 /**
  * @experimental an alpha API of Dapr, which may change in any version
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per state of the lease in each operation
 final class DaprLockStore implements PersistingStoreInterface
 {
     private string $owner;

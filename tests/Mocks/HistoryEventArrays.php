@@ -25,7 +25,6 @@ use Dapr\Workflow\Internal\History\WorkflowStarted;
  * Lets tests write a history as arrays. `type` is the sidecar's name of the event; the other keys are those that
  * {@see self::data()} reads, and an optional `timestamp`. Any other type becomes `Unrecognized`.
  */
-// @mago-expect lint:cyclomatic-complexity — one arm per history event type
 final class HistoryEventArrays
 {
     /**

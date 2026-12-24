@@ -21,7 +21,6 @@ final readonly class TopicRoute
     /**
      * @param array<string, string> $metadata
      */
-    // @mago-expect lint:excessive-parameter-list — the fields of a declared subscription
     public function __construct(
         public string $pubsub,
         public string $topic,

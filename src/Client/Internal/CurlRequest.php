@@ -9,7 +9,6 @@ use Psr\Http\Message\StreamInterface;
 /**
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — translates each part of a request into cURL's options
 final readonly class CurlRequest
 {
     /** What needs no encoding in a path; a query may also contain question marks. */
@@ -24,7 +23,6 @@ final readonly class CurlRequest
      *
      * @throws \InvalidArgumentException when the method could break the message
      */
-    // @mago-expect lint:excessive-parameter-list — the parts of an HTTP request
     public function __construct(
         public string $method,
         public string $url,

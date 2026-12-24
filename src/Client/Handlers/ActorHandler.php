@@ -25,8 +25,6 @@ use Dapr\State\Internal\Transaction;
 use Dapr\Tracing\Internal\TracedCall;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:too-many-methods — one method per actor operation
-// @mago-expect lint:cyclomatic-complexity — one small method per actor operation
 final class ActorHandler
 {
     private RpcTransport $rpc;

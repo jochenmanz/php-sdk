@@ -15,7 +15,6 @@ use LogicException;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per kind of action
 final class WorkflowActions
 {
     /** @var list<ActivityCall> */

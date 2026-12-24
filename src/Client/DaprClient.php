@@ -33,7 +33,6 @@ use Psr\Log\NullLogger;
  * Calls the sidecar, with one property per building block. Each is created when it is used for the first time: most
  * requests need one or two of them, and with PHP-FPM every request would load and create all.
  */
-// @mago-expect lint:too-many-properties — one per building block
 final class DaprClient
 {
     /** @var array<class-string, object> */

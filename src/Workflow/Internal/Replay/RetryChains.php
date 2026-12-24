@@ -22,7 +22,6 @@ use DateTimeImmutable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one step per state of a chain
 final readonly class RetryChains
 {
     public function __construct(

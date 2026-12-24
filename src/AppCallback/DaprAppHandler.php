@@ -56,7 +56,6 @@ final class DaprAppHandler implements RequestHandlerInterface
      * @param DaprClient $client the one that the actors use: a call that comes back to an actor must carry the token of the
      *                           request, or it waits for itself
      */
-    // @mago-expect lint:excessive-parameter-list — the handler's collaborators, which DaprAppBuilder provides
     public function __construct(
         private readonly ActorRuntime $runtime,
         ActorConfig $actorConfig,

@@ -6,7 +6,6 @@ namespace Dapr\AppCallback\Internal;
 
 use InvalidArgumentException;
 
-// @mago-expect lint:cyclomatic-complexity — one small parser and matcher; splitting it would scatter the template rules
 /**
  * @internal
  */

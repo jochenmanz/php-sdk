@@ -38,7 +38,6 @@ final readonly class ConfigurationWorker
      * @param array<string, string> $metadata passed to the configuration store
      * @param float $compareEvery seconds between two comparisons with the store
      */
-    // @mago-expect lint:excessive-parameter-list — everything after the callback is optional and named
     public function __construct(
         string $storeName,
         callable $onUpdate,

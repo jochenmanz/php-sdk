@@ -13,8 +13,6 @@ use Psr\Http\Message\ResponseInterface;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one branch per state operation in the sidecar API
-// @mago-expect lint:kan-defect — same operation dispatch
 final class FakeStateStore
 {
     /** @var array<array-key, array{json: string, etag: string}> */

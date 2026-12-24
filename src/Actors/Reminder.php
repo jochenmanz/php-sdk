@@ -15,7 +15,6 @@ final readonly class Reminder implements \JsonSerializable
      *        three times and then gives up until the next period. Dapr does not report the policy of a stored reminder, and allows no `$data`
      *        together with one.
      */
-    // @mago-expect lint:excessive-parameter-list — the fields of the Dapr reminder
     public function __construct(
         public string $name,
         public DateInterval $dueTime,

@@ -14,8 +14,6 @@ use Dapr\Grpc\Internal\Endpoint;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per way a connection can fail
-// @mago-expect lint:too-many-methods — one per step of the connection
 final readonly class Dialer
 {
     /** Seconds between two looks at a socket that is still connecting. */

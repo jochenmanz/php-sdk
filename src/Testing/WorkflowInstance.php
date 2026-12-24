@@ -16,7 +16,6 @@ use LogicException;
 /**
  * A workflow instance in a {@see WorkflowTester}.
  */
-// @mago-expect lint:too-many-methods — what a test can read from a workflow and do to it
 final readonly class WorkflowInstance
 {
     private const string STALLED = 'Deploy the version or the patch that it needs.';

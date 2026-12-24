@@ -81,7 +81,8 @@ return RectorConfig::configure()
     ->withConfiguredRule(RenameMethodRector::class, $renames);
 ```
 
-Rector misses calls on variables without a known type. This finds what is left; name your folders at the end:
+Rector misses calls on variables without a known type. This finds what is left; name your folders at the end. For `load_state()`,
+`save_state()` and `delete_keys()` of a `StateManager`, see [step 6](#6-state):
 
 ```bash
 grep -rnE '(->|function )(get_id|on_(de)?activation|(create|get|delete)_(reminder|timer)|save_state|roll_back|load_state|delete_keys|(save|load)_object|do_health_check|get_actor_(id|type)|get_dapr_error_code)\(' src public tests
@@ -107,7 +108,9 @@ Then rename the classes. Search for the old names, also in configuration files. 
 | `Dapr\Actors\IActorReference` | `Dapr\Actors\ActorReference` |
 | `Dapr\State\IManageState` | `Dapr\State\StateManager` |
 | `Dapr\DaprClient` (the client before 1.2) | `Dapr\Client\DaprClient`, see [step 4](#4-client) |
-| `Dapr\exceptions\…` | `Dapr\Exceptions\…` |
+| `Dapr\exceptions\SaveStateFailure` | `Dapr\Exceptions\DaprException`; for an outdated ETag its subclass `EtagConflict` |
+| `Dapr\exceptions\StateAlreadyCommitted` | `Dapr\Exceptions\IllegalStateTransition` |
+| other `Dapr\exceptions\…` | `Dapr\Exceptions\…` |
 | `Dapr\consistency\…` | the enum `Dapr\Consistency\Consistency`, see [step 6](#6-state) |
 | `Dapr\Actors\Internal\Caches\CacheInterface`, `FileCache`, `MemoryCache` | the same names in `Dapr\Actors\Cache` |
 | `Dapr\Actors\Internal\Caches\KeyNotFound` | `Dapr\Exceptions\KeyNotFound` |
@@ -713,8 +716,8 @@ A state object needs two arguments, `new CartState($sidecar->client()->actor, ne
 Value objects such as `StateItem`, `Subscription`, `Reminder` and `Timer` are final and
 read-only: create a new object instead of changing one. The parts of the client and `ActorProxy` are final: use `FakeSidecar` instead
 of mocks in your tests, see [step 10](#10-tests). Most exceptions are final too, so wrap
-them instead of extending them. You can still extend `AbstractActor`, `ActorState`, `TransactionalState`, `StateManager`,
-`HealthCheck` and the cache classes.
+them instead of extending them. You can still extend `AbstractActor`, `ActorState`, `TransactionalState`, `HealthCheck`
+and the cache classes.
 
 Classes in an `Internal` namespace are not part of the public API and may change in any release.
 
@@ -724,6 +727,9 @@ These classes are gone as well:
 | --- | --- |
 | `Dapr\Client\DaprClientBuilder` | `DaprClient::create()` |
 | `Dapr\SecretManager` | `$client->secret` |
+| `Dapr\Client\BindingRequest`, `BindingResponse::$request` | the arguments of `binding->send()` |
+| `Dapr\Client\UpsertTransactionRequest`, `DeleteTransactionRequest` | `StateTransactionRequest::upsert()` and `::delete()` |
+| `Dapr\Client\AppId`, `HttpMethod` | strings, such as `'app.namespace'` and `'GET'` |
 | `Dapr\State\StateManagerOld`, `TransactionalStateOld` | `StateManager`, `TransactionalState` |
 | `get_consistency()`, `get_concurrency()` of the consistency classes | no replacement; pass the enum on |
 | `Tracing::$trace_parent`, `$trace_state` | read the headers `traceparent` and `tracestate` of the request |

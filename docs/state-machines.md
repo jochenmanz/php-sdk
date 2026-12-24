@@ -130,8 +130,7 @@ Invariants: a write after `begin()` is staged or refused, never lost; nothing is
 | Committing | the Sidecar confirms, or nothing was staged | | Committed | the ETags are spent if an operation carried one |
 | Committing | a failure or cancellation | | Open | staged changes stay for another `commit()` |
 
-Not allowed: a write is refused with `IllegalStateTransition` (Committed) or `IllegalStateTransition` (Loading,
-Committing). Before the first `begin()` a property is plain PHP, so a write is accepted, and `begin()` then throws
+Not allowed: a write is refused with `IllegalStateTransition` while the state is Loading, Committing or Committed. Before the first `begin()` a property is plain PHP, so a write is accepted, and `begin()` then throws
 `IllegalStateTransition`; after a failed first `begin()` the write itself does. `IllegalStateTransition` also answers `begin()` while loading or committing, and `saveObject()`/`loadObject()` between `begin()` and the end of `commit()`.
 Reads are allowed in every phase: while loading they show the
 values from before, and a property whose delete is staged reads as its declared default (without one,

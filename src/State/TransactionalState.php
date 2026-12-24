@@ -156,15 +156,15 @@ abstract class TransactionalState
             TransactionPhase::New => throw new IllegalStateTransition(
                 "Cannot {$trigger} on " . static::class . ' before begin()',
             ),
-            TransactionPhase::Committed => $this->rejectCommitted(),
+            TransactionPhase::Committed => $this->rejectCommitted($trigger),
             TransactionPhase::Committing => throw IllegalStateTransition::of($this, $this->phase, $trigger),
         };
     }
 
-    private function rejectCommitted(): never
+    private function rejectCommitted(string $trigger): never
     {
         $this->logger->critical('Attempted to modify state after transaction is committed!');
-        throw IllegalStateTransition::of($this, $this->phase, 'change');
+        throw IllegalStateTransition::of($this, $this->phase, $trigger);
     }
 
     public function __isset(string $key): bool

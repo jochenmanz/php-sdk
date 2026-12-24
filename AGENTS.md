@@ -10,7 +10,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 - **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery (including routing-rule paths), input bindings, jobs and invoked methods. The topic, binding and invocation callbacks (`TopicCallbacks`, `BindingCallbacks`, `InvocationCallbacks`) register their own routes. Its constructor is internal: applications use the builder, the bridges wire it as a service. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
 - **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. It offers its `DaprClient` and logger to handler and actor classes; the default logger is `Helpers\Internal\ErrorLogger`. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
-- **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
+- **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...),
+  created on first use. Applications call `create()`; inside the SDK and in tests, `DaprClient::over($transport)` takes any transport.
 - **`CurlTransport`** (`src/Client/Internal/Transport/CurlTransport.php`): Sends the requests with `ext-curl`, with a default 60 s
   timeout, 5 s connect timeout, opt-in retries of idempotent calls and request logging. It takes the endpoint and the API
   token from a `SidecarConfig`. `CurlCalls` keeps the calls in flight, `CurlAttempt` is one request with its answer,

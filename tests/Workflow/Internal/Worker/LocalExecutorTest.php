@@ -12,7 +12,7 @@ use Dapr\Workflow\Internal\Worker\WorkItemKind;
 use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\NonRetriableException;
 use Dapr\Workflow\Registry;
-use Dapr\Workflow\Internal\RegistryException;
+use Dapr\Workflow\NotRegisteredException;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\TaskFailedException;
 use Dapr\Workflow\WorkflowContext;
@@ -218,7 +218,7 @@ class LocalExecutorTest extends TestCase
     public function testAnUnknownWorkflowOrActivityFailsByName(): void
     {
         $workflow = $this->turn(new Registry(), [], [$this->started()])['actions'][0]['completeWorkflow'];
-        self::assertSame(RegistryException::class, $workflow['failureDetails']['errorType']);
+        self::assertSame(NotRegisteredException::class, $workflow['failureDetails']['errorType']);
         self::assertStringContainsString("'Checkout'", $workflow['failureDetails']['errorMessage']);
 
         $activity = $this->activity(new Registry(), ['name' => 'Charge']);

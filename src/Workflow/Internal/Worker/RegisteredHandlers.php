@@ -6,8 +6,8 @@ namespace Dapr\Workflow\Internal\Worker;
 
 use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Workflow\Internal\RegistryException;
 use Dapr\Workflow\Internal\Replay\WorkflowFunction;
+use Dapr\Workflow\NotRegisteredException;
 use Dapr\Workflow\Registry;
 
 /**
@@ -74,7 +74,7 @@ final class RegisteredHandlers
     /**
      * Returns the version that a new instance of the workflow gets, or null when the workflow has no versions.
      *
-     * @throws RegistryException when the workflow is not registered
+     * @throws NotRegisteredException when the workflow is not registered
      */
     public function currentVersion(string $name): ?string
     {
@@ -86,7 +86,7 @@ final class RegisteredHandlers
     /**
      * @param ?string $version null for the code without a version
      *
-     * @throws RegistryException when the workflow is not registered
+     * @throws NotRegisteredException when the workflow is not registered
      * @throws VersionNotAvailable when this version of it is missing, or is a generator
      */
     public function workflow(string $name, ?string $version = null): callable
@@ -109,13 +109,13 @@ final class RegisteredHandlers
     }
 
     /**
-     * @throws RegistryException when the activity is not registered
+     * @throws NotRegisteredException when the activity is not registered
      */
     public function activity(string $name): callable
     {
         return HandlerInstance::of(
             $this->resolver,
-            $this->activities[$name] ?? throw new RegistryException("Activity '{$name}' is not registered."),
+            $this->activities[$name] ?? throw new NotRegisteredException("Activity '{$name}' is not registered."),
         );
     }
 
@@ -124,7 +124,7 @@ final class RegisteredHandlers
      */
     private function versions(string $name): array
     {
-        return $this->workflows[$name] ?? throw new RegistryException("Workflow '{$name}' is not registered.");
+        return $this->workflows[$name] ?? throw new NotRegisteredException("Workflow '{$name}' is not registered.");
     }
 
     private function assertOpen(): void

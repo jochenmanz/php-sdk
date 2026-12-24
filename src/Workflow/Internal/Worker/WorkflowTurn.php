@@ -11,10 +11,10 @@ use Dapr\Workflow\Internal\Action\ReportMissingVersion;
 use Dapr\Workflow\Internal\History\ExecutionStarted;
 use Dapr\Workflow\Internal\History\HistoryEvent;
 use Dapr\Workflow\Internal\History\HistoryEventMapper;
-use Dapr\Workflow\Internal\RegistryException;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationResult;
 use Dapr\Workflow\Internal\Replay\RecordedHistory;
+use Dapr\Workflow\NotRegisteredException;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -75,8 +75,8 @@ final readonly class WorkflowTurn
             return $this->answer($address, $result, $executor->version());
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
-        } catch (RegistryException $missing) {
-            if (!$missing instanceof VersionNotAvailable && $recorded->patches === []) {
+        } catch (NotRegisteredException|VersionNotAvailable $missing) {
+            if ($missing instanceof NotRegisteredException && $recorded->patches === []) {
                 return $this->failure($address, $executor, $missing, $recorded);
             }
             $this->logger->warning('{work} waits for a worker with its version: {message}', [

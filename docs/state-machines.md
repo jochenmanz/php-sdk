@@ -388,7 +388,7 @@ kinds add:
 - `WhenAllTask`, `WhenAnyTask`: resolve from their children in the order of history, not of the arguments.
 
 Invariants: outcomes apply in the order of history; sequence IDs are allocated in the same order on every replay.
-The workflow tests replay their histories cut after every turn, with `tests/Mocks/ReplayHarness.php`.
+Most workflow tests replay their history cut after every turn, with `tests/Mocks/ReplayHarness.php`.
 
 ### Fiber of a workflow turn
 

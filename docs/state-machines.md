@@ -171,6 +171,7 @@ ticket up in any way leaves the key usable: vacant, or open to the remaining Tur
 | Activating | fail | | vacant | |
 | Active | `admitTurn()` | idle, the same Reentrancy token, or not a call from the Sidecar (deactivations included) | Active, one Turn more | |
 | Active | deactivate its instance | | Active, one Turn more, at least Drop | |
+| Active | a Turn returns that may not know of a failed Nested turn | not a deactivation | as if it had thrown | that turn fails |
 | Active | a Nested turn returns | | Active | the turn fails if Poison |
 | Active | a Nested turn throws | not a deactivation | RollingBackNested | at least Drop |
 | Active | a Turn that is not nested returns | below Poison | Settling | saves all changes so far, also those of open Turns |
@@ -188,6 +189,12 @@ ticket up in any way leaves the key usable: vacant, or open to the remaining Tur
 
 Not allowed: a call to an exclusive slot, or of another call chain, is refused with `ActorBusy` and has no effect. A stale
 ticket throws `IllegalStateTransition`; unwinding with one does nothing, so callers unwind in `finally`.
+
+A failed Nested turn undoes the changes of the open ones, but the Sidecar does not say which call led to it. So each open Turn
+records its actor calls (`OutgoingCalls`), and a Nested turn remembers which were open when it began (`EnclosingCalls`). An open Turn
+knows of the failure only if all of these got a failure as their answer. Without such a call, it cannot know. A call
+that ended before the Nested turn failed cannot have told of it. Known deviation: a call in between that hides the failure and then
+fails itself counts as having told it. So does an open call that fails, if one that was answered before led back.
 
 In between: everything that a ticket covers suspends. The Sidecar may call again after it has given up on a Turn, so a
 Turn nests only with the token of the outermost one. A Turn whose commit got no answer counts as failed: the

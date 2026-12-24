@@ -12,5 +12,6 @@ final readonly class NestedRollbackTicket
     public function __construct(
         public string $key,
         public ActorStates $states,
+        public EnclosingCalls $enclosing,
     ) {}
 }

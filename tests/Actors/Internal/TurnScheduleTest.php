@@ -7,16 +7,20 @@ namespace Dapr\Tests\Actors\Internal;
 use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
+use Dapr\Actors\ActorReference;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Tests\Mocks\ScheduleExplorer;
 use Fiber;
 use GuzzleHttp\Promise\FulfilledPromise;
 use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Promise\RejectedPromise;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -58,6 +62,8 @@ interface ScheduledActorApi
 
     public function writeAfterAFailedNestedCall(string $key): void;
 
+    public function writeAndCallOthers(string $key): void;
+
     public function writeAndFail(string $key): void;
 
     public function writeAndSave(string $key): void;
@@ -75,6 +81,8 @@ final class ScheduledActor extends Actor implements ScheduledActorApi
     public static int $mostRunning = 0;
     public static int $mostDeactivations = 0;
     public static ?Closure $callItself = null;
+    /** @var list<Closure(): mixed> calls to other actors */
+    public static array $others = [];
     public static bool $failsToDeactivate = false;
 
     private int $deactivations = 0;
@@ -113,6 +121,20 @@ final class ScheduledActor extends Actor implements ScheduledActorApi
     {
         $this->state(ScheduledState::class)->{$key} = new SlowText('rolled back');
         (self::$callItself)();
+        $this->write($key);
+    }
+
+    /** Calls them at the same time, and catches every failure. */
+    #[\Override]
+    public function writeAndCallOthers(string $key): void
+    {
+        $this->state(ScheduledState::class)->{$key} = new SlowText('rolled back');
+        Concurrent::all(...array_map(static fn(Closure $call): Closure => static function () use ($call): void {
+            try {
+                $call();
+            } catch (DaprException) {
+            }
+        }, self::$others));
         $this->write($key);
     }
 
@@ -166,6 +188,11 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
     private bool $refusesNextSave = false;
 
     private DaprAppHandler $app;
+
+    private DaprClient $client;
+
+    /** A nested call that goes on after the call that led to it has failed. */
+    private ?Fiber $unfinished = null;
 
     /**
      * Each call writes the property that it is named after.
@@ -254,7 +281,12 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
                 ScheduledActor::$failsToDeactivate = $failsToDeactivate;
                 $this->store = ['a' => ['text' => 'before']];
                 $this->app = $this->app($keepActive);
-                ScheduledActor::$callItself = fn(): ResponseInterface => $this->send('writeAndFail', 'nested', 'chain');
+                ScheduledActor::$callItself = function (): void {
+                    try {
+                        $this->client->actor->invoke(new ActorReference('1', 'Scheduled'), 'writeAndFail', 'nested');
+                    } catch (DaprException) {
+                    }
+                };
                 self::assertSame(200, $this->send('read')->getStatusCode());
                 $this->refusesNextSave = $refusesSave;
 
@@ -438,6 +470,87 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         self::assertSame(['a' => ['text' => 'saved']], $this->store);
     }
 
+    /** @return iterable<string, array{list<string>, int}> what the called actors do, and how the call ends */
+    public static function callsThatLeadBack(): iterable
+    {
+        yield 'the only one passes the failure on' => [['passes on'], 200];
+        yield 'the only one hides the failure' => [['hides'], 500];
+        yield 'the only one never answers' => [['no answer'], 500];
+        yield 'all pass a failure on' => [['passes on', 'passes on later'], 200];
+        yield 'one passes the failure on, and another one succeeds' => [['succeeds', 'passes on'], 500];
+        yield 'one succeeds before the next one passes the failure on' => [['succeeds, passes on'], 200];
+        yield 'the only one fails before the nested call does' => [['gives up', 'nested call fails'], 500];
+        yield 'one hides the failure, and another one fails for its own reason' => [['fails', 'hides'], 500];
+    }
+
+    /**
+     * The failed nested call has undone the write of the outer one.
+     *
+     * @param list<string> $others at the same time; those in one string run one after the other
+     */
+    #[DataProvider('callsThatLeadBack')]
+    public function testACallSucceedsAfterAFailedNestedCallOnlyIfItCertainlyLearnedOfIt(array $others, int $status): void
+    {
+        $this->store = ['a' => ['text' => 'before']];
+        $this->app = $this->app(keepActive: true);
+        ScheduledActor::$others = array_map(
+            fn(string $calls): Closure => function () use ($calls): void {
+                foreach (explode(', ', $calls) as $does) {
+                    $this->client->actor->invoke(new ActorReference($does, 'Other'), 'call');
+                }
+            },
+            $others,
+        );
+
+        self::assertSame($status, $this->send('writeAndCallOthers', 'a', 'chain')->getStatusCode());
+
+        self::assertSame(['a' => ['text' => $status === 200 ? 'saved' : 'before']], $this->store);
+        self::assertSame(200, $this->send('write', 'a')->getStatusCode());
+        self::assertSame(['a' => ['text' => 'saved']], $this->store);
+    }
+
+    public function testACallThatDoesNotWaitForItsFailedNestedCallFails(): void
+    {
+        $this->app = $this->app(keepActive: true);
+        $outer = new Fiber(fn(): int => $this->send('write', 'a', 'chain')->getStatusCode());
+        $nested = new Fiber(fn(): int => $this->send('writeAndFail', 'nested', 'chain')->getStatusCode());
+        $outer->start();
+        $outer->resume(); // activated, and has written
+        $nested->start();
+
+        foreach ([$nested, $outer] as $call) {
+            while (!$call->isTerminated()) {
+                $call->resume();
+            }
+            self::assertSame(500, $call->getReturn());
+        }
+        self::assertSame([], $this->store);
+    }
+
+    private function other(string $does): PromiseInterface
+    {
+        if ($does === 'gives up') {
+            $this->unfinished = new Fiber(fn(): int => $this->send('writeAndFail', 'nested', 'chain')->getStatusCode());
+            $this->unfinished->start();
+        } elseif ($does === 'nested call fails') {
+            while (!$this->unfinished->isTerminated()) {
+                $this->unfinished->resume();
+            }
+            self::assertSame(500, $this->unfinished->getReturn());
+        } elseif ($does === 'succeeds' || $does === 'fails') {
+            Concurrent::delay(0.05); // longer than the nested call of another one
+        } else {
+            Concurrent::delay($does === 'passes on later' ? 0.05 : 0);
+            self::assertSame(500, $this->send('writeAndFail', 'nested', 'chain')->getStatusCode());
+        }
+
+        return match ($does) {
+            'succeeds', 'hides', 'nested call fails' => new FulfilledPromise(new Response(200, [], 'null')),
+            'fails', 'gives up', 'passes on', 'passes on later' => new RejectedPromise(DaprException::fromResponse(new Response(500))),
+            'no answer' => new RejectedPromise(new SidecarUnavailable('timeout')),
+        };
+    }
+
     /** The sidecar. */
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface
@@ -448,6 +561,16 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
             return new FulfilledPromise(
                 $value === null ? new Response(204) : new Response(200, [], json_encode($value)),
             );
+        }
+        if (str_starts_with($path, '/v1.0/actors/Other/')) {
+            return $this->other(rawurldecode(explode('/', $path)[4]));
+        }
+        if (str_contains($path, '/method/')) {
+            $response = $this->send(basename($path), json_decode($options['body']), $options['headers']['Dapr-Reentrancy-Id'][0]);
+
+            return $response->getStatusCode() === 200
+                ? new FulfilledPromise($response)
+                : new RejectedPromise(DaprException::fromResponse($response));
         }
         ScheduleExplorer::pause();
         if ($this->refusesNextSave) {
@@ -466,7 +589,7 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
     {
         return new DaprAppBuilder()
             ->actors(new ActorConfig(['Scheduled' => ScheduledActor::class], keepActive: $keepActive))
-            ->daprClient(DaprClient::over($this))
+            ->daprClient($this->client = DaprClient::over($this))
             ->logger(new NullLogger())
             ->build();
     }

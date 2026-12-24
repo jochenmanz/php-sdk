@@ -255,6 +255,23 @@ example because it stopped waiting for B, this also saves what the inner call ha
 inner call fails later. If the outer call fails while the inner one still runs, the inner one fails too, and what
 neither has saved yet is lost.
 
+If the inner call fails while the outer one still runs, all unsaved changes are undone: those of both, and those of earlier inner
+calls that succeeded. The outer call can catch the failure and go on, and what it writes after that is saved. But it only
+succeeds if every actor call that it was waiting for when the inner one began then fails with an answer from Dapr. Otherwise its
+caller gets `500 ERR_CALLBACK_FAILED`, and its unsaved changes are lost. This happens when
+
+- the outer call stopped waiting, for example after a timeout,
+- B caught the failure and answered as if nothing had happened, or
+- the outer call made several actor calls at the same time, and one of them succeeded or ended earlier. The SDK cannot see which one
+  led back, so it reports an error even if the outer call caught the right failure.
+
+Other inner calls that still run at that moment fail as well.
+
+So make actor calls that may come back one after the other if you want to handle their failures, and let B pass on a failure that it
+does not handle. The SDK cannot notice if B hides the failure and then fails for another reason, or if B answers first and calls back
+later while the outer call waits for another actor that fails. The outer call can then succeed although its changes were undone. What the outer call saved with
+`$this->saveState()` before stays saved, even if it then reports an error.
+
 ### Busy actors
 
 Dapr normally holds back a second call until the first one has ended. If Dapr has given up on the first call, for example

@@ -6,6 +6,7 @@ namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
+use Dapr\Client\Internal\OutgoingCalls;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\Internal\ActorBusy;
 use JsonException;
@@ -59,24 +60,28 @@ final class KeyLedger
      *
      * @param ?string $chain reentrancy token of a call from the sidecar, empty without one; null for a turn that may nest
      *                       in any case
+     * @param ?OutgoingCalls $calls see {@see TurnTicket}
      *
      * @throws JsonException When `$reference` cannot be encoded as a canonical key
      * @throws ActorBusy When the key is in an exclusive phase, or runs a turn of another call chain
      */
-    public function admitTurn(ActorReference $reference, ?string $chain = null): ActivationTicket|TurnTicket
-    {
+    public function admitTurn(
+        ActorReference $reference,
+        ?string $chain = null,
+        ?OutgoingCalls $calls = null,
+    ): ActivationTicket|TurnTicket {
         $key = self::keyOf($reference);
         $slot = $this->slots[$key] ?? null;
 
         if ($slot === null) {
-            $ticket = new ActivationTicket($key, $reference, $chain);
+            $ticket = new ActivationTicket($key, $reference, $chain, $calls);
             $this->slots[$key] = new Activating($ticket);
 
             return $ticket;
         }
 
         if ($slot instanceof Active && $slot->admits($chain)) {
-            return $this->openTurn($key, $slot, $chain);
+            return $this->openTurn($key, $slot, $chain, $calls);
         }
 
         throw new ActorBusy($reference);
@@ -119,6 +124,7 @@ final class KeyLedger
             $ticket->key,
             new Active($ticket->reference, $actor, $states, $this->afterTurn),
             $ticket->chain,
+            $ticket->outgoingCalls,
         );
     }
 
@@ -157,24 +163,24 @@ final class KeyLedger
         $isNested = array_key_exists($left->outermostTurn, $left->openTurns);
 
         return $isNested && !$ticket->failsOpenTurns($exit)
-            ? $this->leaveNestedTurn($ticket->key, $left, $exit)
+            ? $this->leaveNestedTurn($ticket, $left, $exit)
             : $this->leaveUnenclosedTurn($ticket, $left, $exit);
     }
 
     /** The outermost turn commits for this one, and learns of its failure as the answer to its own call. */
     private function leaveNestedTurn(
-        string $key,
+        TurnTicket $turn,
         Active $left,
         TurnExit $exit,
     ): SharedTurn|PoisonedTurn|NestedRollbackTicket {
         if ($exit === TurnExit::Threw) {
-            $ticket = new NestedRollbackTicket($key, $left->states);
-            $this->slots[$key] = new RollingBackNested($ticket, $left->withRetentionRaisedTo(Retention::Drop));
+            $ticket = new NestedRollbackTicket($turn->key, $left->states, $turn->enclosing);
+            $this->slots[$turn->key] = new RollingBackNested($ticket, $left->withRetentionRaisedTo(Retention::Drop));
 
             return $ticket;
         }
 
-        $this->slots[$key] = $left;
+        $this->slots[$turn->key] = $left;
 
         return $left->retention === Retention::Poison ? new PoisonedTurn() : new SharedTurn();
     }
@@ -199,14 +205,17 @@ final class KeyLedger
     }
 
     /**
-     * The states are rolled back. After a failed rollback, {@see unwind()} poisons the activation instead.
+     * The states are rolled back, so the open turns must learn of it. After a failed rollback, {@see unwind()} poisons the
+     * activation instead.
      *
      * @throws IllegalStateTransition When the ticket is stale
      */
     public function finishNestedRollback(NestedRollbackTicket $ticket): void
     {
         $slot = $this->requireSlot($ticket, RollingBackNested::class, 'finishNestedRollback');
-        $this->continueWith($ticket->key, $slot->rolledBack());
+        $left = $slot->rolledBack();
+        $ticket->enclosing->mustReportFailure($left);
+        $this->continueWith($ticket->key, $left);
     }
 
     /**
@@ -238,7 +247,7 @@ final class KeyLedger
         if ($holder instanceof ActivationTicket && $slot instanceof Active) {
             $retiring = $slot->withRetentionRaisedTo(Retention::Drop);
 
-            return $this->openTurn($holder->key, $retiring, chain: null, isDeactivationTurn: true);
+            return $this->openTurn($holder->key, $retiring, chain: null, calls: null, isDeactivationTurn: true);
         }
 
         throw new ActorBusy($holder->reference);
@@ -314,12 +323,25 @@ final class KeyLedger
         return $idle;
     }
 
-    private function openTurn(string $key, Active $active, ?string $chain, bool $isDeactivationTurn = false): TurnTicket
-    {
+    private function openTurn(
+        string $key,
+        Active $active,
+        ?string $chain,
+        ?OutgoingCalls $calls,
+        bool $isDeactivationTurn = false,
+    ): TurnTicket {
         $turnId = $this->nextTurnId++;
-        $this->slots[$key] = $active->withTurn($turnId, $chain);
+        $this->slots[$key] = $active->withTurn($turnId, $chain, $calls);
 
-        return new TurnTicket($key, $turnId, $active->reference, $active->actor(), $isDeactivationTurn);
+        return new TurnTicket(
+            $key,
+            $turnId,
+            $active->reference,
+            $active->actor(),
+            $isDeactivationTurn,
+            $calls,
+            EnclosingCalls::of($active),
+        );
     }
 
     /** @param ?Slot $next null when the key becomes vacant */

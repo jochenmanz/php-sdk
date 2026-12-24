@@ -7,6 +7,7 @@ namespace Dapr\Tests\Actors;
 use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
+use Dapr\Actors\ActorReference;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
@@ -80,6 +81,8 @@ final class ActorStateTest extends TestCase
     /** @var list<string> */
     private array $errors = [];
     private VirtualSidecar $sidecar;
+    private DaprClient $client;
+    private DaprAppHandler $app;
 
     #[\Override]
     protected function setUp(): void
@@ -227,7 +230,7 @@ final class ActorStateTest extends TestCase
         };
         $count = $this->turn(function (Cart $cart) use ($app): int {
             $cart->items = ['outer'];
-            self::assertSame(200, $this->nested($app)->getStatusCode());
+            self::assertSame(200, $this->nested());
 
             return $cart->count;
         }, $app);
@@ -252,7 +255,7 @@ final class ActorStateTest extends TestCase
         };
         $after = $this->turn(function (Cart $cart) use ($app): array {
             $cart->items = ['outer'];
-            self::assertSame(500, $this->nested($app)->getStatusCode());
+            self::assertSame(500, $this->nested());
             $after = [$cart->items, $cart->address->city, $cart->count, isset($cart->owner)];
             $cart->price = 'after';
 
@@ -421,7 +424,7 @@ final class ActorStateTest extends TestCase
                 $save();
             } catch (\Dapr\Exceptions\DaprException) {
             }
-            $this->nested($app);
+            $this->nested();
 
             return $cart->count;
         }, $app);
@@ -441,7 +444,7 @@ final class ActorStateTest extends TestCase
         $this->turn(function (Cart $cart, Closure $save, Closure $state) use ($app, $history): void {
             $cart->count = 1;
             Concurrent::all($save, static fn() => $state($history::class));
-            $this->nested($app);
+            $this->nested();
             $state($history::class)->history[] = 'c';
         }, $app);
 
@@ -537,7 +540,7 @@ final class ActorStateTest extends TestCase
             throw new \RuntimeException('inner');
         };
         $hasOwner = $this->turn(function (Cart $cart, Closure $save, Closure $state) use ($app, $class): bool {
-            $this->nested($app);
+            $this->nested();
 
             return isset($state($class)->holder);
         }, $app);
@@ -555,7 +558,7 @@ final class ActorStateTest extends TestCase
             throw new \RuntimeException('inner');
         };
         $price = $this->turn(function (Cart $cart) use ($app): string {
-            $this->nested($app);
+            $this->nested();
 
             return $cart->price;
         }, $app);
@@ -655,13 +658,15 @@ final class ActorStateTest extends TestCase
             $builder->objectFactory($factory);
         }
 
-        return $builder
+        $this->client = DaprClient::over($this->sidecar);
+
+        return $this->app = $builder
             ->actors(new ActorConfig(
                 ['Cart' => CartActor::class],
                 reentrantConfig: new ReentrantConfig(),
                 keepActive: $keepActive,
             ))
-            ->daprClient(DaprClient::over($this->sidecar))
+            ->daprClient($this->client)
             ->logger(new class($this->errors) extends AbstractLogger {
                 /** @param list<string> $errors */
                 public function __construct(
@@ -701,10 +706,16 @@ final class ActorStateTest extends TestCase
         return $body === '' ? null : json_decode($body, true);
     }
 
-    /** The call that comes back through another actor, with the token of the call chain. */
-    private function nested(DaprAppHandler $app): \Psr\Http\Message\ResponseInterface
+    /** The actor calls itself. Returns the status, so a failure counts as caught. */
+    private function nested(): int
     {
-        return $app->handle($this->request('inner'));
+        try {
+            $this->client->actor->invoke(new ActorReference('1', 'Cart'), 'call', 'inner');
+
+            return 200;
+        } catch (\Dapr\Exceptions\DaprException $failure) {
+            return (int) $failure->getStatusCode();
+        }
     }
 
     private function request(string $method): ServerRequest
@@ -715,6 +726,11 @@ final class ActorStateTest extends TestCase
     /** @return array{0: int, 1: string, 2?: array<string, string>} */
     private function answer(string $path, string $body): array
     {
+        if (str_ends_with($path, '/method/call')) {
+            $response = $this->app->handle($this->request(json_decode($body)));
+
+            return [$response->getStatusCode(), (string) $response->getBody()];
+        }
         if (!str_ends_with($path, '/state')) {
             $json = $this->store[basename($path)] ?? null;
 

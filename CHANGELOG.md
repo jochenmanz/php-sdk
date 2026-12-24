@@ -132,6 +132,8 @@ See [Actors](docs/actors.md).
 - `ActorWorker` hosts actors in a process without a web server.
 - `ActorConfig(keepActive: true)` keeps actors in memory if one long-running process serves the app.
 - A busy actor answers `503` to a call that does not belong to the running one, so two calls cannot mix.
+- If a nested call of an actor fails and undoes the changes of the outer one, the outer call reports an error unless it learned of
+  the failure. See [An actor that calls itself through others](docs/actors.md#an-actor-that-calls-itself-through-others).
 
 **Changed**
 

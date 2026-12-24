@@ -46,13 +46,21 @@ final readonly class Settlement
     /**
      * Commits, unless the outermost turn is still open and does it later.
      *
-     * @throws IllegalStateTransition when an overlapping turn has left the states unusable, or is saving them
+     * @throws IllegalStateTransition when an overlapping turn has left the states unusable, or is saving them, or when a nested
+     *                                turn has undone changes and the actor may not know
      * @throws Throwable when the commit fails
      */
     public function leaveReturnedTurn(TurnTicket $ticket): void
     {
         // If it cannot wait for the commit of another turn, this one fails.
         Await::until(fn(): bool => !$this->ledger->slot($ticket->key) instanceof Settling);
+        if ($ticket->outgoingCalls?->reportedEveryFailure() === false) {
+            $this->leaveFailedTurn($ticket);
+
+            throw new IllegalStateTransition(
+                'A nested call of the actor failed and undid the unsaved changes, and it is not certain that this call learned of it',
+            );
+        }
         $decision = $this->ledger->leaveTurn($ticket, TurnExit::Returned);
         if ($decision instanceof PoisonedTurn) {
             throw new IllegalStateTransition(

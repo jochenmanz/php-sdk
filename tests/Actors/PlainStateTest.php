@@ -433,6 +433,43 @@ final class PlainStateTest extends TestCase
         });
     }
 
+    /** So a class with a large property can be split without touching the stored data. */
+    public function testAnActorLoadsOnlyTheStateItAsksForAndSavesAllOfItTogether(): void
+    {
+        $this->store = ['history' => '["old"]', 'count' => '1'];
+        $history = new class {
+            public array $history = [];
+        };
+        $this->turn(static fn(PlainCart $cart): int => ++$cart->count);
+        self::assertNotContains('history', $this->sidecar->requested);
+        $this->commits = [];
+        $this->turn(static function (PlainCart $cart, Closure $save, Closure $state) use ($history): void {
+            $cart->count++;
+            $state($history::class)->history[] = 'new';
+        });
+
+        self::assertSame([['upsert', 'count', 3], ['upsert', 'history', ['old', 'new']]], $this->operations());
+    }
+
+    /**
+     * With several PHP processes, a call that comes back runs in another one. Today the outer call then still reads the new
+     * value of a property that it has not used before; a plain object was loaded as a whole and has the old one.
+     */
+    #[DataProvider('versions')]
+    public function testAChangeByAnotherProcessDuringTheCall(string $type): void
+    {
+        $this->store = ['price' => '"old"', 'count' => '1'];
+        $price = $this->turn(function (PlainCart|TodayCart $cart): string {
+            $cart->count++;
+            $this->store['price'] = '"new"';
+
+            return $cart->price;
+        }, type: $type);
+
+        self::assertSame($type === 'Today' ? 'new' : 'old', $price);
+        self::assertSame('"new"', $this->store['price'], 'neither version overwrites it');
+    }
+
     public function testTwoStatesThatChangeTheSameKeyAreRefused(): void
     {
         $response = $this->send('Plain', static function (PlainCart $cart, Closure $save, Closure $state): void {

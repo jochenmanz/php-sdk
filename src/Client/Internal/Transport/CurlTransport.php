@@ -9,9 +9,9 @@ use Dapr\Client\Internal\CurlCalls;
 use Dapr\Client\Internal\CurlRequest;
 use Dapr\Client\Internal\HeaderFields;
 use Dapr\Client\Internal\StreamedCall;
-use Dapr\Client\Internal\SwooleHooks;
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Internal\Scheduler;
+use Dapr\Concurrency\Internal\SwooleHooks;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Internal\Secret;
 use GuzzleHttp\Promise\Create;
@@ -103,7 +103,7 @@ final readonly class CurlTransport implements PollableTransport
     #[\Override]
     public function request(string $method, string $path, #[\SensitiveParameter] array $options = []): PromiseInterface
     {
-        SwooleHooks::refuse();
+        SwooleHooks::refuseCurl();
         $body = $options['body'] ?? '';
         $isStreamed = $options['stream'] ?? false;
         $request = new CurlRequest(

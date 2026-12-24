@@ -28,6 +28,7 @@ final class HostLoopTest extends TestCase
         $sidecar = new VirtualSidecar(['a' => 2, 'b' => 1]);
         Scheduler::get()->attach($sidecar);
         $state = new StateHandler($sidecar);
+        \Swoole\Coroutine::set(['hook_flags' => 0]);
         $loop = new SwooleHostLoop();
         $loop->install();
         $result = null;

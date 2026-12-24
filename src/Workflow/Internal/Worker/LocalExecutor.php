@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Worker;
 
 use Closure;
+use Dapr\Concurrency\Internal\SwooleHooks;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
@@ -57,6 +58,7 @@ final readonly class LocalExecutor implements WorkItemExecutor, RemembersHistory
             return null;
         }
         if (array_key_exists('workflowRequest', $item)) {
+            SwooleHooks::refuseAll(); // here, because an error inside of the turn would fail the workflow
             $request = $item['workflowRequest'];
 
             $past = $this->histories?->complete($request) ?? PastEvents::of($request['pastEvents']);

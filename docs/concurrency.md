@@ -157,10 +157,7 @@ try {
 use Dapr\Bridge\Swoole\HostLoop;
 use Dapr\Concurrency\Concurrent;
 
-// Swoole's cURL hooks replace functions that the SDK needs
-\Swoole\Coroutine::set([
-    'hook_flags' => \SWOOLE_HOOK_ALL & ~(\SWOOLE_HOOK_CURL | (defined('SWOOLE_HOOK_NATIVE_CURL') ? \SWOOLE_HOOK_NATIVE_CURL : 0)),
-]);
+\Swoole\Coroutine::set(['hook_flags' => 0]); // see below
 
 $loop = new HostLoop();
 $loop->install();
@@ -177,6 +174,10 @@ try {
     $loop->stop();
 }
 ```
+
+Keep Swoole's hooks off. With them, `sleep()`, a database query or a file access inside a closure of `all()` or `race()` crashes the
+process, and the SDK refuses to work with the cURL hooks at all. [Hosting](hosting.md#in-a-swoole-server) shows a server that
+receives callbacks.
 
 ### Another event loop
 

@@ -37,13 +37,14 @@ final class DeclaredProperties
     {
         $names = [];
         foreach (self::of($reflection) as $property) {
-            if (!$property->isInitialized($state)) {
+            // The getter of a computed property may need values that a new object does not have yet.
+            if ($property->isVirtual() || !$property->isInitialized($state)) {
                 continue;
             }
 
             // @mago-expect analysis:mixed-assignment — defaults have arbitrary types; uninitialized properties never match the sentinel object
             $default = $property->hasDefaultValue() ? $property->getDefaultValue() : new \stdClass();
-            if ($property->getValue($state) === $default) {
+            if ($property->getRawValue($state) === $default) {
                 continue;
             }
 

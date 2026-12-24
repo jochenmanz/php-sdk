@@ -8,12 +8,16 @@ use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\Attributes\ActorInterface;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
+use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\ReentrantConfig;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Client\DaprClient;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
+use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Tests\Fixtures\HostedActors\HostedReusingFactory;
 use Dapr\Tests\Mocks\VirtualSidecar;
 use DateTimeImmutable;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -25,6 +29,21 @@ final class CartAddress
 {
     public string $city = '';
     public ?CartAddress $previous = null;
+}
+
+final class CartSeal
+{
+    public static bool $isReadable = true;
+
+    public function __construct(
+        public string $mark,
+    ) {}
+
+    /** @param array{mark: string} $data */
+    public static function fromArray(array $data): self
+    {
+        return self::$isReadable ? new self($data['mark']) : throw new \InvalidArgumentException('cannot be read');
+    }
 }
 
 enum CartStatus: string
@@ -383,6 +402,90 @@ final class ActorStateTest extends TestCase
         self::assertSame([['upsert', 'count', 1]], self::simplify($this->commits[1]));
     }
 
+    public function testASaveOrRollbackDuringASaveIsRefusedAndLosesNothing(): void
+    {
+        $refused = [];
+        $this->turn(static function (Cart $cart, Closure $save, Closure $state, Closure $rollBack) use (&$refused): void {
+            $cart->count = 1;
+            Concurrent::all($save, static function () use ($cart, $save, $rollBack, &$refused): void {
+                $cart->price = '2.00';
+                foreach ([$save, $rollBack] as $step) {
+                    try {
+                        $step();
+                    } catch (IllegalStateTransition) {
+                        $refused[] = $cart->price;
+                    }
+                }
+            });
+        });
+
+        self::assertSame(['2.00', '2.00'], $refused);
+        self::assertSame(['count' => '1', 'price' => '"2.00"'], $this->store);
+    }
+
+    public function testAWriteWhileARollbackReadsTheStoreIsKept(): void
+    {
+        $this->store = ['count' => '1'];
+        $this->commitStatuses = [-500];
+        $this->turn(static function (Cart $cart, Closure $save, Closure $state, Closure $rollBack): void {
+            $cart->count = 2;
+            try {
+                $save();
+            } catch (\Dapr\Exceptions\DaprException) {
+            }
+            Concurrent::all($rollBack, static function () use ($cart): void {
+                $cart->count = 7;
+            });
+        });
+
+        self::assertSame(['count' => '7'], $this->store);
+    }
+
+    /** A value of the application that cannot be read back stands for any failure while a late write is undone. */
+    public function testAnActorWhoseLateWriteCannotBeUndoneIsNotKept(): void
+    {
+        $app = $this->app(keepActive: true);
+        $class = (new class {
+            public ?CartSeal $seal = null;
+        })::class;
+        $leaked = null;
+        CartSeal::$isReadable = false;
+        Concurrent::all(
+            function () use ($app, $class, &$leaked): void {
+                $this->turn(static function (Cart $cart, Closure $save, Closure $state) use ($class, &$leaked): void {
+                    $leaked = $state($class);
+                    $leaked->seal = new CartSeal('in time');
+                }, $app);
+            },
+            function () use (&$leaked): void {
+                while (!in_array('state', $this->sidecar->requested, true)) {
+                    Concurrent::delay(0.0001);
+                }
+                $leaked->seal->mark = 'late';
+            },
+        );
+        CartSeal::$isReadable = true;
+
+        self::assertStringContainsString('Not saved: seal', implode($this->errors));
+        $mark = $this->turn(static fn(Cart $cart, $save, Closure $state): string => $state($class)->seal->mark, $app);
+        self::assertSame('in time', $mark);
+    }
+
+    /** An application's factory may return the same actor again. */
+    public function testAReusedActorDoesNotKeepTheStateOfAFailedCall(): void
+    {
+        $app = $this->app(factory: new HostedReusingFactory(new ConstructorObjectFactory()));
+        $this->send(static function (Cart $cart): void {
+            $cart->count = 99;
+            throw new \RuntimeException('no');
+        }, $app);
+        $this->turn(static function (Cart $cart): void {
+            $cart->price = '1.00';
+        }, $app);
+
+        self::assertSame(['price' => '"1.00"'], $this->store);
+    }
+
     public function testARollbackAfterASaveOfUnknownOutcomeReadsTheStoreAgain(): void
     {
         $this->store = ['count' => '1'];
@@ -449,6 +552,16 @@ final class ActorStateTest extends TestCase
             public int $double {
                 get => 2 * $this->number;
             }
+            public string $last {
+                get => $this->names[array_key_last($this->names)]; // fails while there is none
+            }
+            public string $name {
+                set {
+                    $this->names[] = $value;
+                }
+            }
+            /** @var list<string> */
+            public array $names = [];
 
             public function __construct(
                 public int $number = 4,
@@ -609,9 +722,14 @@ final class ActorStateTest extends TestCase
         self::assertSame([], $this->commits);
     }
 
-    private function app(bool $keepActive = false): DaprAppHandler
+    private function app(bool $keepActive = false, ?ObjectFactory $factory = null): DaprAppHandler
     {
-        return new DaprAppBuilder()
+        $builder = new DaprAppBuilder();
+        if ($factory !== null) {
+            $builder->objectFactory($factory);
+        }
+
+        return $builder
             ->actors(new ActorConfig(
                 ['Cart' => CartActor::class],
                 reentrantConfig: new ReentrantConfig(),

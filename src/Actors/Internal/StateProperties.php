@@ -76,7 +76,8 @@ final class StateProperties
         }
 
         if ($properties === []) {
-            throw new InvalidArgumentException($state::class . ' has no public property, so it cannot hold state');
+            throw new InvalidArgumentException($state::class
+            . ' has no public property that stores a value, so it cannot hold state');
         }
 
         return $properties;

@@ -84,7 +84,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 7. **Workflows**: `WorkflowHandler` manages instances over HTTP. `src/Workflow/` runs them: `WorkflowWorker` is the
    public entry, `WorkItemLoop` is its gRPC session, a `WorkItemExecutor` does the
    work (`LocalExecutor` here, `HttpExecutor` in the app through `WorkflowCallbacks`), and `OrchestrationExecutor` runs the
-   workflow function against a history. One run is a `Replay`, whose parts are in `Workflow/Internal/Replay/`:
+   workflow function against a history, on a `WorkflowFiber` that `Task::await()` suspends. One run is a `Replay`, whose parts are in `Workflow/Internal/Replay/`:
    `RecordedHistory` folds the events and is only read afterwards, `TaskSchedule` numbers the tasks, `TaskIds` derives
    their IDs, `TaskResolver` finds their outcomes, `RetryChains` and `EventWaits` advance retries and event waits, and
    `ReplayClock` holds the time that the workflow sees. Sequence IDs must be

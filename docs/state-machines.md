@@ -397,6 +397,21 @@ kinds add:
 Invariants: outcomes apply in the order of history; sequence IDs are allocated in the same order on every replay.
 `tests/Mocks/ReplayHarnessTest.php` replays histories cut at every position.
 
+### Fiber of a workflow turn
+
+`Workflow\Internal\Replay\WorkflowFiber` (`WorkflowFiberPhase`) runs the workflow function of one turn. `await()` can be called in
+every phase:
+
+| Phase | `await()` in the workflow | `await()` in another fiber | Ends |
+| --- | --- | --- | --- |
+| Running | suspends the function, or returns the outcome that is there | throws, and the turn fails even if the function catches it | when the function returns, throws, or waits for a Task without an outcome |
+| Closing | returns null; PHP runs the open `finally` blocks | throws | when these blocks have ended; what they asked for is dropped |
+| Closed | throws; only a function whose fiber the app has stored gets here | throws | |
+
+Something other than `await()` that suspends the function while it is Running gets an exception, and the turn fails too.
+`RefusedWaits` counts everything that is refused. After 1,000 times a `finally` block gets an exception as well, and after 2,000 the
+process ends: the function catches everything and would go on for ever.
+
 ### End of a workflow turn
 
 `OrchestrationExecutor` (**implicit**: spread over the replay). The first line that applies counts:
@@ -406,6 +421,7 @@ Invariants: outcomes apply in the order of history; sequence IDs are allocated i
 | the instance was terminated | terminated, without running the function |
 | the instance is suspended | nothing but the custom status |
 | a Task differed from history, even if the function caught it | failed as non-deterministic; nothing is started |
+| the function waited in a wrong way, even if it caught the error | failed; Independent workflows that it started before still start |
 | the function threw | failed; Independent workflows that it started before still start |
 | it ended before all recorded Tasks were reached | failed as non-deterministic |
 | it asked to continue as new, even if it caught the exception | continued as new, after its starts are saved |

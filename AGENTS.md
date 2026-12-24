@@ -52,7 +52,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   callback. Entry points that pass a stream to or from the caller (`getStream()`, `encryptStream()`,
   PSR-7 bodies) wait synchronously instead, and a PHP property hook (`ActorState::__get()`) never suspends because PHP
   holds its recursion guard while suspended—it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
-- **Public API.** `composer api` shows how your branch changes it (see `CONTRIBUTING.md`).
+- **Public API.** `CONTRIBUTING.md` says what it is, and 2.x may add to it but not remove or change it.
   Classes in an `Internal` namespace may change, and so may members marked `@internal`; nothing public
   may take or return them. `@experimental` marks what depends on an alpha API of Dapr or on the scheduler; it may change too. Everything else is public API: put a new class into `Internal` unless applications need
   it. When other parts of the SDK need more of a public class than applications do, move that into an internal class and hand

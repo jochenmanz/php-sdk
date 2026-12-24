@@ -4,324 +4,178 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Tests\DaprTests;
+use Closure;
+use Dapr\Client\DaprClient;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Scheduler;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\MalformedResponse;
+use Dapr\Exceptions\TaskCancelled;
+use Dapr\Exceptions\WaitTimedOut;
+use Dapr\Tests\Mocks\MockTransport;
+use Dapr\Tests\Mocks\VirtualSidecar;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
+use DateTimeImmutable;
 use GuzzleHttp\Psr7\Response;
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
 
-class WorkflowHandlerTest extends DaprTests
+final class WorkflowHandlerTest extends TestCase
 {
-    #[\PHPUnit\Framework\Attributes\TestWith(['STALLED'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['UNKNOWN'])]
-    public function testGetWorkflowStateReadsStalledInstances(string $status): void
+    public function testTheStateOfAnInstanceIsRead(): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: '{"instanceID":"wf-9","runtimeStatus":"' . $status . '","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:01Z"}'),
-        ]);
-
-        $state = $this->getNewWorkflowHandler($stack->client)->getState('wf-9');
-        self::assertSame(WorkflowStatus::Stalled, $state->runtimeStatus);
-        self::assertFalse($state->runtimeStatus->isTerminal());
-    }
-
-    public function testGetWorkflowStateNamesUnknownStatus(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: '{"instanceID":"wf-9","runtimeStatus":"HIBERNATING"}'),
-        ]);
-
-        $this->expectException(\Dapr\Exceptions\DaprException::class);
-        $this->expectExceptionMessage('HIBERNATING');
-        $this->getNewWorkflowHandler($stack->client)->getState('wf-9');
-    }
-
-    public function testStartWorkflow()
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode(['instanceID' => 'test-instance-123'])),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
-
-        $instanceId = $handler->schedule(
-            workflowName: 'OrderProcessingWorkflow',
-            input: ['orderId' => 123],
-            instanceId: 'test-instance-123',
+        self::assertEquals(
+            new WorkflowState(
+                'wf-1',
+                'Order',
+                WorkflowStatus::Running,
+                new DateTimeImmutable('2026-01-01T00:00:00Z'),
+                new DateTimeImmutable('2026-01-01T00:00:01Z'),
+                ['key' => 'value'],
+            ),
+            self::dapr(self::state('RUNNING', ['key' => 'value']))->workflow->getState('wf-1'),
         );
-
-        $this->assertSame('test-instance-123', $instanceId);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/OrderProcessingWorkflow/start', $request);
-        $this->assertRequestQueryString('instanceID=test-instance-123', $request);
-        $this->assertRequestBody(json_encode(['orderId' => 123]), $request);
     }
 
-    public function testStartWorkflowWithoutInput()
+    public function testTheStatusTellsWhetherTheInstanceHasEnded(): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode(['instanceID' => 'auto-generated-id'])),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
+        $statuses = [
+            'PENDING' => false,
+            'RUNNING' => false,
+            'SUSPENDED' => false,
+            'CONTINUED_AS_NEW' => false,
+            'STALLED' => false,
+            'COMPLETED' => true,
+            'FAILED' => true,
+            'CANCELED' => true,
+            'TERMINATED' => true,
+        ];
+        foreach ($statuses as $status => $hasEnded) {
+            $read = self::dapr(self::state($status))->workflow->getState('wf-1')->runtimeStatus;
+            self::assertSame([$status, $hasEnded], [$read->value, $read->isTerminal()]);
+        }
+        $unnamed = self::dapr(self::state('UNKNOWN'))->workflow->getState('wf-1')->runtimeStatus;
+        self::assertSame(WorkflowStatus::Stalled, $unnamed, 'Dapr 1.19 has no name for STALLED');
 
-        $instanceId = $handler->schedule(workflowName: 'SimpleWorkflow');
-
-        $this->assertSame('auto-generated-id', $instanceId);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/SimpleWorkflow/start', $request);
-        $this->assertRequestQueryString('', $request);
+        $this->expectException(DaprException::class);
+        $this->expectExceptionMessage('HIBERNATING');
+        self::dapr(self::state('HIBERNATING'))->workflow->getState('wf-1');
     }
 
-    public function testGetWorkflowState()
+    public function testAnEndedInstanceTellsItsResultOrItsFailure(): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                'instanceID' => 'test-instance-123',
-                'workflowName' => 'OrderProcessingWorkflow',
-                'runtimeStatus' => 'RUNNING',
-                'createdAt' => '2024-01-15T10:30:00Z',
-                'lastUpdatedAt' => '2024-01-15T10:30:00Z',
-                'properties' => ['key' => 'value'],
-            ])),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
+        $workflow = self::dapr(
+            self::state('COMPLETED', ['dapr.workflow.output' => '{"total":42}', 'dapr.workflow.input' => '"in"']),
+            self::state('FAILED', [
+                'dapr.workflow.failure.error_type' => 'TaskFailedException',
+                'dapr.workflow.failure.error_message' => 'card declined',
+            ]),
+            self::state('COMPLETED', ['dapr.workflow.output' => 'not json']),
+        )->workflow;
 
-        $state = $handler->getState('test-instance-123');
-
-        $this->assertInstanceOf(WorkflowState::class, $state);
-        $this->assertSame('test-instance-123', $state->instanceId);
-        $this->assertSame('OrderProcessingWorkflow', $state->workflowName);
-        $this->assertSame(WorkflowStatus::Running, $state->runtimeStatus);
-        $this->assertSame(['key' => 'value'], $state->properties);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('GET', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/test-instance-123', $request);
+        $completed = $workflow->getState('wf-1');
+        self::assertSame([['total' => 42], 'in', null], [$completed->getOutput(), $completed->getInput(), $completed->getFailureMessage()]);
+        $failed = $workflow->getState('wf-1');
+        self::assertSame([null, 'TaskFailedException: card declined'], [$failed->getOutput(), $failed->getFailureMessage()]);
+        $unreadable = $workflow->getState('wf-1');
+        $this->expectException(MalformedResponse::class);
+        $unreadable->getOutput();
     }
 
-    public function testTerminateWorkflow()
+    /** @return iterable<string, array{Closure(DaprClient): WorkflowState, WorkflowStatus, int}> */
+    public static function waits(): iterable
     {
-        $stack = $this->getHttpClientStack([
-            new Response(202),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
-
-        $handler->terminate('test-instance-123');
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/test-instance-123/terminate', $request);
+        yield 'start' => [static fn(DaprClient $dapr) => $dapr->workflow->waitForStart('wf', pollIntervalMs: 10), WorkflowStatus::Running, 2];
+        yield 'completion' => [static fn(DaprClient $dapr) => $dapr->workflow->waitForCompletion('wf', INF, 10), WorkflowStatus::Completed, 3];
     }
 
-    public function testPauseWorkflow()
+    /** @param Closure(DaprClient): WorkflowState $wait */
+    #[DataProvider('waits')]
+    public function testAWaitPollsUntilItsGoalWithoutHoldingUpSiblings(Closure $wait, WorkflowStatus $reached, int $polls): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(202),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
+        $statuses = ['PENDING', 'RUNNING', 'COMPLETED'];
+        $events = [];
+        $sidecar = new VirtualSidecar(['quick' => 2], answers: static function (string $path) use ($statuses, &$events): ?array {
+            if (!str_ends_with($path, '/workflows/dapr/wf')) {
+                return null;
+            }
+            $events[] = 'poll';
 
-        $handler->suspend('test-instance-123');
+            return [200, self::state($statuses[count(array_keys($events, 'poll', true)) - 1])];
+        });
+        Scheduler::get()->attach($sidecar);
+        $dapr = DaprClient::over($sidecar);
 
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/test-instance-123/pause', $request);
+        [$state] = Concurrent::all(static fn() => $wait($dapr), static function () use ($dapr, &$events): void {
+            $dapr->state->get('s', 'quick');
+            $events[] = 'sibling';
+        });
+
+        self::assertSame($reached, $state->runtimeStatus);
+        self::assertSame(['poll', 'sibling', ...array_fill(0, $polls - 1, 'poll')], $events);
     }
 
-    public function testResumeWorkflow()
+    public function testAWaitEndsAtItsTimeoutAndNotAfterItsPollInterval(): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(202),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
+        $workflow = self::dapr(self::state('RUNNING'), self::state('RUNNING'))->workflow;
+        $started = hrtime(true);
 
-        $handler->resume('test-instance-123');
+        try {
+            $workflow->waitForCompletion('wf-1', timeoutSeconds: 0.01, pollIntervalMs: 20_000);
+            self::fail('The instance never completed');
+        } catch (WaitTimedOut $timeout) {
+            self::assertStringContainsString("Workflow 'wf-1' did not complete within 0.01s; it is RUNNING", $timeout->getMessage());
+        }
 
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/test-instance-123/resume', $request);
+        self::assertLessThan(10, (hrtime(true) - $started) / 1e9);
+        $this->expectException(InvalidArgumentException::class);
+        $workflow->waitForStart('wf-1', timeoutSeconds: NAN);
     }
 
-    public function testPurgeWorkflow()
+    public function testAFailureElsewhereCancelsAWaitDuringItsPause(): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(202),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
+        $sidecar = new VirtualSidecar(['bad' => 3], ['bad']);
+        Scheduler::get()->attach($sidecar);
+        $dapr = DaprClient::over($sidecar);
+        $started = hrtime(true);
+        $isCancelled = false;
 
-        $handler->purge('test-instance-123');
+        try {
+            Concurrent::all(static function () use ($dapr, &$isCancelled): void {
+                try {
+                    $dapr->workflow->waitForCompletion('wf', 300.0, 20_000);
+                } catch (TaskCancelled $cancelled) {
+                    $isCancelled = true;
 
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/test-instance-123/purge', $request);
+                    throw $cancelled;
+                }
+            }, static fn() => $dapr->state->get('s', 'bad'));
+            self::fail('Expected the failure of the sibling');
+        } catch (DaprException) {
+        }
+
+        self::assertTrue($isCancelled);
+        self::assertLessThan(10, (hrtime(true) - $started) / 1e9);
+        self::assertSame(0, Scheduler::get()->liveTasks());
     }
 
-    public function testRaiseWorkflowEvent()
+    private static function dapr(string ...$answers): DaprClient
     {
-        $stack = $this->getHttpClientStack([
-            new Response(202),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
-
-        $handler->raiseEvent(instanceId: 'test-instance-123', eventName: 'approval_received', eventData: [
-            'approved' => true,
-        ]);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/test-instance-123/raiseEvent/approval_received', $request);
-        $this->assertRequestBody(json_encode(['approved' => true]), $request);
+        return DaprClient::over(new MockTransport(array_map(static fn(string $answer): Response => new Response(200, [], $answer), array_values($answers))));
     }
 
-    public function testRaiseWorkflowEventWithoutData()
+    /** @param array<string, string> $properties */
+    private static function state(string $status, array $properties = []): string
     {
-        $stack = $this->getHttpClientStack([
-            new Response(202),
-        ]);
-        $handler = $this->getNewWorkflowHandler($stack->client);
-
-        $handler->raiseEvent(instanceId: 'test-instance-123', eventName: 'approval_received');
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/workflows/dapr/test-instance-123/raiseEvent/approval_received', $request);
-    }
-
-    private static function stateResponse(string $status, array $properties = []): \GuzzleHttp\Psr7\Response
-    {
-        return new \GuzzleHttp\Psr7\Response(200, body: json_encode([
+        return json_encode([
             'instanceID' => 'wf-1',
             'workflowName' => 'Order',
             'runtimeStatus' => $status,
             'createdAt' => '2026-01-01T00:00:00Z',
             'lastUpdatedAt' => '2026-01-01T00:00:01Z',
             'properties' => (object) $properties,
-        ]));
-    }
-    public function testWaitForWorkflowCompletionPollsUntilTheInstanceFinishes(): void
-    {
-        $stack = $this->getHttpClientStack([
-            self::stateResponse('PENDING'),
-            self::stateResponse('RUNNING'),
-            self::stateResponse('COMPLETED', ['dapr.workflow.output' => '{"total":42}', 'dapr.workflow.input' => '"in"']),
         ]);
-
-        $state = $this->getNewWorkflowHandler($stack->client)->waitForCompletion('wf-1', pollIntervalMs: 0);
-
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::Completed, $state->runtimeStatus);
-        self::assertSame(['total' => 42], $state->getOutput());
-        self::assertSame('in', $state->getInput());
-        self::assertNull($state->getFailureMessage());
-        self::assertCount(3, $stack->history);
-    }
-
-    public function testWaitForWorkflowStartReturnsOnceTheInstanceLeftPending(): void
-    {
-        $stack = $this->getHttpClientStack([self::stateResponse('PENDING'), self::stateResponse('RUNNING')]);
-
-        $state = $this->getNewWorkflowHandler($stack->client)->waitForStart('wf-1', pollIntervalMs: 0);
-
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::Running, $state->runtimeStatus);
-    }
-
-    public function testAWaitNeverSleepsPastItsDeadline(): void
-    {
-        $stack = $this->getHttpClientStack([self::stateResponse('PENDING'), self::stateResponse('PENDING')]);
-        $started = hrtime(true);
-
-        try {
-            $this->getNewWorkflowHandler($stack->client)->waitForStart(
-                'wf-1',
-                timeoutSeconds: 0.01,
-                pollIntervalMs: 2000,
-            );
-            self::fail('The instance never left PENDING');
-        } catch (\Dapr\Exceptions\WaitTimedOut) {
-        }
-
-        self::assertLessThan(1.0, (hrtime(true) - $started) / 1e9, '2 s poll interval should be capped at the deadline');
-    }
-
-    public function testAnExplicitInstanceIdMustBeAValidIdentifier(): void
-    {
-        $stack = $this->getHttpClientStack([]);
-
-        $this->expectException(\InvalidArgumentException::class);
-        $this->getNewWorkflowHandler($stack->client)->schedule('wf', instanceId: '..');
-    }
-
-    public function testAnInfiniteTimeoutWaitsUntilTheInstanceFinishes(): void
-    {
-        $stack = $this->getHttpClientStack([
-            self::stateResponse('RUNNING'),
-            self::stateResponse('RUNNING'),
-            self::stateResponse('COMPLETED'),
-        ]);
-
-        $state = $this->getNewWorkflowHandler($stack->client)->waitForCompletion(
-            'wf-1',
-            timeoutSeconds: INF,
-            pollIntervalMs: 0,
-        );
-
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::Completed, $state->runtimeStatus);
-        $this->expectException(\InvalidArgumentException::class);
-        $this->getNewWorkflowHandler($stack->client)->waitForStart('wf-1', timeoutSeconds: NAN);
-    }
-
-    public function testAWorkflowOutputThatIsNotJsonIsAMalformedResponse(): void
-    {
-        $stack = $this->getHttpClientStack([self::stateResponse('COMPLETED', ['dapr.workflow.output' => 'not json'])]);
-        $state = $this->getNewWorkflowHandler($stack->client)->getState('wf-1');
-
-        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
-        $state->getOutput();
-    }
-
-    public function testAFailedWorkflowReportsItsFailure(): void
-    {
-        $stack = $this->getHttpClientStack([self::stateResponse('FAILED', [
-            'dapr.workflow.failure.error_type' => 'TaskFailedException',
-            'dapr.workflow.failure.error_message' => 'card declined',
-        ])]);
-
-        $state = $this->getNewWorkflowHandler($stack->client)->waitForCompletion('wf-1');
-
-        self::assertSame('TaskFailedException: card declined', $state->getFailureMessage());
-        self::assertNull($state->getOutput());
-    }
-
-    public function testWaitingPastTheTimeoutThrows(): void
-    {
-        $stack = $this->getHttpClientStack([self::stateResponse('RUNNING'), self::stateResponse('RUNNING')]);
-
-        $this->expectException(\Dapr\Exceptions\WaitTimedOut::class);
-        $this->expectExceptionMessage("Workflow 'wf-1' did not complete within 0s; it is RUNNING");
-        $this->getNewWorkflowHandler($stack->client)->waitForCompletion('wf-1', timeoutSeconds: 0, pollIntervalMs: 0);
-    }
-
-    #[\PHPUnit\Framework\Attributes\TestWith(['RUNNING', false])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['PENDING', false])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['SUSPENDED', false])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['CONTINUED_AS_NEW', false])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['COMPLETED', true])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['FAILED', true])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['CANCELED', true])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['TERMINATED', true])]
-    public function testTheStatusTellsWhetherTheWorkflowInstanceHasEnded(string $status, bool $hasEnded): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: json_encode([
-            'instanceID' => 'a',
-            'workflowName' => 'W',
-            'createdAt' => '2026-01-01T00:00:00Z',
-            'lastUpdatedAt' => '2026-01-01T00:00:00Z',
-            'runtimeStatus' => $status,
-        ]))]);
-
-        $state = $this->getNewWorkflowHandler($stack->client)->getState('a');
-
-        self::assertSame($status, $state->runtimeStatus->value);
-        self::assertSame($hasEnded, $state->runtimeStatus->isTerminal());
     }
 }

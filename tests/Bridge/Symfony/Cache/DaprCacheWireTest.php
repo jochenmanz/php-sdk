@@ -9,7 +9,7 @@ use ArrayObject;
 use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\State\StateItem;
+use Dapr\Testing\FakeSidecar;
 use DateTime;
 use DateTimeImmutable;
 use GuzzleHttp\Psr7\Response;
@@ -176,40 +176,10 @@ class DaprCacheWireTest extends TestCase
         self::assertSame(0, CacheWireHook::$calls);
         self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireDate())));
     }
-}
-
-class CachePrivateWireValue
-{
-    private string $value = 'private state';
-}
-
-class CacheWireHook
-{
-    public static int $calls = 0;
-
-    public function __serialize(): array
-    {
-        self::$calls++;
-        throw new RuntimeException('Serialization hooks must not run');
-    }
-}
-
-class CacheWireDate extends DateTimeImmutable {
 
     public function testAuthenticatedWireRoundtrip(): void
     {
-        $wire = null;
-        $state = $this->createStub(StateHandler::class);
-        $state
-            ->method('save')
-            ->willReturnCallback(static function (string $store, StateItem $item) use (&$wire): void {
-                $wire = json_encode($item->value, JSON_THROW_ON_ERROR);
-            });
-        $state
-            ->method('get')
-            ->willReturnCallback(static function () use (&$wire) {
-                return new StateItem('key', json_decode($wire, true, flags: JSON_THROW_ON_ERROR));
-            });
+        $state = new FakeSidecar()->client()->state;
         $pool = new DaprCachePool($state, serializationKey: 'test-secret');
         foreach ([
             null,
@@ -236,3 +206,21 @@ class CacheWireDate extends DateTimeImmutable {
         );
     }
 }
+
+class CachePrivateWireValue
+{
+    private string $value = 'private state';
+}
+
+class CacheWireHook
+{
+    public static int $calls = 0;
+
+    public function __serialize(): array
+    {
+        self::$calls++;
+        throw new RuntimeException('Serialization hooks must not run');
+    }
+}
+
+class CacheWireDate extends DateTimeImmutable {}

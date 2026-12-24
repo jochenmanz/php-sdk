@@ -12,7 +12,14 @@ use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\HostDriver;
+use Dapr\Exceptions\DaprException;
+use Dapr\Grpc\Internal\Codec;
+use Dapr\Worker\Internal\AppTransport;
+use Dapr\Workflow\Internal\Worker\HttpExecutor;
+use Dapr\Workflow\Internal\Worker\WorkItemSignature;
+use Dapr\Workflow\Registry;
 use GuzzleHttp\Psr7\ServerRequest;
+use Psr\Log\NullLogger;
 use Swoole\Coroutine;
 use Swoole\Coroutine\WaitGroup;
 use Swoole\Runtime;
@@ -34,11 +41,6 @@ require dirname(__DIR__) . '/common/common.php';
 function curlHookMask(): int
 {
     return \SWOOLE_HOOK_CURL | (defined('SWOOLE_HOOK_NATIVE_CURL') ? \SWOOLE_HOOK_NATIVE_CURL : 0);
-}
-
-function noCurlFlags(): int
-{
-    return \SWOOLE_HOOK_ALL & ~curlHookMask();
 }
 
 final class Heartbeat
@@ -100,9 +102,10 @@ function cases(): array
         'cancel-in-host-loop' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runCancellationProbe(...))],
         'actor-state' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runActorStateProbe(...))],
         'tokens-context' => ['gate' => true, 'fn' => tokensContext(...)],
-        'app-handler' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, appHandler(...), hooks: 0)],
+        'app-handler' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, appHandler(...))],
         'blocking-stalls-loop' => ['gate' => false, 'fn' => blockingStallsLoop(...)],
-        'curl-hook' => ['gate' => true, 'fn' => curlHook(...)],
+        'hooks' => ['gate' => true, 'fn' => hooks(...)],
+        'endless-workflow' => ['gate' => true, 'fn' => endlessWorkflow(...)],
     ];
 }
 
@@ -128,9 +131,9 @@ function spawn(\Closure $fn): void
     });
 }
 
-function runCoroutine(int $hooks, \Closure $main): void
+function runCoroutine(\Closure $main): void
 {
-    Coroutine::set(['hook_flags' => $hooks]);
+    Coroutine::set(['hook_flags' => 0]);
     \Swoole\Coroutine\run(static function () use ($main): void {
         try {
             $main();
@@ -154,9 +157,8 @@ function withHeartbeat(\Closure $body): array
 function timerDriven(string $base): array
 {
     $out = [];
-    runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
+    runCoroutine(static function () use ($base, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-            $curlHooked = (Runtime::getHookFlags() & curlHookMask()) !== 0;
             $client = makeClient($base);
             $host = new HostLoop(period: 0.005);
             $host->install();
@@ -176,8 +178,7 @@ function timerDriven(string $base): array
 
             return [
                 'ok' =>
-                    !$curlHooked
-                        && $wall < LIMIT
+                    $wall < LIMIT
                         && $keys === ['k1', 'k2', 'k3', 'k4', 'k5']
                         && $leaked === 0
                         && !$timerLeft
@@ -185,7 +186,6 @@ function timerDriven(string $base): array
                         && $beat->maxGap() < 0.15,
                 'wall' => $wall,
                 'leaked' => $leaked,
-                'curl_hooked' => $curlHooked,
                 'ticks' => $host->ticks,
                 'timer_left_running' => $timerLeft,
             ] + $beat->report();
@@ -198,9 +198,8 @@ function timerDriven(string $base): array
 function concurrentCoroutines(string $base): array
 {
     $out = [];
-    runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
+    runCoroutine(static function () use ($base, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-            $curlHooked = (Runtime::getHookFlags() & curlHookMask()) !== 0;
             $client = makeClient($base);
             $host = new HostLoop(period: 0.005);
             $host->install();
@@ -241,8 +240,7 @@ function concurrentCoroutines(string $base): array
 
             return [
                 'ok' =>
-                    !$curlHooked
-                        && $wall < LIMIT
+                    $wall < LIMIT
                         && $groups === $expected
                         && $leaked === 0
                         && !$timerLeft
@@ -261,10 +259,10 @@ function concurrentCoroutines(string $base): array
 }
 
 /** @param \Closure(\Dapr\Client\DaprClient): array<string, mixed> $run */
-function probeInHostLoop(string $base, \Closure $run, ?int $hooks = null): array
+function probeInHostLoop(string $base, \Closure $run): array
 {
     $out = [];
-    runCoroutine($hooks ?? noCurlFlags(), static function () use ($base, $run, &$out): void {
+    runCoroutine(static function () use ($base, $run, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base, $run): array {
             $client = makeClient($base);
             $host = new HostLoop(period: 0.005);
@@ -294,7 +292,7 @@ function probeInHostLoop(string $base, \Closure $run, ?int $hooks = null): array
 function tokensContext(string $base): array
 {
     $out = [];
-    runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
+    runCoroutine(static function () use ($base, &$out): void {
         $tokens = new ReentrancyTokenContext();
         $client = makeClient($base, tokens: $tokens);
         $host = new HostLoop(period: 0.005);
@@ -450,7 +448,7 @@ function appHandler(DaprClient $client): array
 function blockingStallsLoop(string $base): array
 {
     $out = [];
-    runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
+    runCoroutine(static function () use ($base, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
             $client = makeClient($base);
             $wg = new WaitGroup();
@@ -487,30 +485,127 @@ function blockingStallsLoop(string $base): array
     return $out;
 }
 
-function curlHook(string $base): array
+/**
+ * Code that a hook turns into a wait of Swoole crashes PHP in a task or a workflow, and so do the cURL hooks in every call. The
+ * SDK refuses to go on instead. A call outside of a task works with the other hooks.
+ *
+ * @return array<string, mixed>
+ */
+function hooks(string $base): array
 {
-    $out = [];
-    runCoroutine(curlHookMask(), static function () use ($base, &$out): void {
-        $curlHooked = (Runtime::getHookFlags() & curlHookMask()) !== 0;
+    $answers = [];
+    runCoroutine(static function () use ($base, &$answers): void {
         $client = makeClient($base);
-        $error = null;
-        try {
-            $client->state->get('s', 'k1');
-        } catch (\Throwable $e) {
-            $error = $e;
-        }
-        $leaked = leakedCount();
+        $call = static fn(): string => $client->state->get('s', 'k1')->key;
+        $block = static function (): string {
+            usleep(1_000);
 
-        $out = [
-            'ok' => $curlHooked && $error instanceof \LogicException && $leaked === 0,
-            'leaked' => $leaked,
-            'curl_hooked' => $curlHooked,
-            'native_curl_constant_defined' => defined('SWOOLE_HOOK_NATIVE_CURL'),
-            'hooked_curl_error' => $error === null ? null : $error::class . ': ' . $error->getMessage(),
-        ];
+            return 'blocked';
+        };
+        $app = new DaprAppBuilder()->workflows(new Registry()->workflow('Blocks', $block), 'secret')->build();
+        $turn = new Codec()->encode('WorkItem', ['workflowRequest' => [
+            'instanceId' => 'order-1',
+            'newEvents' => [['eventId' => -1, 'executionStarted' => ['name' => 'Blocks']]],
+        ]]);
+        $request = new ServerRequest('POST', HttpExecutor::PATH, [
+            WorkItemSignature::HEADER => WorkItemSignature::of($turn, 'secret'),
+        ], $turn);
+
+        $others = \SWOOLE_HOOK_ALL & ~curlHookMask();
+        foreach ([
+            'call, cURL hooks' => [curlHookMask(), $call],
+            'call, other hooks' => [$others, $call],
+            'task, other hooks' => [$others, static fn(): string => Concurrent::all($block)[0]],
+            'race, other hooks' => [$others, static fn(): string => Concurrent::race($block)],
+            'workflow, other hooks' => [$others, static fn(): int => $app->handle($request)->getStatusCode()],
+            'workflow, no hooks' => [0, static fn(): int => $app->handle($request)->getStatusCode()],
+        ] as $title => [$hooks, $run]) {
+            Runtime::setHookFlags($hooks);
+            try {
+                $answers[$title] = $run();
+            } catch (\LogicException $refused) {
+                $answers[$title] = str_contains($refused->getMessage(), 'hook_flags') ? 'refused' : $refused->getMessage();
+            } finally {
+                Runtime::setHookFlags(0);
+            }
+        }
     });
 
-    return $out;
+    return [
+        'ok' =>
+            leakedCount() === 0
+                && $answers === [
+                    'call, cURL hooks' => 'refused',
+                    'call, other hooks' => 'k1',
+                    'task, other hooks' => 'refused',
+                    'race, other hooks' => 'refused',
+                    'workflow, other hooks' => 500,
+                    'workflow, no hooks' => 200,
+                ],
+        'answers' => $answers,
+    ];
+}
+
+/**
+ * A workflow that waits in an endless loop ends only its worker process: it says so once, and the server starts another worker.
+ *
+ * @return array<string, mixed>
+ */
+function endlessWorkflow(): array
+{
+    $probe = stream_socket_server('tcp://127.0.0.1:0');
+    $address = (string) stream_socket_get_name($probe, false);
+    fclose($probe);
+    putenv('APP_API_TOKEN=secret');
+    // A pipe that is full stops a loop that writes, so a failure of this case cannot fill the disk.
+    $server = proc_open(
+        [PHP_BINARY, __DIR__ . '/server.php', explode(':', $address)[1]],
+        [['null'], ['pipe', 'w'], ['redirect', 1]],
+        $pipes,
+    );
+    $isHealthy = static function (float $seconds) use ($address): bool {
+        $giveUp = microtime(true) + $seconds;
+        do {
+            $answer = @file_get_contents("http://{$address}/healthz", context: stream_context_create(['http' => ['timeout' => 1]]));
+            usleep(20_000);
+        } while ($answer === false && microtime(true) < $giveUp);
+
+        return $answer !== false;
+    };
+    try {
+        $started = $isHealthy(10);
+        $turn = new Codec()->encode('WorkItem', ['workflowRequest' => [
+            'instanceId' => 'order-1',
+            'newEvents' => [['eventId' => -1, 'executionStarted' => ['name' => 'Endless']]],
+        ]]);
+        $begin = microtime(true);
+        try {
+            new HttpExecutor(AppTransport::to("http://{$address}/", 10.0), 'secret', new NullLogger())
+                ->execute($turn, static fn(): bool => false); // no second attempt
+            $answered = true;
+        } catch (DaprException) {
+            $answered = false; // HTTP 500, or a lost connection when PHP has no memory limit
+        }
+        $wall = round(microtime(true) - $begin, 3);
+        $goesOn = $isHealthy(5);
+        usleep(200_000); // the other worker may have answered before the new one has started
+    } finally {
+        proc_terminate($server);
+        $log = (string) stream_get_contents($pipes[1], 1_000_000);
+        fclose($pipes[1]);
+        proc_close($server);
+    }
+    $messages = substr_count($log, 'Workflow order-1 waits in an endless loop');
+    $workers = substr_count($log, 'worker started');
+
+    return [
+        'ok' => $started && !$answered && $wall < 9 && $goesOn && $messages === 1 && $workers === 3,
+        'wall' => $wall,
+        'answered' => $answered,
+        'server_goes_on' => $goesOn,
+        'messages' => $messages,
+        'workers_started' => $workers,
+    ];
 }
 
 if (($argv[1] ?? '') === '--list') {

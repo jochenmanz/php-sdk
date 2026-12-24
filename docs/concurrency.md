@@ -175,7 +175,8 @@ try {
 }
 ```
 
-[Hosting](hosting.md#in-a-swoole-server) says why Swoole's hooks are off here, and shows a server that receives callbacks.
+`Coroutine\run()` switches Swoole's hooks on if you do not switch them off as above, and `all()` and `race()` throw a
+`LogicException` while one is on. [Hosting](hosting.md#in-a-swoole-server) says why, and shows a server that receives callbacks.
 
 ### Another event loop
 

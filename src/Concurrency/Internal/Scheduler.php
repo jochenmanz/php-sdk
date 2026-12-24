@@ -141,6 +141,7 @@ final class Scheduler
      */
     private function run(Group $group, array $closures): Group
     {
+        SwooleHooks::refuseAll();
         $this->tasks->launch($group, $closures);
         $parent = $group->isSettled() ? null : $this->suspendable();
         if ($parent !== null) {

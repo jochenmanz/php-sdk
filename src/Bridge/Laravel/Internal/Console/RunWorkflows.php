@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Laravel\Internal\Console;
 
+use Dapr\Bridge\Laravel\Internal\FreshServices;
 use Dapr\Worker\Internal\WorkerOptions;
 use Dapr\Workflow\Registry;
 use Illuminate\Console\Command;
@@ -26,10 +27,11 @@ final class RunWorkflows extends Command
 
     public function handle(Registry $registry, LoggerInterface $logger): int
     {
-        new WorkerOptions($this->option('dispatch'), $this->option('concurrency'))->workflowWorker(
-            $registry,
-            $logger,
-        )->run();
+        new WorkerOptions(
+            $this->option('dispatch'),
+            $this->option('concurrency'),
+            fn() => FreshServices::reset($this->laravel),
+        )->workflowWorker($registry, $logger)->run();
 
         return self::SUCCESS;
     }

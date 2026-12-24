@@ -13,6 +13,7 @@ use Dapr\Grpc\Internal\Channel;
 use Dapr\Worker\Internal\MessageQueue;
 use Dapr\Worker\Internal\StreamSession;
 use Dapr\Worker\Internal\StreamWorker;
+use Dapr\Worker\Internal\WorkScope;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -43,12 +44,14 @@ final class WorkItemLoop implements StreamSession
      * @param positive-int $concurrency max concurrent work items
      * @param int $firstDelayMs initial reconnect backoff in ms (doubles on each failure)
      */
+    // @mago-expect lint:excessive-parameter-list — the last two are optional and named
     public function __construct(
         Closure $connect,
         private readonly WorkItemExecutor $executor,
         private readonly int $concurrency,
         private readonly LoggerInterface $logger,
         int $firstDelayMs = 1_000,
+        private readonly WorkScope $scope = new WorkScope(),
     ) {
         $this->worker = new StreamWorker('workflow', $connect, $this, $logger, $firstDelayMs);
     }
@@ -127,7 +130,7 @@ final class WorkItemLoop implements StreamSession
         $isWanted = static fn(): bool => $isRunning() && $queue->isOpen();
         while (($item = $queue->next($isWanted)) !== null) {
             try {
-                $result = $executor->execute($item, $isWanted);
+                $result = $this->scope->run(static fn(): ?WorkItemResult => $executor->execute($item, $isWanted));
             } catch (DaprException $failure) {
                 if ($failure instanceof DispatchFailure) {
                     throw $failure;

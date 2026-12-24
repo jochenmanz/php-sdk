@@ -18,6 +18,7 @@ use Dapr\Bridge\Symfony\Internal\Console\RunTopics;
 use Dapr\Bridge\Symfony\Internal\Console\RunWorkflows;
 use Dapr\Bridge\Symfony\Internal\DaprCallbackController;
 use Dapr\Bridge\Symfony\Internal\DaprRouteLoader;
+use Dapr\Bridge\Symfony\Internal\FreshServices;
 use Dapr\Client\DaprClient;
 use Dapr\Client\SidecarConfig;
 use Dapr\State\StateManager;
@@ -80,6 +81,10 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);
     $services->set(Registry::class)->arg('$resolver', service(Psr11HandlerResolver::class));
     if (class_exists(Command::class)) {
+        $services->set(FreshServices::class)->args([
+            service('services_resetter')->nullOnInvalid(),
+            service('doctrine')->nullOnInvalid(),
+        ]);
         $services->set(RunWorkflows::class)->tag('console.command', ['command' => 'dapr:workflows']);
         $services->set(RunActors::class)->tag('console.command', ['command' => 'dapr:actors']);
         $services->set(RunTopics::class)->tag('console.command', ['command' => 'dapr:topics']);

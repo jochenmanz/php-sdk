@@ -12,6 +12,7 @@ use Dapr\Exceptions\TaskCancelled;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Worker\Internal\MessageQueue;
 use Dapr\Worker\Internal\StreamSession;
+use Dapr\Worker\Internal\WorkScope;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
@@ -53,6 +54,7 @@ final class ActorStream implements StreamSession
         private readonly int $concurrency,
         private readonly LoggerInterface $logger,
         private readonly float $closingTime = self::CLOSING_TIME,
+        private readonly WorkScope $scope = new WorkScope(),
     ) {}
 
     #[\Override]
@@ -127,7 +129,7 @@ final class ActorStream implements StreamSession
             try {
                 $answer = $this->isTooLate()
                     ? $call->answer(new Response(503, [], 'The actor worker is stopping'))
-                    : $this->run($call);
+                    : $this->scope->run(fn(): array => $this->run($call));
             } finally {
                 $this->turns--;
             }

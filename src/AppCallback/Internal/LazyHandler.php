@@ -12,19 +12,18 @@ use Dapr\AppCallback\JobHandler;
 use Dapr\AppCallback\TopicHandler;
 
 /**
+ * A registered handler. The resolver is asked for a named one each time, because only it knows how long the handler lives.
+ *
  * @internal
  */
 final class LazyHandler
 {
-    private ?object $resolved;
-
     /** Identifier passed to the resolver; the class name for an instance, or `null` for a closure. */
     public readonly ?string $identifier;
 
-    public function __construct(TopicHandler|InputBindingHandler|JobHandler|InvocationHandler|Closure|string $handler)
-    {
-        // @mago-expect analysis:invalid-property-assignment-value — mago does not count a Closure as an object
-        $this->resolved = is_string($handler) ? null : $handler;
+    public function __construct(
+        private readonly TopicHandler|InputBindingHandler|JobHandler|InvocationHandler|Closure|string $handler,
+    ) {
         $this->identifier = match (true) {
             is_string($handler) => $handler,
             $handler instanceof Closure => null,
@@ -34,6 +33,7 @@ final class LazyHandler
 
     public function resolve(HandlerResolver $resolver): object
     {
-        return $this->resolved ??= $resolver->resolve((string) $this->identifier);
+        // @mago-expect analysis:invalid-return-statement — mago does not count a Closure as an object
+        return is_string($this->handler) ? $resolver->resolve($this->handler) : $this->handler;
     }
 }

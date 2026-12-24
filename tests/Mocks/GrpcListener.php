@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Mocks;
 
+use Closure;
 use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Grpc\Internal\Codec;
 
 /**
- * Listens on a local port and answers every gRPC call with an empty message. Driven by the scheduler, like
+ * Listens on a local port and answers every gRPC call with an empty message, unless told otherwise. Driven by the scheduler, like
  * {@see GrpcServer}.
  */
 final class GrpcListener implements Ticker
@@ -27,10 +28,12 @@ final class GrpcListener implements Ticker
 
     /**
      * @param ?string $certificate PEM file with a certificate and its key; plain text when omitted
+     * @param Closure(GrpcServer, int, string, string): void|null $onMessage answers instead, as in {@see GrpcServer}
      */
     public function __construct(
         private readonly ?string $certificate = null,
         string $protocol = 'h2',
+        private readonly ?Closure $onMessage = null,
     ) {
         $context = stream_context_create(['ssl' => ['local_cert' => $certificate, 'alpn_protocols' => $protocol]]);
         $flags = STREAM_SERVER_BIND | STREAM_SERVER_LISTEN;
@@ -52,7 +55,7 @@ final class GrpcListener implements Ticker
             ? true
             : @stream_socket_enable_crypto($this->pending, true, STREAM_CRYPTO_METHOD_TLS_SERVER);
         if ($isReady === true) {
-            $this->connections[] = new GrpcServer(static function (GrpcServer $server, int $stream): void {
+            $this->connections[] = new GrpcServer($this->onMessage ?? static function (GrpcServer $server, int $stream): void {
                 $server->respond($stream, new Codec()->encode('CompleteTaskResponse', []));
                 $server->end($stream);
             }, accepted: $this->pending);

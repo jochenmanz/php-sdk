@@ -12,6 +12,7 @@ use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\Internal\AppCallbacks;
+use Dapr\AppCallback\Internal\KeptHandlers;
 use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
@@ -261,7 +262,7 @@ final class DaprAppBuilder
             $this->healthCheck ?? new HealthCheck(),
             $logger,
             $this->callbacks,
-            new ObjectFactoryHandlerResolver($objectFactory),
+            new KeptHandlers(new ObjectFactoryHandlerResolver($objectFactory)),
             $client,
             $this->fallback,
         );

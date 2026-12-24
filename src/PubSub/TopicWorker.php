@@ -12,6 +12,7 @@ use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\PubSub\Internal\TopicStreams;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
+use Dapr\Worker\Internal\WorkScope;
 use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
@@ -44,7 +45,22 @@ final readonly class TopicWorker
         ?SidecarConfig $sidecar = null,
         LoggerInterface $logger = new ErrorLogger(),
     ): self {
-        return self::with($app, $concurrency, $sidecar, $logger);
+        return self::inScope(new WorkScope(), $app, $concurrency, $sidecar, $logger);
+    }
+
+    /**
+     * {@see inProcess()} for an app whose services have to be reset in between.
+     *
+     * @internal the commands of the framework bridges use this
+     */
+    public static function inScope(
+        WorkScope $scope,
+        RequestHandlerInterface $app,
+        int $concurrency = 1,
+        ?SidecarConfig $sidecar = null,
+        LoggerInterface $logger = new ErrorLogger(),
+    ): self {
+        return self::with($app, $concurrency, $sidecar, $logger, $scope);
     }
 
     /**
@@ -91,6 +107,7 @@ final readonly class TopicWorker
         int $concurrency,
         ?SidecarConfig $sidecar,
         LoggerInterface $logger,
+        WorkScope $scope = new WorkScope(),
     ): self {
         if ($concurrency < 1) {
             throw new InvalidArgumentException('The concurrency must be at least 1');
@@ -101,7 +118,7 @@ final readonly class TopicWorker
             new StreamWorker(
                 'topic',
                 static fn(): Channel => Channel::open($sidecar),
-                new TopicStreams($app, $concurrency, $logger),
+                new TopicStreams($app, $concurrency, $logger, scope: $scope),
                 $logger,
             ),
         );

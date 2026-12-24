@@ -12,6 +12,7 @@ use Dapr\Exceptions\TaskCancelled;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Worker\Internal\MessageQueue;
 use Dapr\Worker\Internal\StreamSession;
+use Dapr\Worker\Internal\WorkScope;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -45,6 +46,7 @@ final class TopicStreams implements StreamSession
         private readonly int $concurrency,
         private readonly LoggerInterface $logger,
         private readonly float $closingTime = self::CLOSING_TIME,
+        private readonly WorkScope $scope = new WorkScope(),
     ) {}
 
     #[\Override]
@@ -138,7 +140,7 @@ final class TopicStreams implements StreamSession
             }
             /** @var array{id: string, ...<string, mixed>} $event */
             $event = $message['event_message'];
-            $status = $this->deliver($route, $event);
+            $status = $this->scope->run(fn(): DeliveryStatus => $this->deliver($route, $event));
             if (!$queue->canAnswer()) {
                 return; // the broker redelivers what was not confirmed
             }

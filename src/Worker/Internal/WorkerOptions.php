@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Worker\Internal;
 
+use Closure;
 use Dapr\Actors\ActorWorker;
 use Dapr\PubSub\TopicWorker;
 use Dapr\Workflow\Registry;
@@ -19,6 +20,9 @@ use Psr\Log\LoggerInterface;
  */
 final readonly class WorkerOptions
 {
+    /** Seconds that work of a topic or workflow worker may overlap without a reset of the app's services. */
+    private const float HOLD_AFTER = 10.0;
+
     /** The app's base URL, or null to run in-process. */
     private ?string $url;
 
@@ -26,10 +30,15 @@ final readonly class WorkerOptions
     private array $limit;
 
     /**
+     * @param ?Closure(): mixed $reset gives the app fresh services after the work that this process has done itself
+     *
      * @throws InvalidArgumentException when concurrency is not a number
      */
-    public function __construct(mixed $dispatch, mixed $concurrency)
-    {
+    public function __construct(
+        mixed $dispatch,
+        mixed $concurrency,
+        private ?Closure $reset,
+    ) {
         $this->url = is_string($dispatch) && $dispatch !== '' ? $dispatch : null;
         $limit = $concurrency === null ? null : filter_var($concurrency, FILTER_VALIDATE_INT);
         $this->limit = match ($limit) {
@@ -45,7 +54,7 @@ final readonly class WorkerOptions
     public function actorWorker(RequestHandlerInterface $app, LoggerInterface $logger): ActorWorker
     {
         return $this->url === null
-            ? ActorWorker::inProcess($app, ...$this->limit, logger: $logger)
+            ? ActorWorker::inScope(new WorkScope($this->reset, $logger), $app, ...$this->limit, logger: $logger)
             : ActorWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
     }
 
@@ -55,7 +64,12 @@ final readonly class WorkerOptions
     public function topicWorker(RequestHandlerInterface $app, LoggerInterface $logger): TopicWorker
     {
         return $this->url === null
-            ? TopicWorker::inProcess($app, ...$this->limit, logger: $logger)
+            ? TopicWorker::inScope(
+                new WorkScope($this->reset, $logger, self::HOLD_AFTER),
+                $app,
+                ...$this->limit,
+                logger: $logger,
+            )
             : TopicWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
     }
 
@@ -65,7 +79,12 @@ final readonly class WorkerOptions
     public function workflowWorker(Registry $registry, LoggerInterface $logger): WorkflowWorker
     {
         return $this->url === null
-            ? WorkflowWorker::inProcess($registry, ...$this->limit, logger: $logger)
+            ? WorkflowWorker::inScope(
+                new WorkScope($this->reset, $logger, self::HOLD_AFTER),
+                $registry,
+                ...$this->limit,
+                logger: $logger,
+            )
             : WorkflowWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
     }
 }

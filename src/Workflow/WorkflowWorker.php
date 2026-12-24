@@ -11,6 +11,7 @@ use Dapr\Grpc\Internal\Channel;
 use Dapr\Helpers\Internal\Environment;
 use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\Worker\Internal\AppTransport;
+use Dapr\Worker\Internal\WorkScope;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemExecutor;
@@ -50,7 +51,22 @@ final readonly class WorkflowWorker
         ?SidecarConfig $sidecar = null,
         LoggerInterface $logger = new ErrorLogger(),
     ): self {
-        $worker = self::with(new LocalExecutor($registry, $logger), $concurrency, $sidecar, $logger);
+        return self::inScope(new WorkScope(), $registry, $concurrency, $sidecar, $logger);
+    }
+
+    /**
+     * {@see inProcess()} for an app whose services have to be reset in between.
+     *
+     * @internal the commands of the framework bridges use this
+     */
+    public static function inScope(
+        WorkScope $scope,
+        Registry $registry,
+        int $concurrency = 1,
+        ?SidecarConfig $sidecar = null,
+        LoggerInterface $logger = new ErrorLogger(),
+    ): self {
+        $worker = self::with(new LocalExecutor($registry, $logger), $concurrency, $sidecar, $logger, $scope);
         $registry->handlers()->freeze();
 
         return $worker;
@@ -118,6 +134,7 @@ final readonly class WorkflowWorker
         int $concurrency,
         ?SidecarConfig $sidecar,
         LoggerInterface $logger,
+        WorkScope $scope = new WorkScope(),
     ): self {
         if ($concurrency < 1) {
             throw new InvalidArgumentException('The concurrency must be at least 1');
@@ -125,7 +142,13 @@ final readonly class WorkflowWorker
         $sidecar ??= SidecarConfig::fromEnvironment();
 
         return new self(
-            new WorkItemLoop(static fn(): Channel => Channel::open($sidecar), $executor, $concurrency, $logger),
+            new WorkItemLoop(
+                static fn(): Channel => Channel::open($sidecar),
+                $executor,
+                $concurrency,
+                $logger,
+                scope: $scope,
+            ),
         );
     }
 }

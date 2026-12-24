@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Internal\Console;
 
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Bridge\Symfony\Internal\FreshServices;
 use Dapr\Worker\Internal\WorkerOptions;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -25,6 +26,7 @@ final class RunTopics extends Command
     public function __construct(
         private readonly DaprAppHandler $app,
         private readonly LoggerInterface $logger,
+        private readonly FreshServices $services,
     ) {
         parent::__construct();
     }
@@ -46,10 +48,11 @@ final class RunTopics extends Command
     #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        new WorkerOptions($input->getOption('dispatch'), $input->getOption('concurrency'))->topicWorker(
-            $this->app,
-            $this->logger,
-        )->run();
+        new WorkerOptions(
+            $input->getOption('dispatch'),
+            $input->getOption('concurrency'),
+            $this->services->reset(...),
+        )->topicWorker($this->app, $this->logger)->run();
 
         return self::SUCCESS;
     }

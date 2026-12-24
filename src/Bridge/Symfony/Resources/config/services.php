@@ -10,6 +10,7 @@ use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
+use Dapr\Bridge\Internal\ClientHandlers;
 use Dapr\Bridge\Psr11\Internal\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\Internal\Console\RunActors;
@@ -18,20 +19,6 @@ use Dapr\Bridge\Symfony\Internal\Console\RunWorkflows;
 use Dapr\Bridge\Symfony\Internal\DaprCallbackController;
 use Dapr\Bridge\Symfony\Internal\DaprRouteLoader;
 use Dapr\Client\DaprClient;
-use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\BindingHandler;
-use Dapr\Client\Handlers\ConfigurationHandler;
-use Dapr\Client\Handlers\ConversationHandler;
-use Dapr\Client\Handlers\CryptoHandler;
-use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Client\Handlers\JobsHandler;
-use Dapr\Client\Handlers\LockHandler;
-use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PubSubHandler;
-use Dapr\Client\Handlers\SecretsHandler;
-use Dapr\Client\Handlers\SidecarHandler;
-use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\SidecarConfig;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
@@ -64,27 +51,8 @@ return static function (ContainerConfigurator $configurator): void {
         \Dapr\Client\Internal\Transport\GrpcTransport::class,
     );
 
-    $handlers = [
-        StateHandler::class,
-        ActorHandler::class,
-        PubSubHandler::class,
-        SecretsHandler::class,
-        BindingHandler::class,
-        InvokeHandler::class,
-        SidecarHandler::class,
-        WorkflowHandler::class,
-        ConfigurationHandler::class,
-        ConversationHandler::class,
-        CryptoHandler::class,
-        JobsHandler::class,
-        LockHandler::class,
-        MetadataHandler::class,
-        \Dapr\Client\Handlers\BinaryStoreHandler::class,
-        \Dapr\Client\Handlers\SearchHandler::class,
-        \Dapr\Client\Handlers\VectorHandler::class,
-    ];
     // An application may replace the client, for example with the one of a FakeSidecar: its handlers follow.
-    foreach ($handlers as $handler) {
+    foreach (ClientHandlers::classes() as $handler) {
         $services
             ->set($handler)
             ->autowire(false)
@@ -101,15 +69,7 @@ return static function (ContainerConfigurator $configurator): void {
             service_closure('logger')->nullOnInvalid(),
         ]);
 
-    $services
-        ->set(ActorConfig::class)
-        ->arg('$actors', [])
-        ->arg('$idleTimeout', null)
-        ->arg('$scanInterval', null)
-        ->arg('$drainTimeout', null)
-        ->arg('$drainEnabled', null)
-        ->arg('$reentrantConfig', null)
-        ->arg('$remindersStoragePartitions', null);
+    $services->set(ActorConfig::class); // DaprExtension sets the arguments
 
     $services->alias(ObjectFactory::class, Psr11ObjectFactory::class);
     $services->set(Psr11ObjectFactory::class);

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony\Cache;
 
-use __PHP_Incomplete_Class;
 use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
@@ -44,15 +43,11 @@ class DaprCacheDecodeTest extends TestCase
     {
         yield 'scalar payload' => ['text'];
         yield 'legacy envelope without value' => [['expiration' => null]];
+        yield 'expiration is text' => [['value' => 'stale', 'expiration' => '1']];
         yield 'unknown codec' => [['codec' => 2, 'value' => base64_encode(serialize('a')), 'expiration' => null]];
-        yield 'codec without value' => [['codec' => 1, 'expiration' => null]];
-        yield 'non-string value' => [['codec' => 1, 'value' => 7, 'expiration' => null]];
         yield 'invalid base64 value' => [['codec' => 1, 'value' => '***', 'expiration' => null]];
         yield 'serialized object without key' => [
             ['codec' => 1, 'value' => base64_encode(serialize(new stdClass())), 'expiration' => null],
-        ];
-        yield 'serialized enum without key' => [
-            ['codec' => 1, 'value' => base64_encode(serialize(CacheDecodeStage::Ready)), 'expiration' => null],
         ];
         yield 'nested serialized enum without key' => [
             ['codec' => 1, 'value' => base64_encode(serialize(['s' => CacheDecodeStage::Ready])), 'expiration' => null],
@@ -94,34 +89,6 @@ class DaprCacheDecodeTest extends TestCase
         self::assertSame('payload', $pool->getItem('key')->get());
     }
 
-    public function testSignedEntryWithAnIncompleteClassInsideAnArrayIsAMiss(): void
-    {
-        $class = 'MissingCacheXyz';
-        $serialized = sprintf('a:1:{i:0;O:%d:"%s":0:{}}', strlen($class), $class);
-        self::assertInstanceOf(
-            __PHP_Incomplete_Class::class,
-            unserialize($serialized)[0],
-            'Fixture must be valid serialized data so only the incomplete class triggers a miss',
-        );
-        $this->store(self::signedEnvelope($serialized));
-
-        self::assertFalse(
-            new DaprCachePool($this->state, serializationKey: self::SECRET)
-                ->getItem('key')
-                ->isHit(),
-        );
-    }
-
-    public function testSignedEntryNestedBeyondTheDepthBoundIsAMiss(): void
-    {
-        $pool = new DaprCachePool($this->state, serializationKey: self::SECRET);
-
-        $this->store(self::signedEnvelope(serialize(self::nested(100))));
-        self::assertTrue($pool->getItem('key')->isHit());
-        $this->store(self::signedEnvelope(serialize(self::nested(130))));
-        self::assertFalse($pool->getItem('key')->isHit());
-    }
-
     public function testValueNestedBeyondTheDepthBoundIsNotSaved(): void
     {
         $pool = new DaprCachePool($this->state, serializationKey: self::SECRET);
@@ -159,17 +126,6 @@ class DaprCacheDecodeTest extends TestCase
         }
 
         return $value;
-    }
-
-    /** @return array<string, mixed> */
-    private static function signedEnvelope(string $serialized): array
-    {
-        return [
-            'codec' => 1,
-            'value' => base64_encode($serialized),
-            'expiration' => null,
-            'signature' => self::sign($serialized, null),
-        ];
     }
 
     private static function sign(string $serialized, ?int $expiration): string

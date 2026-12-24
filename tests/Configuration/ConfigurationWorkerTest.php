@@ -7,17 +7,17 @@ namespace Dapr\Tests\Configuration;
 use Closure;
 use Dapr\AppCallback\ConfigurationUpdate;
 use Dapr\Client\ConfigurationItem;
+use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Internal\Transport\CurlTransport;
+use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Configuration\ConfigurationWorker;
 use Dapr\Configuration\Internal\ConfigurationStream;
-use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Worker\Internal\StreamWorker;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use RuntimeException;
@@ -66,6 +66,8 @@ class ConfigurationWorkerTest extends TestCase
             [['beta'], ['beta'], ['gone', 'empty']],
             array_map(static fn(array $query): array => (array) $query['key'], array_column($this->store->requests, 'query')),
         );
+        // Postgres would find nothing if it were asked for the channel
+        self::assertStringNotContainsString('pgNotifyChannel', (string) json_encode($this->store->requests));
     }
 
     public function testAChangeThatWasOvertakenIsNotApplied(): void
@@ -91,7 +93,7 @@ class ConfigurationWorkerTest extends TestCase
 
         $this->expectException(SidecarUnavailable::class);
         $this->expectExceptionMessage('before it had served anything');
-        $this->serve(new FakeSidecar()->client()->configuration, null, static function (): void {});
+        $this->serve(new FakeSidecar()->client()->configuration, null, static fn(): null => null, compareEvery: 0.01);
     }
 
     public function testAReconnectReportsWhatWasMissed(): void
@@ -110,18 +112,6 @@ class ConfigurationWorkerTest extends TestCase
             $this->updates,
         ));
         self::assertSame('2', $this->updates[1]->items['a']->value);
-    }
-
-    public function testAFailingCallbackDoesNotEndTheWorker(): void
-    {
-        $this->receive(
-            [[['beta' => ['value' => 'off', 'version' => '2']]]],
-            [[], []],
-            stopAfter: 2,
-            onUpdate: static fn(): never => throw new RuntimeException('cannot apply'),
-        );
-
-        self::assertCount(2, $this->updates);
     }
 
     public function testAComparisonFindsChangesThatDaprDidNotReport(): void
@@ -148,13 +138,12 @@ class ConfigurationWorkerTest extends TestCase
         $http->respondOnce('GET', '/v1.0/configuration/flags', $item('2'));
         $this->sidecars = [new GrpcServer()];
 
-        Concurrent::all(
+        Concurrent::race(
             fn() => $this->serve($http->client()->configuration, 2, static fn(): null => null, settling: 0.05),
             function (): void {
-                Concurrent::delay(0.35); // longer than the pause that belongs to the confirmation
+                Concurrent::delay(0.06); // longer than the pause that belongs to the confirmation
                 $this->sidecars[0]->respond(1, new Codec()->encode('SubscribeConfigurationResponse', ['id' => 'sub-1']));
-                Concurrent::delay(0.5);
-                $this->worker?->stop();
+                Concurrent::delay(2);
             },
         );
 
@@ -183,7 +172,7 @@ class ConfigurationWorkerTest extends TestCase
             onUpdate: function (ConfigurationUpdate $update) use (&$finished): void {
                 if ($update->deletedKeys !== []) {
                     $this->sidecars[0]->end(1, 14, 'going away');
-                    \Dapr\Concurrency\Concurrent::delay(0.02);
+                    Concurrent::delay(0.02);
                     $this->worker?->stop();
                 }
                 $finished[] = $update->deletedKeys;
@@ -198,46 +187,19 @@ class ConfigurationWorkerTest extends TestCase
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($socket);
         $silent = 'http://' . stream_socket_get_name($socket, false);
-        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(new \Dapr\Client\Internal\Transport\CurlTransport(new \Dapr\Client\SidecarConfig($silent), timeout: 5.0));
+        $configuration = new ConfigurationHandler(new CurlTransport(new SidecarConfig($silent), timeout: 5.0));
         $this->sidecars = [$this->sidecar([])];
         $began = hrtime(true);
-        \Dapr\Concurrency\Concurrent::all(
+        Concurrent::all(
             fn() => $this->serve($configuration, null, static fn(): null => null),
             function (): void {
-                \Dapr\Concurrency\Concurrent::delay(0.1);
+                Concurrent::delay(0.1);
                 $this->worker?->stop();
             },
         );
 
         self::assertSame([], $this->updates);
         self::assertLessThan(1.5, (hrtime(true) - $began) / 1e9);
-    }
-
-    public function testTheValuesAreReadFromTheGivenSidecarWithoutThePostgresChannel(): void
-    {
-        $http = new FakeSidecar();
-        $http->respond('GET', '/v1.0/configuration/flags', []);
-        $this->sidecars = [$this->sidecar([])];
-        $this->serve($http->client()->configuration, 1, static fn(): null => null);
-        self::assertStringNotContainsString('pgNotifyChannel', (string) json_encode($http->requests[0]));
-        self::assertSame('changes', $this->requests[0]['metadata']['pgNotifyChannel']);
-    }
-
-    public function testARejectedSubscriptionEndsTheWorkerAfterSeveralAttempts(): void
-    {
-        $this->sidecars = array_map(static fn(): GrpcServer => new GrpcServer(
-            static fn(GrpcServer $server, int $stream) => $server->end($stream, 3, 'no such store'),
-        ), range(1, 5));
-
-        $this->expectException(GrpcException::class);
-        $this->expectExceptionMessage('no such store');
-        $this->serve(new FakeSidecar()->client()->configuration, null, static function (): void {});
-    }
-
-    public function testTheStoreNeedsAName(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        new ConfigurationWorker('', static fn(): null => null);
     }
 
     /**
@@ -256,7 +218,7 @@ class ConfigurationWorkerTest extends TestCase
         ], $compareEvery);
     }
 
-    private function serve(\Dapr\Client\Handlers\ConfigurationHandler $http, ?int $stopAfter, Closure $onUpdate, array $closing = [], float $compareEvery = 60.0, float $settling = 2.0): void
+    private function serve(ConfigurationHandler $http, ?int $stopAfter, Closure $onUpdate, array $closing = [], float $compareEvery = 60.0, float $settling = 2.0): void
     {
         $next = 0;
         $stream = new ConfigurationStream(

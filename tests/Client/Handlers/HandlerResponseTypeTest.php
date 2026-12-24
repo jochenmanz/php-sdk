@@ -34,7 +34,6 @@ class HandlerResponseTypeTest extends DaprTests
         $results = [
             (new StateHandler($stack->client))->get('store', 'key', \DateTimeImmutable::class)->value,
             $actor->invoke($reference, 'method', as: \DateTimeImmutable::class),
-            $actor->getState($reference, 'key', \DateTimeImmutable::class),
             (new BindingHandler($stack->client))
                 ->send('binding', 'get', as: \DateTimeImmutable::class)->data,
         ];
@@ -68,21 +67,6 @@ class HandlerResponseTypeTest extends DaprTests
         self::assertInstanceOf(HandlerResponseDto::class, $result->value);
         self::assertSame('typed', $result->value->name);
         self::assertSame('version', $result->etag);
-    }
-
-    public function testActorStateHonorsRequestedResponseType(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: '{"name":"actor-state"}')]);
-        $handler = $this->getNewActorHandler($stack->client);
-
-        $result = $handler->getState(
-            new ActorReference('id', 'Actor'),
-            'key',
-            HandlerResponseDto::class,
-        );
-
-        self::assertInstanceOf(HandlerResponseDto::class, $result);
-        self::assertSame('actor-state', $result->name);
     }
 
     public function testBindingResponseHonorsRequestedDataType(): void

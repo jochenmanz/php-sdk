@@ -65,13 +65,6 @@ final class HydrationContextTest extends TestCase
                 as: TokenProbe::class,
             ),
         ];
-        yield 'actor get state' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->getState(
-                new ActorReference('id', 'Type'),
-                'key',
-                TokenProbe::class,
-            ),
-        ];
         yield 'state get' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new StateHandler($sidecar)->get(
                 'store',

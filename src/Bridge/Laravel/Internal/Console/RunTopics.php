@@ -34,7 +34,7 @@ final class RunTopics extends Command
             $this->option('dispatch'),
             $this->option('concurrency'),
             fn() => FreshServices::reset($this->laravel),
-            WorkerLimits::of($this->option('max-time'), ((string) $this->option('memory') ?: '0') . 'M'),
+            WorkerLimits::inMegabytes($this->option('max-time'), $this->option('memory')),
         )->topicWorker($app, $logger)->run();
 
         return self::SUCCESS;

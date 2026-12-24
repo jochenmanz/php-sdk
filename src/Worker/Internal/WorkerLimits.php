@@ -52,6 +52,16 @@ final readonly class WorkerLimits
     }
 
     /**
+     * Same as {@see of()}, but with the memory as a number of megabytes.
+     *
+     * @throws InvalidArgumentException when one of them is something else, or the process uses more memory already
+     */
+    public static function inMegabytes(mixed $seconds, mixed $megabytes): self
+    {
+        return self::of($seconds, is_string($megabytes) ? "{$megabytes}M" : null);
+    }
+
+    /**
      * @param float $seconds that the worker has run
      *
      * @return ?string the limit that is reached

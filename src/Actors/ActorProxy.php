@@ -6,14 +6,11 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\ProxyClass;
 use Dapr\Client\Handlers\ActorHandler;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 
 final class ActorProxy
 {
     public function __construct(
         private ActorHandler $actorHandler,
-        private LoggerInterface $logger = new NullLogger(),
         private ?string $proxyCacheDir = null,
     ) {}
 
@@ -34,7 +31,6 @@ final class ActorProxy
     public function get(string $interface, string $id, ?string $actorType = null): object
     {
         $actorType ??= self::defaultType($interface);
-        $this->logger->debug('Getting actor proxy for {i}||{id}', ['i' => $interface, 'id' => $id]);
 
         $class = ProxyClass::for($interface, $this->proxyCacheDir);
         $proxy = new $class($interface);

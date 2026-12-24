@@ -35,34 +35,42 @@ final class ReplayMismatchTest extends TestCase
         yield 'other activity' => [
             [self::ACTIVITY],
             static fn(WorkflowContext $ctx) => $ctx->callActivity('Other'),
-            [1, 'activity', 'Work', 'activity', 'Other'],
+            "sequence ID 1 was recorded in history as activity 'Work', but the orchestrator code now produces activity 'Other'",
         ];
         yield 'other child workflow' => [
             [self::CHILD],
             static fn(WorkflowContext $ctx) => $ctx->callChildWorkflow('Other'),
-            [1, 'childWorkflow', 'Work', 'childWorkflow', 'Other'],
+            "sequence ID 1 was recorded in history as child workflow 'Work', but the orchestrator code now produces child workflow 'Other'",
         ];
-        yield 'activity instead of a child workflow' => [[self::CHILD], $activity, [1, 'childWorkflow', 'Work', 'activity', 'Work']];
-        yield 'activity instead of a timer' => [[self::TIMER], $activity, [1, 'timer', null, 'activity', 'Work']];
+        yield 'activity instead of a child workflow' => [
+            [self::CHILD],
+            $activity,
+            "sequence ID 1 was recorded in history as child workflow 'Work', but the orchestrator code now produces activity 'Work'",
+        ];
+        yield 'activity instead of a timer' => [
+            [self::TIMER],
+            $activity,
+            "sequence ID 1 was recorded in history as timer, but the orchestrator code now produces activity 'Work'",
+        ];
         yield 'activity instead of an independent workflow' => [
             [['type' => 'detachedWorkflowInstanceCreated', 'taskId' => 1, 'instanceId' => 'x']],
             $activity,
-            [1, 'independentWorkflow', null, 'activity', 'Work'],
+            "sequence ID 1 was recorded in history as independentWorkflow, but the orchestrator code now produces activity 'Work'",
         ];
         yield 'timer instead of a child workflow' => [
             [self::CHILD],
             static fn(WorkflowContext $ctx) => $ctx->createTimer(5),
-            [1, 'childWorkflow', 'Work', 'timer', null],
+            "sequence ID 1 was recorded in history as child workflow 'Work', but the orchestrator code now produces timer",
         ];
         yield 'event timeout instead of an activity' => [
             [self::ACTIVITY],
             static fn(WorkflowContext $ctx) => $ctx->waitForExternalEvent('go', 5),
-            [1, 'activity', 'Work', 'timer', null],
+            "sequence ID 1 was recorded in history as activity 'Work', but the orchestrator code now produces timer",
         ];
         yield 'retry timer instead of an activity' => [
             [self::ACTIVITY, ReplayHarness::failed(1), ['taskId' => 2] + self::ACTIVITY],
             $retrying,
-            [2, 'activity', 'Work', 'timer', null],
+            "sequence ID 2 was recorded in history as activity 'Work', but the orchestrator code now produces timer",
         ];
         yield 'next attempt instead of a timer' => [
             [
@@ -73,17 +81,16 @@ final class ReplayMismatchTest extends TestCase
                 ['taskId' => 3] + self::TIMER,
             ],
             $retrying,
-            [3, 'timer', null, 'activity', 'Work'],
+            "sequence ID 3 was recorded in history as timer, but the orchestrator code now produces activity 'Work'",
         ];
     }
 
     /**
      * @param list<array<string, mixed>> $history
      * @param Closure(WorkflowContext): mixed $call
-     * @param list<mixed> $mismatch sequence ID, recorded kind and name, produced kind and name
      */
     #[DataProvider('changedCode')]
-    public function testTheMismatchIsReportedEvenIfTheWorkflowCatchesIt(array $history, Closure $call, array $mismatch): void
+    public function testTheMismatchIsReportedEvenIfTheWorkflowCatchesIt(array $history, Closure $call, string $mismatch): void
     {
         $failure = self::mismatch(static function (WorkflowContext $ctx) use ($call): string {
             try {
@@ -94,13 +101,7 @@ final class ReplayMismatchTest extends TestCase
             return 'wrong result';
         }, $history);
 
-        self::assertSame($mismatch, [
-            $failure->sequenceId,
-            $failure->recordedKind,
-            $failure->recordedName,
-            $failure->producedKind,
-            $failure->producedName,
-        ]);
+        self::assertStringContainsString($mismatch, $failure->getMessage());
     }
 
     public function testTheFirstMismatchComesBeforeAllThatFollowsFromIt(): void
@@ -117,7 +118,7 @@ final class ReplayMismatchTest extends TestCase
             }
         }, [self::ACTIVITY, ['taskId' => 2] + self::ACTIVITY]);
 
-        self::assertSame('First', $failure->producedName);
+        self::assertStringContainsString("now produces activity 'First'", $failure->getMessage());
     }
 
     public function testAnActivityThatTheCodeNoLongerCallsIsAMismatch(): void

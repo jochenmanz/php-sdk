@@ -61,20 +61,20 @@ final class WorkflowFiberTest extends TestCase
                 $context->scheduleNewWorkflow('Audit');
                 $context->isPatched('new-cleanup');
                 $context->callActivity('Unlock')->await();
-                $log[] = 'unlocked';
+                $log[] = $context->isReplaying() ? 'unlocked, silent' : 'unlocked';
             }
         };
 
         gc_disable(); // nothing may depend on a garbage collection
         try {
             $waiting = self::turn($workflow);
-            self::assertSame(['finally', 'unlocked'], $log);
+            self::assertSame(['finally', 'unlocked, silent'], $log);
             self::assertSame(['First'], self::names($waiting));
             self::assertSame('working', $waiting->customStatus);
 
             $log = [];
             $later = self::turn($workflow, self::done(1, 'First', 'one'));
-            self::assertSame(['one', 'finally', 'unlocked'], $log);
+            self::assertSame(['one', 'finally', 'unlocked, silent'], $log);
             self::assertSame(['Second'], self::names($later));
         } finally {
             gc_enable();
@@ -181,15 +181,19 @@ final class WorkflowFiberTest extends TestCase
         try {
             self::turn(static function (WorkflowContext $context) use ($wait, &$steps): void {
                 $steps[] = 'before';
-                $wait();
-                $steps[] = 'after';
+                try {
+                    $wait();
+                    $steps[] = 'after';
+                } catch (LogicException) {
+                    $steps[] = 'caught';
+                }
             });
             self::fail('no error');
         } catch (LogicException $error) {
             self::assertStringContainsString('Something other than await() has suspended the workflow', $error->getMessage());
         }
         \Revolt\EventLoop::run(); // the timer of the library fires, and must not wake the workflow
-        self::assertSame(['before'], $steps);
+        self::assertSame(['before', 'caught'], $steps, 'the workflow fails although it catches the error');
     }
 
     public function testConcurrentAllInsideTheWorkflowFunctionStillWorks(): void
@@ -239,7 +243,7 @@ final class WorkflowFiberTest extends TestCase
             $task = $context->callActivity('Work');
         });
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('await() was called outside a running workflow');
+        $this->expectExceptionMessage('await() was called outside the fiber of a workflow');
         $task->await();
     }
 

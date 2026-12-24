@@ -18,7 +18,7 @@ use WeakMap;
 final class WorkflowFiber
 {
     /** Then PHP's error, or a loop in a `finally` block that waits for a condition would never end. */
-    private const int WAITS_WHILE_CLOSING = 100;
+    private const int WAITS_WHILE_CLOSING = 10_000;
 
     /** @var WeakMap<Fiber, \stdClass>|null the fibers of workflows, in contrast to those of Concurrent, Amp or the app */
     private static ?WeakMap $all = null;
@@ -30,6 +30,9 @@ final class WorkflowFiber
     private readonly \stdClass $state;
 
     private mixed $current;
+
+    /** Ends the workflow even if it catches the error: what it did after that cannot be trusted. */
+    private ?LogicException $misuse = null;
 
     /** @param Closure(): mixed $workflow */
     public function __construct(Closure $workflow)
@@ -48,8 +51,8 @@ final class WorkflowFiber
             throw new LogicException(sprintf(
                 'await() was called %s, but works only in the workflow function and the functions it calls directly. '
                 . 'To wait for several tasks at once, use $context->whenAll([...])->await(). In a workflow that uses '
-                . '"yield", write "yield $task".',
-                $fiber === null ? 'outside a running workflow' : 'in another fiber (Concurrent::all(), Amp\async() or new Fiber)',
+                . '"yield", write "yield $task", not "yield from $task->await()".',
+                $fiber === null ? 'outside the fiber of a workflow' : 'in another fiber (Concurrent::all(), Amp\async() or new Fiber)',
             ));
         }
         if (self::$all[$fiber]->isReleased && self::$all[$fiber]->waits++ < self::WAITS_WHILE_CLOSING) {
@@ -69,6 +72,10 @@ final class WorkflowFiber
 
     public function valid(): bool
     {
+        if ($this->misuse !== null) {
+            throw $this->misuse;
+        }
+
         return !$this->fiber->isTerminated();
     }
 
@@ -90,7 +97,7 @@ final class WorkflowFiber
     private function refuseOthers(mixed $suspended): mixed
     {
         while (!$this->fiber->isTerminated() && !$suspended instanceof ResolvableTask) {
-            $suspended = $this->fiber->throw(new LogicException(
+            $suspended = $this->fiber->throw($this->misuse ??= new LogicException(
                 'Something other than await() has suspended the workflow, for example Amp\delay() or a client call under an '
                 . 'event loop. Workflows wait only with await(); do I/O in an activity.',
             ));

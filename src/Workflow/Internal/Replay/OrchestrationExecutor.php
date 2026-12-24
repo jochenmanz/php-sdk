@@ -171,7 +171,7 @@ class OrchestrationExecutor
                 // An empty replay takes what they ask for, and errors are dropped, including PHP's ban on yielding there.
                 // Real ones surface when a later turn gets there.
                 $turn = $this->replay;
-                $this->replay = $this->emptyReplay();
+                $this->replay = $this->emptyReplay(isReplaying: true);
                 try {
                     $fiber = $generator instanceof WorkflowFiber ? $generator->release() : null;
                     unset($generator);
@@ -203,9 +203,10 @@ class OrchestrationExecutor
         return new CompleteOrchestration($generator->getReturn());
     }
 
-    private function emptyReplay(): Replay
+    /** @param bool $isReplaying what the workflow sees, so that `if (!$context->isReplaying())` guards its `finally` blocks too */
+    private function emptyReplay(bool $isReplaying = false): Replay
     {
-        return new Replay($this->instanceId, $this->executionId, $this->version);
+        return new Replay($this->instanceId, $this->executionId, $this->version, clock: new ReplayClock(isReplaying: $isReplaying));
     }
 
     /**

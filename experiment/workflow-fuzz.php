@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // php workflow-fuzz.php <project> <from> <to> <style>: prints one hash per seed over every action, result and observation.
 // The harness of #43. New is only the style: yield (as in #43), fiber (await() in a helper function), or mixed (each
-// execution takes the other style than the one before, so a history from one style is replayed by the other).
+// turn takes the other style than the one before, so each style replays what the other has recorded).
 use Dapr\Workflow\Internal\Action as A; use Dapr\Workflow\Internal\History as H;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor; use Dapr\Workflow\{WorkflowContext, RetryPolicy, FailureDetails};
 [, $root, $from, $to, $style] = $argv; require "$root/vendor/autoload.php";
@@ -90,7 +90,7 @@ for ($seed=(int)$from; $seed<(int)$to; $seed++) {
     } finally { if($end==='finally'){ $c->callActivity('Cleanup',1); $obs[]='f'; } }
   };
   $runs=0;
-  $styled=static function() use ($style,$flow,$fiberFlow,&$runs) { return match($style) { 'yield'=>$flow, 'fiber'=>$fiberFlow, 'mixed'=>$runs++%2===0?$flow:$fiberFlow }; };
+  $styled=static function() use ($style,$flow,$fiberFlow,&$runs) { return match($style) { 'yield'=>$flow, 'fiber'=>$fiberFlow, 'mixed'=>intdiv($runs+++1,2)%2===0?$flow:$fiberFlow }; };
   $x = new OrchestrationExecutor('inst','exec'.$n(0,1),$version);
   $past=[]; $clock=0; $log=[]; $open=[]; $suspended=false;
   $new=[new H\HistoryEvent(new H\WorkflowStarted(),at(0)), new H\HistoryEvent(new H\ExecutionStarted('W',1,null),at(0))];

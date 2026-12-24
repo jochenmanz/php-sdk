@@ -63,6 +63,18 @@ $cases = [
         static function (C $c) use ($say): Generator { try { try { yield $c->callActivity('Work'); } finally { (yield $c->callActivity('Clean'))->ok(); } } catch (Throwable $e) { $say('CATCH ' . $e->getMessage()); } },
         static function (C $c) use ($say): void { try { try { $c->callActivity('Work')->await(); } finally { $c->callActivity('Clean')->await()->ok(); } } catch (Throwable $e) { $say('CATCH ' . $e->getMessage()); } },
     ],
+    'a finally of a helper that polls, and a loop that retries for ever (stopped after 1000 rounds)' => [
+        static function (C $c) use ($say): Generator {
+            $step = static function () use ($c): Generator { try { yield $c->callActivity('Work'); } finally { while (!yield $c->callActivity('IsClean')) {} } };
+            for ($i = 0; $i < 1000; $i++) { try { yield from $step(); return; } catch (Throwable) {} }
+            $say('WOULD LOOP FOR EVER');
+        },
+        static function (C $c) use ($say): void {
+            $step = static function () use ($c): void { try { $c->callActivity('Work')->await(); } finally { while (!$c->callActivity('IsClean')->await()) {} } };
+            for ($i = 0; $i < 1000; $i++) { try { $step(); return; } catch (Throwable) {} }
+            $say('WOULD LOOP FOR EVER');
+        },
+    ],
     'return inside the finally of a helper' => [
         static function (C $c) use ($say, $swallowY): Generator { $say('CODE AFTER, helper returned ' . (yield from $swallowY($c))); },
         static function (C $c) use ($say, $swallowF): void { $say('CODE AFTER, helper returned ' . $swallowF($c)); },

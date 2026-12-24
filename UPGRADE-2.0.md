@@ -336,7 +336,7 @@ $client->getState('statestore', 'key', consistency: StrongFirstWrite::instance()
 use Dapr\Consistency\Consistency;
 
 #[\Dapr\State\Attributes\StateStore('statestore', Consistency::StrongFirstWrite)]
-class Statistics extends \Dapr\State\TransactionalState { /* ... */ }
+class Statistics { /* ... */ }
 
 $client->state->get('statestore', 'key', consistency: Consistency::StrongFirstWrite);
 ```
@@ -369,24 +369,39 @@ $client->state->delete('statestore', 'old-names');
   last-write).
 - A write with an ETag always uses first-write, because stores ignore the ETag otherwise.
 
-**`TransactionalState`** takes a `StateManager` and a logger, instead of a client or a container:
+**`TransactionalState`** is gone, because it lost changes inside arrays and objects without an error. Its subclass becomes a plain
+class with public properties and no constructor arguments. Which call replaces `begin()` and `commit()` depends on what you need:
+
+- **Changes that belong together:** keep the whole object under one key. This is right for most classes. A save then writes all of it
+  or nothing.
+- **Several keys, all or none:** `state->transaction()`, with [ETags](docs/building-blocks.md#several-keys-all-or-none) where another
+  process may write the same keys.
+- **One key per property, as in 1.x:** `StateManager`. It reads the keys that 1.x has written, but it does not save all or none.
 
 ```php
 // 1.x
 $statistics = new Statistics($client);
+$statistics->begin();
+$statistics->visits += 1;
+$statistics->commit();
 ```
 
 ```php
 // 2.0
-$statistics = new Statistics(new \Dapr\State\StateManager($client->state), $logger);
+$item = $client->state->get('statestore', 'statistics', as: Statistics::class);
+$statistics = $item->value;
+if ($statistics === null) { // the first time: read what 1.x has stored, one key per property
+    $statistics = new Statistics();
+    new \Dapr\State\StateManager($client->state)->loadObject($statistics);
+}
+$statistics->visits += 1;
+$client->state->save('statestore', $item->withValue($statistics)); // one key for the whole object
 ```
 
-- Assigning a property before `begin()` throws an `IllegalStateTransition`. Give properties a default instead of setting
-  them in the constructor.
-- **Check your use of prefixes.** `begin(prefix: 'a-')` now writes to the keys with the prefix. 1.x read those keys, but wrote to
-  the keys without it. Values that 1.x saved this way are still under the keys without the prefix.
-- Numbers and booleans are stored as such. 1.x stored them as text (`"1"`); 2.0 still reads those values.
-- A second `begin()` loads the state again and starts a new transaction. In 1.x it marked every loaded key for deletion.
+- **Check your use of prefixes.** `begin(prefix: 'a-')` of 1.x read the keys with the prefix, but wrote to the keys without it. So
+  call `loadObject()` without a prefix for values that 1.x saved this way.
+- Numbers and booleans are stored as such. 1.x stored them as text (`"1"`), which `loadObject()` still reads.
+- `unset()` of a property deletes nothing. Use `state->delete()`.
 
 ## 7. Replace `App`
 
@@ -787,7 +802,7 @@ See [Testing](docs/testing.md#actors), also for how to check what an actor saves
 Value objects such as `StateItem`, `Subscription`, `Reminder` and `Timer` are final and
 read-only: create a new object instead of changing one. The parts of the client and `ActorProxy` are final: use `FakeSidecar` instead
 of mocks in your tests, see [step 10](#10-tests). Most exceptions are final too, so wrap
-them instead of extending them. You can still extend `Actor`, `TransactionalState` and `HealthCheck`.
+them instead of extending them. You can still extend `Actor` and `HealthCheck`.
 
 Not everything that you can call is covered by semantic versioning: see [API stability](docs/client.md#api-stability).
 
@@ -800,7 +815,8 @@ These classes are gone as well:
 | `Dapr\Client\BindingRequest`, `BindingResponse::$request` | the arguments of `binding->send()` |
 | `Dapr\Client\UpsertTransactionRequest`, `DeleteTransactionRequest` | `StateTransactionRequest::upsert()` and `::delete()` |
 | `Dapr\Client\AppId` | a string; `'app.namespace'` for an app in another namespace |
-| `Dapr\State\StateManagerOld`, `TransactionalStateOld` | `StateManager`, `TransactionalState` |
+| `Dapr\State\TransactionalState`, `TransactionalStateOld` | see [step 6](#6-state) |
+| `Dapr\State\StateManagerOld` | `StateManager` |
 | `get_consistency()`, `get_concurrency()` of the consistency classes | no replacement; pass the enum on |
 | `Tracing::$trace_parent`, `$trace_state` | read the headers `traceparent` and `tracestate` of the request |
 | `ActorToken::$token` | no replacement; the SDK passes the token on by itself |

@@ -59,9 +59,9 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 
 | You want to... | Use |
 | --- | --- |
-| Read and write keys | `$client->state` |
-| Read and write an object whose properties are keys | [`StateManager`](#state-objects-statemanager) |
-| Change several keys together or not at all | [`transaction()` or `TransactionalState`](#transactional-state) |
+| Read and write a value or an object under one key, which is right for most cases | [`$client->state`](#key-value-operations) |
+| Change several keys together or not at all | [`transaction()`](#several-keys-all-or-none) |
+| Read and write an object whose properties are keys of their own | [`StateManager`](#state-objects-statemanager) |
 | Save data and publish an event about it, without losing either | [`outboxEvent()`](#data-and-event-together-outbox) |
 
 ### Key-value operations
@@ -82,6 +82,24 @@ foreach ($client->state->getBulk('statestore', keys: ['a', 'b']) as $key => $ite
 
 `delete()` takes several keys and deletes them one by one, in parallel.
 
+#### An object under one key
+
+Values that belong together fit into one object under one key. The store then always has all of its changes or none:
+
+```php
+class OrderTotals
+{
+    public int $placed = 0;
+    public array $perCountry = [];
+}
+
+$item = $client->state->get('statestore', 'totals', as: OrderTotals::class);
+$totals = $item->value ?? new OrderTotals(); // null when the key does not exist yet
+$totals->placed += 1;
+$totals->perCountry['DE'] = ($totals->perCountry['DE'] ?? 0) + 1;
+$client->state->save('statestore', $item->withValue($totals));
+```
+
 #### Two writers and one key
 
 `save()` overwrites whatever is there. To notice that somebody else changed the key since you read it, send the **ETag**, the
@@ -100,8 +118,7 @@ try {
 $client->state->delete('statestore', $item); // deletes the key only if nobody has changed it since you read it
 ```
 
-A store may report a stale ETag in its own way. In a transaction on Redis it arrives as a plain `DaprException` with status
-500, not as `EtagConflict`.
+A key that does not exist yet has no ETag: of two processes that create it, the last one wins.
 
 `StateItem` and `get()` also accept a `Dapr\Consistency\Consistency`. It combines how many replicas must have the value
 (`Strong...` or `Eventual...`) with what happens to a second writer (`...FirstWrite` rejects it, `...LastWrite` overwrites).
@@ -131,6 +148,8 @@ This is an alpha API of Dapr.
 
 ### State objects (`StateManager`)
 
+The `StateManager` stores every public property of an object under a key of its own, so that other code can read a single one:
+
 ```php
 #[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\Consistency::EventualLastWrite)]
 class MyState
@@ -154,13 +173,16 @@ $state->increment();
 $stateManager->saveObject($state);
 ```
 
-Every public property is one key. Pass a prefix to keep several objects of a class: `loadObject($state, prefix: 'user-7:')`,
+Pass a prefix to keep several objects of a class: `loadObject($state, prefix: 'user-7:')`,
 and the same for `saveObject()`. `saveObject()` sends the ETags that `loadObject()` has read, and throws `EtagConflict` when
 another process saved the object in between. Load an object again before you save it a second time, or you get an
 `IllegalStateTransition`. Pass `Consistency::StrongLastWrite` or `Consistency::EventualLastWrite` to
 `saveObject()` to overwrite in any case. The same value in the attribute does not switch these checks off.
 
-### Transactional state
+`saveObject()` writes each key on its own. When the store rejects one of them, the others may have been written. If you need all
+or none, keep the object [under one key](#an-object-under-one-key) or use a [transaction](#several-keys-all-or-none).
+
+### Several keys, all or none
 
 The store applies all operations of a transaction or none:
 
@@ -173,25 +195,20 @@ $client->state->transaction('statestore', [
 ]);
 ```
 
-To collect changes on an object and write them at the end, extend `TransactionalState`:
+Send the ETags along where another process may write the same keys. If one of them is stale, nothing is written:
 
 ```php
-#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\Consistency::StrongFirstWrite)]
-class OrderTotals extends \Dapr\State\TransactionalState
-{
-    public int $placed = 0;
-    public int $cancelled = 0;
-}
+use Dapr\Client\StateTransactionRequest;
 
-$state = new OrderTotals(new \Dapr\State\StateManager($client->state), $logger); // any PSR-3 logger
-$state->begin();       // loads the current values
-$state->placed += 1;
-$state->cancelled = 0;
-$state->commit();      // writes both, or neither
+$berlin = $client->state->get('statestore', 'stock-berlin', as: 'int');
+$hamburg = $client->state->get('statestore', 'stock-hamburg', as: 'int');
+$client->state->transaction('statestore', [
+    StateTransactionRequest::upsert('stock-berlin', $berlin->value - 1, etag: $berlin->etag),
+    StateTransactionRequest::upsert('stock-hamburg', $hamburg->value + 1, etag: $hamburg->etag),
+]);
 ```
 
-Assign whole values: `$state->items = [...$state->items, $item]`. A change inside an array or object, such as
-`$state->items[] = $item`, is not noticed.
+On Redis, a stale ETag in a transaction arrives as a plain `DaprException` with status 500, not as `EtagConflict`.
 
 ### Data and event together (outbox)
 
@@ -219,8 +236,7 @@ $client->state->transaction('statestore', [
 The first operation is stored, the second one is published. Subscribe to the topic [as usual](pubsub.md#subscribing).
 
 - Every upsert in a `transaction()` with such a store publishes an event. Give each one its `outboxEvent()`: without it, the event
-  holds the whole stored value, in a text form that is not JSON. For the same reason, do not use
-  [`TransactionalState`](#transactional-state) with this store.
+  holds the whole stored value, in a text form that is not JSON.
 - `save()`, `saveObject()` and deletes publish nothing.
 - Do not combine the outbox with Dapr's [state encryption](https://docs.dapr.io/developing-applications/building-blocks/state-management/howto-encrypt-state/):
   the events would be encrypted too.

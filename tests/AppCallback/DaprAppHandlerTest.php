@@ -73,6 +73,18 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
         }
     }
 
+    public function testATokenThatTheAppDoesNotKnowIsReported(): void
+    {
+        $handler = $this->handler();
+        $handler->handle($this->request('GET', '/dapr/config'));
+        self::assertSame([], $this->logger->records);
+
+        $handler->handle($this->request('GET', '/dapr/config', headers: ['dapr-api-token' => 'secret']));
+        self::assertCount(1, $this->logger->records);
+        self::assertStringContainsString('APP_API_TOKEN', json_encode($this->logger->records, JSON_THROW_ON_ERROR));
+        self::assertStringNotContainsString('secret', json_encode($this->logger->records, JSON_THROW_ON_ERROR));
+    }
+
     public function testTheTraceContextIsRepeatedInEveryAnswer(): void
     {
         $trace = ['traceparent' => '00-abc-def-01', 'tracestate' => 'a=b'];

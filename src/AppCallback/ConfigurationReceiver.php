@@ -69,7 +69,7 @@ final class ConfigurationReceiver implements RequestHandlerInterface
         }
 
         try {
-            AppToken::check($request);
+            AppToken::check($request, $this->logger);
         } catch (Unauthorized) {
             return JsonResponses::error(401, 'ERR_UNAUTHORIZED', 'Unauthorized');
         }

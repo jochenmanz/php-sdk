@@ -143,7 +143,7 @@ final class DaprAppHandler implements RequestHandlerInterface
     {
         $this->reentrancy->setToken($request->getHeader('Dapr-Reentrancy-Id'));
         try {
-            AppToken::check($request);
+            AppToken::check($request, $this->logger);
             $response = $this->dispatch($request);
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;

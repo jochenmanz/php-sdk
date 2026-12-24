@@ -18,7 +18,8 @@ In Symfony and Laravel, inject `DaprClient` instead. The settings below are unde
 ([Symfony](hosting.md#symfony), [Laravel](hosting.md#laravel)).
 
 `create()` finds the sidecar through environment variables, which `dapr run` and Kubernetes set for you. It reads the
-process environment, then `$_SERVER` and `$_ENV`, so a `.env` file works too.
+process environment, then `$_SERVER` and `$_ENV`, so a `.env` file works too. In Laravel it also works with a cached
+configuration.
 
 | Variable | Meaning |
 | --- | --- |
@@ -51,7 +52,7 @@ These settings cover the way to the sidecar. How the sidecar repeats its own cal
 configured in Dapr, with a [resiliency policy](https://docs.dapr.io/operations/resiliency/).
 
 Calls go over HTTP with PHP's cURL extension. They respect the variables `http_proxy` (in lowercase only),
-`https_proxy`, `all_proxy` and `no_proxy`, and check TLS certificates as every PHP cURL call does (`curl.cainfo` in `php.ini`). The client never follows a redirect, which could
+`https_proxy`, `all_proxy` and `no_proxy`, except for a sidecar on `localhost`, which is always called directly. They check TLS certificates as every PHP cURL call does (`curl.cainfo` in `php.ini`). The client never follows a redirect, which could
 take the API token elsewhere.
 
 To talk to another sidecar than the one in the environment, pass its address. Nothing is then read from the environment, so also

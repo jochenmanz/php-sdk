@@ -84,6 +84,9 @@ final readonly class CurlRequest
         } else {
             $options[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
         }
+        if ($this->isLocal()) {
+            $options[CURLOPT_PROXY] = ''; // a proxy from the environment could not reach this machine
+        }
         if ($this->method === 'HEAD') {
             $options[CURLOPT_NOBODY] = true;
         } else {
@@ -94,6 +97,21 @@ final readonly class CurlRequest
         }
 
         return $options + $this->bodyOptions();
+    }
+
+    /**
+     * Whether the URL leads to this machine, as Go, and so Dapr, decides it for `http_proxy`.
+     */
+    private function isLocal(): bool
+    {
+        $host = strtolower(trim((string) parse_url($this->url, PHP_URL_HOST), '[]'));
+
+        return (
+            $host === 'localhost'
+            || $host === '::1'
+            || str_starts_with($host, '127.')
+            && filter_var($host, FILTER_VALIDATE_IP) !== false
+        );
     }
 
     /**

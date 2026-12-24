@@ -15,6 +15,7 @@ use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\Bridge\Internal\CallbackSettings;
 use Dapr\Bridge\Internal\ClientHandlers;
 use Dapr\Bridge\Laravel\Internal\ActorSettingsReader;
+use Dapr\Bridge\Laravel\Internal\CachedEnvironment;
 use Dapr\Bridge\Laravel\Internal\Console\GenerateActorProxies;
 use Dapr\Bridge\Laravel\Internal\Console\RunActors;
 use Dapr\Bridge\Laravel\Internal\Console\RunTopics;
@@ -31,6 +32,7 @@ use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Contracts\Foundation\CachesRoutes;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
@@ -67,6 +69,10 @@ final class DaprServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/Resources/config/dapr.php', 'dapr');
+        CachedEnvironment::apply(
+            ProviderSettings::repository($this->app),
+            $this->app instanceof CachesConfiguration && $this->app->configurationIsCached(),
+        );
 
         $this->registerTransports();
         $this->registerSingletons();

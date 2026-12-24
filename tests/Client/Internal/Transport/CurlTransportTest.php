@@ -22,6 +22,7 @@ use GuzzleHttp\Psr7\NoSeekStream;
 use GuzzleHttp\Psr7\PumpStream;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -179,6 +180,21 @@ final class CurlTransportTest extends TestCase
 
         self::assertNull($failure->getStatusCode(), 'The proxy has answered 200');
         self::assertInstanceOf(SidecarUnavailable::class, $failure);
+    }
+
+    #[TestWith(['127.0.0.1'])]
+    #[TestWith(['localhost'])]
+    public function testCallsToThisMachineUseNoProxy(string $host): void
+    {
+        putenv('http_proxy=http://127.0.0.1:1');
+        try {
+            $transport = new CurlTransport(new SidecarConfig("http://{$host}:" . self::$server?->port), timeout: 5.0);
+            $answer = $transport->request('GET', '/v1.0/ok')->wait();
+        } finally {
+            putenv('http_proxy');
+        }
+
+        self::assertSame(200, $answer->getStatusCode());
     }
 
     public function testAStreamedAnswerMayTakeLongerThanTheTimeoutWhileItProceeds(): void

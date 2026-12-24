@@ -156,7 +156,7 @@ each event has a status of its own.
 [Routing rules](https://docs.dapr.io/developing-applications/building-blocks/pubsub/howto-route-messages/) send events to
 different paths depending on their content. Events without a matching rule use the route of the subscription. All of them reach
 the same handler. To use different handlers, declare the subscription without one and
-[serve the paths yourself](hosting.md#handlers).
+[serve the paths yourself](hosting.md#handlers), and [check the token](deployment.md#routes-of-your-own) there.
 
 ```php
 new \Dapr\PubSub\Subscription('pubsub', 'orders', '/orders', rules: [

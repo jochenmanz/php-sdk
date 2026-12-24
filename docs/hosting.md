@@ -143,7 +143,8 @@ logged, and Dapr treats the callback as failed. If the payload of an invoked met
 `400`.
 
 A subscription without a handler, `topic($subscription)`, is only announced to Dapr. Your fallback or framework then serves its
-path.
+path. A fallback is behind the [app token](deployment.md#tokens) like every callback, but a route of Symfony or Laravel is not.
+[Check the token there](deployment.md#routes-of-your-own) yourself.
 
 ## Symfony
 
@@ -177,8 +178,8 @@ PHP_CLI_SERVER_WORKERS=8 dapr run --app-id shop --app-port 8080 -- php -S 127.0.
 [Symfony example](https://github.com/jochenmanz/php-sdk/tree/main/examples/symfony) is a small app with an actor and an event
 handler.
 
-In production, keep these routes out of your firewall and set [`APP_API_TOKEN`](deployment.md#tokens), so that only the sidecar
-can call them.
+In production, keep these routes out of your firewall and set [`APP_API_TOKEN`](deployment.md#tokens), so that they accept only
+calls that come through the sidecar.
 
 Everything else goes into the configuration, where every key is optional:
 
@@ -258,7 +259,12 @@ PHP_CLI_SERVER_WORKERS=8 dapr run --app-id shop --app-port 8080 -- php artisan s
 ```
 
 `php artisan route:list --name=dapr` lists the routes of the callbacks. They are outside the `web` group, so CSRF protection
-does not reject the sidecar. In production, set [`APP_API_TOKEN`](deployment.md#tokens), so that only the sidecar can call them.
+does not reject the sidecar. In production, set [`APP_API_TOKEN`](deployment.md#tokens), so that they accept only calls that
+come through the sidecar.
+
+`php artisan config:cache` stores the tokens and `DAPR_*` variables that it finds, in the `.env` file or in the environment.
+Variables of the running container win over them. So if you cache the configuration while you build an image, set the variables
+only in the container: the cached ones would be readable in the image, and stay in use where the container has none.
 
 All keys of the configuration, each of them optional:
 

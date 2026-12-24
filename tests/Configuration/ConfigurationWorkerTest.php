@@ -12,6 +12,7 @@ use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Configuration\Internal\ConfigurationStream;
+use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
@@ -200,6 +201,17 @@ class ConfigurationWorkerTest extends TestCase
 
         self::assertSame([], $this->updates);
         self::assertLessThan(1.5, (hrtime(true) - $began) / 1e9);
+    }
+
+    public function testARejectedSubscriptionEndsTheWorkerAfterSeveralAttempts(): void
+    {
+        $this->sidecars = array_map(static fn(): GrpcServer => new GrpcServer(
+            static fn(GrpcServer $server, int $stream) => $server->end($stream, 3, 'no such store'),
+        ), range(1, 5));
+
+        $this->expectException(GrpcException::class);
+        $this->expectExceptionMessage('no such store');
+        $this->serve(new FakeSidecar()->client()->configuration, null, static function (): void {});
     }
 
     /**

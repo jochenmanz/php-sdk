@@ -127,10 +127,15 @@ class TopicWorkerTest extends TestCase
             // Dapr leaves out a payload that it cannot pass on, so an empty one is delivered again
             [...self::event('image'), 'data_content_type' => 'image/png', 'data' => ''],
             [...self::event('own JSON'), 'data_content_type' => 'application/vnd.shop+json', 'data' => ''],
+            [...self::event('patch'), 'data_content_type' => 'application/json-patch+json', 'data' => ''],
+            [...self::event('no type'), 'data_content_type' => '', 'data' => ''],
             self::event('last'),
-        ]], stopAfter: 4);
+        ]], stopAfter: 6);
 
-        self::assertSame(['trace' => 0, 'image' => 1, 'own JSON' => 1, 'last' => 0], array_column($this->confirmed, 'status', 'id'));
+        self::assertSame(
+            ['trace' => 0, 'image' => 1, 'own JSON' => 1, 'patch' => 1, 'no type' => 1, 'last' => 0],
+            array_column($this->confirmed, 'status', 'id'),
+        );
         self::assertArrayNotHasKey('traceparent', $this->events[0]->metadata);
     }
 
@@ -164,26 +169,28 @@ class TopicWorkerTest extends TestCase
         );
     }
 
-    /** @return iterable<string, array{list<Subscription>, string}> */
+    /** @return iterable<string, array{list<Subscription>, class-string<\Throwable>, string}> */
     public static function appsThatCannotBeServed(): iterable
     {
-        yield 'no subscription' => [[], 'no subscriptions'];
-        yield 'no handler' => [[new Subscription('pubsub', 'orders')], '--dispatch'];
+        yield 'no subscription' => [[], DaprException::class, 'no subscriptions'];
+        yield 'no handler' => [[new Subscription('pubsub', 'orders')], InvalidArgumentException::class, '--dispatch'];
         yield 'routing rules' => [
             [new Subscription('pubsub', 'orders', rules: [new RoutingRule('event.type == "x"', '/x')])],
+            InvalidArgumentException::class,
             'pubsub/orders has routing rules',
         ];
     }
 
     /** @param list<Subscription> $subscriptions */
     #[DataProvider('appsThatCannotBeServed')]
-    public function testAnAppThatCannotReceiveEventsEndsTheWorker(array $subscriptions, string $message): void
+    public function testAnAppThatCannotReceiveEventsEndsTheWorker(array $subscriptions, string $exception, string $message): void
     {
         $app = new DaprAppBuilder();
         foreach ($subscriptions as $subscription) {
             $app->topic($subscription, $subscription->rules === [] ? null : static fn(): null => null);
         }
 
+        $this->expectException($exception);
         $this->expectExceptionMessage($message);
         $this->receive($app->build(), [], before: array_map(static fn(): GrpcServer => new GrpcServer(), range(1, 5)));
     }

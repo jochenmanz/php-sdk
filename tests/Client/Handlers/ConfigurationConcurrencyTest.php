@@ -119,7 +119,7 @@ final class ConfigurationConcurrencyTest extends TestCase
         $handler = new ConfigurationHandler($sidecar);
 
         try {
-            Concurrent::all(static fn() => new StateHandler($sidecar)->get('s', 'bad'), static fn() => $handler->register(
+            Concurrent::all(static fn() => new StateHandler($sidecar)->get('s', 'bad'), static fn() => $handler->subscribe(
                 'config',
                 ['key'],
             ));

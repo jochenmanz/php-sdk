@@ -107,7 +107,7 @@ does not fit.
 - **Scalars** follow PHP's rules: `"2"` fills an `int` with `2`. A fractional value for an `int` is rejected. Check values in the
   constructor or in `fromArray()`, and throw an `\InvalidArgumentException`.
 - **Dates** are sent as ISO 8601 with microseconds, and a `DateInterval` as an ISO 8601 duration. `DateTimeInterface` is read
-  as `DateTimeImmutable`.
+  as `DateTimeImmutable`. The name of a time zone is not sent, only its offset: `Europe/Berlin` arrives as `+01:00`.
 - **Backed enums** are sent as their value. A property with several types, such as `Card|Cash`, receives the decoded JSON.
 - An unknown type in `as` throws `\InvalidArgumentException`. A value that contains itself, or is nested deeper than 128
   levels, throws `\JsonException`.

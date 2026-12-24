@@ -64,7 +64,7 @@ The state store needs the metadata `actorStateStore: "true"`, because Dapr store
 creates has it.
 
 Inputs and results travel as JSON: arrays stay arrays, and an object arrives as an array of its public properties, unless you
-[name its class](#typed-results).
+[name its class](#typed-results). A step gets its input as it is at the call, so you may change the object afterwards.
 
 ## Typed results
 
@@ -90,7 +90,8 @@ start**, and each `await()` returns the result that was recorded. So the functio
 1. **No side effects and nothing that changes.** No clock, random numbers, environment variables, files, database or network, not
    even in `finally`. Do this in activities.
 2. **Take time and IDs from the context:** `$ctx->getCurrentDateTime()` and `$ctx->getRandomId('order')`. Every call of
-   `getRandomId()` returns another ID, and the same one when the function runs again.
+   `getRandomId()` returns another ID, also after `continueAsNew()`, and the same one when the function runs again. It is
+   unique, but not a secret.
 3. **Decide only by the input and by results** of steps.
 4. **Wait only with `await()`, in the workflow function or a function that it calls.** It does not work inside `Concurrent::all()`,
    `Amp\async()` or another fiber; use [`whenAll()`](#several-steps-at-the-same-time). Nothing else may suspend the workflow,
@@ -143,6 +144,13 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()->workflows($registry)->build()
 - Keep `concurrency` below the number of PHP workers. A step may take an hour (`timeout`), so check the request timeout of
   your web server too.
 - An activity that ends with a `500` five times fails with the error type `AppCrashed`.
+- A step of the workflow function itself that ends in a fatal PHP error, such as the memory limit with a long history, does not
+  fail the instance: a broken deployment would otherwise end every running workflow. The worker tries it five times and then
+  reconnects, which also interrupts the activities in progress. After five such rounds in a row it exits, so one such instance
+  holds up all others. Find it in the error log of the web server, then deploy a fix or call
+  `$client->workflow->terminate($id)`.
+- Switch `display_errors` off, as in every production setup. With it, PHP answers a fatal error with `200`, and the worker stops
+  at once because it takes the answer for that of another app.
 
 ### Classes and dependencies
 
@@ -540,7 +548,7 @@ $registry->workflow('Monitor', static function (WorkflowContext $ctx, array $tar
 ```
 
 To show others how far a workflow is, call `$ctx->setCustomStatus('waiting for approval')`. They read it with
-`$client->workflow->getState($id)->getCustomStatus()`.
+`$client->workflow->getState($id)->getCustomStatus()`, also after the workflow has failed.
 
 ## Changing a workflow
 

@@ -12,6 +12,7 @@ declare(strict_types=1);
  *     composer mutation -- --record        # also writes the results to the baseline
  *
  * The score is the share of mutants that the unit tests detect. Code without a test counts as not detected.
+ * Mutants that Infection skips do not count.
  * The mutants that survived are in var/infection/<area>.txt.
  */
 

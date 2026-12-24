@@ -115,6 +115,22 @@ final class RecordedHistory
         return null;
     }
 
+    /**
+     * What tells this continue-as-new generation of an instance from the others: the time at which it was started.
+     *
+     * The execution ID cannot do this. After continue-as-new, Dapr runs the first turn with another execution ID than the
+     * turns that replay it.
+     *
+     * @param list<HistoryEvent> $events
+     */
+    public static function generation(array $events): ?string
+    {
+        return array_find(
+            $events,
+            static fn(HistoryEvent $event): bool => $event->data instanceof ExecutionStarted,
+        )?->timestamp?->format('U.u');
+    }
+
     public function apply(HistoryEvent $event, bool $replay): void
     {
         $data = $event->data;

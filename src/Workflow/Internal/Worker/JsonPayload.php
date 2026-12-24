@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Worker;
 
 use Dapr\Helpers\Internal\Iso8601Interval;
+use Dapr\Helpers\Internal\JsonHelper;
 
 /**
  * Serializes and deserializes workflow inputs, outputs, and event payloads across the sidecar JSON boundary.
@@ -48,13 +49,23 @@ final class JsonPayload
             return null;
         }
 
-        $active = [];
-
-        return json_encode(self::withDurations($value, $active, 0), JSON_THROW_ON_ERROR);
+        return json_encode(self::snapshot($value), JSON_THROW_ON_ERROR);
     }
 
     /**
-     * Replaces each `DateInterval` with its ISO 8601 duration string (the format the hydrator reads back), since
+     * A copy with what {@see encode()} writes, which later changes of the objects in the value do not reach.
+     *
+     * @throws \JsonException When the value contains itself or is nested too deeply
+     */
+    public static function snapshot(mixed $value): mixed
+    {
+        $active = [];
+
+        return is_array($value) || is_object($value) ? self::withIsoTimes($value, $active, 0) : $value;
+    }
+
+    /**
+     * Replaces each date and `DateInterval` with its ISO 8601 string (the format the hydrator reads back), since
      * `json_encode` would otherwise serialize internal properties. Each `JsonSerializable` is materialized once so
      * `json_encode` uses that exact result instead of invoking `jsonSerialize()` twice. All other values pass through
      * unchanged.
@@ -62,7 +73,7 @@ final class JsonPayload
      * @param array<int|string, bool> $active
      * @throws \JsonException When recursion or maximum depth is exceeded
      */
-    private static function withDurations(mixed $value, array &$active, int $depth): mixed
+    private static function withIsoTimes(mixed $value, array &$active, int $depth): mixed
     {
         if ($value instanceof \DateInterval) {
             return Iso8601Interval::format($value);
@@ -70,25 +81,28 @@ final class JsonPayload
         if (is_array($value)) {
             self::guardDepth($depth);
 
-            return self::arrayWithDurations($value, $active, $depth + 1);
+            return self::arrayWithIsoTimes($value, $active, $depth + 1);
         }
         if (!is_object($value)) {
             return $value;
         }
 
-        return self::objectWithDurations($value, $active, $depth);
+        return self::objectWithIsoTimes($value, $active, $depth);
     }
 
     /**
      * @param array<int|string, bool> $active
      * @throws \JsonException
      */
-    private static function objectWithDurations(object $value, array &$active, int $depth): mixed
+    private static function objectWithIsoTimes(object $value, array &$active, int $depth): mixed
     {
         if ($value instanceof \JsonSerializable) {
-            return self::jsonSerializableWithDurations($value, $active, $depth);
+            return self::jsonSerializableWithIsoTimes($value, $active, $depth);
         }
-        if ($value instanceof \DateTimeInterface || $value instanceof \UnitEnum) {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format(JsonHelper::DATE_FORMAT);
+        }
+        if ($value instanceof \UnitEnum) {
             return $value;
         }
 
@@ -97,7 +111,7 @@ final class JsonPayload
             &$active,
             $depth,
         ): object {
-            return self::publicPropertiesWithDurations($value, $active, $depth);
+            return self::publicPropertiesWithIsoTimes($value, $active, $depth);
         });
     }
 
@@ -105,7 +119,7 @@ final class JsonPayload
      * @param array<int|string, bool> $active
      * @throws \JsonException
      */
-    private static function jsonSerializableWithDurations(\JsonSerializable $value, array &$active, int $depth): mixed
+    private static function jsonSerializableWithIsoTimes(\JsonSerializable $value, array &$active, int $depth): mixed
     {
         return self::guardCycle(spl_object_id($value), $active, static function () use (
             $value,
@@ -115,10 +129,10 @@ final class JsonPayload
             // @mago-expect analysis:mixed-assignment — JsonSerializable::jsonSerialize() is mixed by contract.
             $serialized = $value->jsonSerialize();
             if ($serialized === $value) {
-                return self::publicPropertiesWithDurations($value, $active, $depth);
+                return self::publicPropertiesWithIsoTimes($value, $active, $depth);
             }
 
-            return self::withDurations($serialized, $active, $depth);
+            return self::withIsoTimes($serialized, $active, $depth);
         });
     }
 
@@ -126,11 +140,11 @@ final class JsonPayload
      * @param array<int|string, bool> $active
      * @throws \JsonException
      */
-    private static function publicPropertiesWithDurations(object $value, array &$active, int $depth): object
+    private static function publicPropertiesWithIsoTimes(object $value, array &$active, int $depth): object
     {
         self::guardDepth($depth);
 
-        return (object) self::arrayWithDurations(get_object_vars($value), $active, $depth + 1);
+        return (object) self::arrayWithIsoTimes(get_object_vars($value), $active, $depth + 1);
     }
 
     /**
@@ -139,7 +153,7 @@ final class JsonPayload
      * @return array<array-key, mixed>
      * @throws \JsonException
      */
-    private static function arrayWithDurations(array $value, array &$active, int $nextDepth): array
+    private static function arrayWithIsoTimes(array $value, array &$active, int $nextDepth): array
     {
         $converted = [];
         // @mago-expect analysis:mixed-assignment — JSON values have any type
@@ -155,7 +169,7 @@ final class JsonPayload
                 &$active,
                 $nextDepth,
             ): mixed {
-                return self::withDurations($value[$key], $active, $nextDepth);
+                return self::withIsoTimes($value[$key], $active, $nextDepth);
             });
         }
 

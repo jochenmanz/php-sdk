@@ -201,14 +201,17 @@ final class ReplayTest extends TestCase
     /**
      * Workflows use them as keys, so a new release of the SDK must not derive others.
      */
-    public function testRandomIdsDependOnlyOnInstancePurposeAndCall(): void
+    public function testARunningInstanceKeepsItsRandomIdsWhenTheSdkIsUpdated(): void
     {
         $actions = new ArrayHistoryExecutor('order-1')->execute(static fn(WorkflowContext $ctx) => $ctx->callActivity('Use', [
             $ctx->getRandomId('payment'),
             $ctx->getRandomId('payment'),
         ])->await(), null)->actions;
 
-        self::assertSame([hash('sha256', 'order-1-payment-0'), hash('sha256', 'order-1-payment-1')], $actions[1]->input);
+        self::assertSame([
+            '7c8cf29399603d427dc7224930884db26d7db0065c61c6e06ef0d3d378765d66',
+            'fa451f2c35e439d19bb7d35f3dddef6a1c75d3200953c770a9ae4ddb1721220b',
+        ], $actions[1]->input);
     }
 
     /** @return iterable<string, array{Closure(WorkflowContext): mixed}> */

@@ -61,6 +61,16 @@ return new Registry()
 
         return 'done';
     })
+    ->activity('Echo', static fn(ActivityContext $_, mixed $input): mixed => $input)
+    ->workflow('RandomIds', static function (WorkflowContext $context, array $pairs): array {
+        $id = $context->getRandomId('payment');
+        $pairs[] = [$context->callActivity('Echo', $id)->await(), $id];
+        if (count($pairs) < 3) {
+            $context->continueAsNew($pairs);
+        }
+
+        return $pairs;
+    })
     ->activity('ReadHistory', static fn(ActivityContext $context): array => array_map(
         static fn(PropagatedHistory $history): array => [
             'app' => $history->appId,

@@ -77,6 +77,11 @@ final readonly class WorkflowTurn
             throw $cancelled;
         } catch (NotRegisteredException|VersionNotAvailable $missing) {
             if ($missing instanceof NotRegisteredException && $recorded->patches === []) {
+                $this->logger->error('{work} failed: {message}', [
+                    'work' => $title,
+                    'message' => $missing->getMessage(),
+                ]);
+
                 return $this->failure($address, $executor, $missing, $recorded);
             }
             $this->logger->warning('{work} waits for a worker with its version: {message}', [

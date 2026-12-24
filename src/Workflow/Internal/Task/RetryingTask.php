@@ -6,6 +6,7 @@ namespace Dapr\Workflow\Internal\Task;
 
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\HistoryPropagation;
+use Dapr\Workflow\Internal\Worker\JsonPayload;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\TaskKind;
 
@@ -26,6 +27,9 @@ final class RetryingTask extends ResolvableTask
 {
     private AttemptInFlight|RetryTimerInFlight $position;
 
+    /** The input of every attempt, as it was at the call. */
+    public readonly mixed $input;
+
     /**
      * @param \DateTimeImmutable $startedAt Orchestration time when the call was made
      * @param ?string $instanceId Child workflows only: the explicit instance ID, reused by every attempt
@@ -35,7 +39,7 @@ final class RetryingTask extends ResolvableTask
         int $firstAttemptTaskId,
         TaskKind $kind,
         string $name,
-        public readonly mixed $input,
+        mixed $input,
         public readonly RetryPolicy $policy,
         public readonly \DateTimeImmutable $startedAt,
         public readonly ?string $instanceId = null,
@@ -48,6 +52,7 @@ final class RetryingTask extends ResolvableTask
                 'Only activities and child workflows retry, not ' . $this->kind->value . '.',
             );
         }
+        $this->input = JsonPayload::snapshot($input);
         $this->position = new AttemptInFlight(1, $firstAttemptTaskId);
     }
 

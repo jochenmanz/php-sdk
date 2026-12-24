@@ -43,8 +43,8 @@ class OrchestrationExecutor
     private ?array $decodedHistory = null;
 
     /**
-     * @param string $executionId `WorkflowRequest.executionId`, which changes on each continue-as-new
-     *                            generation to keep generations' task execution IDs distinct.
+     * @param string $executionId `WorkflowRequest.executionId`, which tells the generations apart when history has no
+     *                            time for the start
      * @param ?string $version the named version that the orchestrator implements
      * @param ?array{chunks: list<PropagatedChunk>} $propagatedHistory message with what the caller of the workflow has shared
      */
@@ -75,7 +75,7 @@ class OrchestrationExecutor
         $history = RecordedHistory::of($pastEvents, $newEvents);
         $this->replay = new Replay(
             $this->instanceId,
-            $this->executionId,
+            RecordedHistory::generation([...$pastEvents, ...$newEvents]) ?? $this->executionId,
             $this->version,
             $history,
             new ReplayClock(
@@ -111,12 +111,14 @@ class OrchestrationExecutor
     public function failed(Throwable $failure): OrchestrationResult
     {
         $schedule = $this->replay->schedule;
-        // After a mismatch nobody knows what the workflow meant to start.
-        $starts = $failure instanceof NonDeterministicWorkflowException ? [] : $schedule->pendingStarts();
+        // After a mismatch nobody knows what the workflow meant to start, or how far it got.
+        $isMismatch = $failure instanceof NonDeterministicWorkflowException;
+        $starts = $isMismatch ? [] : $schedule->pendingStarts();
         $id = $starts === [] ? 0 : $schedule->freeTaskId();
 
         return new OrchestrationResult(
             $starts + [$id => new FailOrchestration(FailureDetails::fromThrowable($failure))],
+            $isMismatch ? null : $this->replay->customStatus,
         );
     }
 

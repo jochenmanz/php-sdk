@@ -50,14 +50,14 @@ final class Replay
      * @param ?string $version the named version that the workflow function implements
      */
     public function __construct(
-        private readonly string $instanceId,
-        string $executionId,
+        string $instanceId,
+        string $generation,
         private readonly ?string $version = null,
         public readonly RecordedHistory $history = new RecordedHistory(),
         public readonly ReplayClock $clock = new ReplayClock(),
     ) {
         $this->schedule = new TaskSchedule($history);
-        $this->ids = new TaskIds($history, $instanceId, $executionId);
+        $this->ids = new TaskIds($history, $instanceId, $generation);
         $this->events = new EventWaits($history, $clock, $this->schedule);
         $retries = new RetryChains($history, $clock, $this->schedule, $this->ids);
         $this->resolver = new TaskResolver($history, $clock, $retries, $this->events);
@@ -217,7 +217,7 @@ final class Replay
 
     public function randomId(string $purpose): string
     {
-        return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $this->randomIds++);
+        return $this->ids->random($purpose, $this->randomIds++);
     }
 
     public function continueAsNew(mixed $newInput): never

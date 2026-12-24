@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\ExpectationFailedException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use stdClass;
 
 final readonly class TestedReceipt
 {
@@ -349,6 +350,80 @@ class WorkflowTesterTest extends TestCase
         $tester->start('W', instanceId: 'same');
 
         self::assertCount(2, array_unique($keys));
+    }
+
+    public function testRandomIdsRepeatInNoGeneration(): void
+    {
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context, array $ids): array {
+            $id = $context->getRandomId('payment');
+            $ids = [...$ids, $context->callActivity('Echo', $id)->await()];
+            self::assertSame($id, end($ids), 'A replay gets the same ID.');
+            if (count($ids) < 3) {
+                $context->continueAsNew($ids);
+            }
+
+            return $ids;
+        }));
+
+        self::assertCount(3, array_unique($tester->start('W', [])->output()));
+    }
+
+    public function testAStepGetsItsInputAsItWasAtTheCall(): void
+    {
+        $attempts = 0;
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): void {
+            $order = new stdClass();
+            try {
+                foreach (['book', 'pen'] as $order->item) {
+                    $context->callActivity('Pack', $order);
+                }
+                $order->item = 'cup';
+                $context->scheduleNewWorkflow('Audit', $order);
+                $context->setCustomStatus($order);
+                $order->item = 'pot';
+                $retried = $context->callActivity('Charge', $order, new RetryPolicy(2, 1));
+                $child = $context->callChildWorkflow('Audit', $order);
+                $order->item = 'changed later';
+                $context->whenAll([$retried, $child])->await();
+            } finally {
+                $order->item = 'closed';
+            }
+        })->workflow('Audit', static fn(WorkflowContext $_, array $order): string => $order['item']))
+            ->fakeActivity('Pack', static fn() => null)
+            ->fakeActivity('Charge', static function () use (&$attempts): void {
+                $attempts++ > 0 ?: throw new RuntimeException('not yet');
+            });
+        $workflow = $tester->start('W');
+        self::assertSame(['item' => 'cup'], $workflow->customStatus());
+        $workflow->finish();
+
+        $items = static fn(string $activity): array => array_map(static fn($call) => $call->input['item'], $tester->activityCalls($activity));
+        self::assertSame([['book', 'pen'], ['pot', 'pot']], [$items('Pack'), $items('Charge')]);
+        self::assertSame(['cup', 'pot'], array_map(static fn($audit) => $audit->output(), $tester->instances('Audit')));
+    }
+
+    public function testAFailedWorkflowKeepsItsStatus(): void
+    {
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): never {
+            $context->setCustomStatus('charging');
+            throw new RuntimeException('no funds');
+        }));
+        $workflow = $tester->start('W');
+
+        self::assertSame([WorkflowStatus::Failed, 'charging'], [$workflow->status(), $workflow->customStatus()]);
+    }
+
+    /**
+     * An activity in another language, or one that takes an array, reads the text itself.
+     */
+    public function testDatesAndDurationsTravelAsText(): void
+    {
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->callActivity('Echo', [
+            'due' => new DateTimeImmutable('2026-01-02T03:04:05+01:00'),
+            'grace' => new DateInterval('PT1H'),
+        ])->await()));
+
+        self::assertSame(['due' => '2026-01-02T03:04:05.000000+01:00', 'grace' => 'P0Y0M0DT1H0M0S'], $tester->start('W')->output());
     }
 
     public function testAFakeMayRaiseAnEvent(): void

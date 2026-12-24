@@ -164,6 +164,17 @@ class WorkflowIntegrationTest extends TestCase
         }
     }
 
+    public function testRandomIdsLastForOneGeneration(): void
+    {
+        $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
+        $pairs = $this->finish($this->client->workflow->schedule('RandomIds', []))->getOutput();
+
+        foreach ($pairs as [$sent, $replayed]) {
+            self::assertSame($sent, $replayed);
+        }
+        self::assertCount(3, array_unique(array_column($pairs, 0)));
+    }
+
     public function testRunningInstancesSurviveAChangeOfTheirWorkflows(): void
     {
         $workflows = $this->client->workflow;

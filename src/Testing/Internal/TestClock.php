@@ -76,7 +76,15 @@ final class TestClock
      */
     public function timestamp(): array
     {
-        return ['seconds' => $this->now->getTimestamp(), 'nanos' => (int) $this->now->format('u') * 1000];
+        return self::toTimestamp($this->now);
+    }
+
+    /**
+     * @return array{seconds: int, nanos: int}
+     */
+    public static function toTimestamp(DateTimeImmutable $time): array
+    {
+        return ['seconds' => $time->getTimestamp(), 'nanos' => (int) $time->format('u') * 1000];
     }
 
     /**

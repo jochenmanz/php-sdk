@@ -10,19 +10,20 @@ use Dapr\Workflow\Internal\History\TaskScheduled;
 /**
  * Derives the IDs that a workflow gives to what it starts. They have to be the same on every replay.
  *
- * Continue-as-new resets sequence IDs under the same instance ID, so the execution ID keeps the generations apart.
+ * Continue-as-new resets sequence IDs under the same instance ID, so the generation is a part of every ID.
  *
  * @internal
  */
 final readonly class TaskIds
 {
     /**
-     * @param string $executionId unique to a continue-as-new generation; empty when the sidecar sent none
+     * @param string $generation what tells this continue-as-new generation from the others, see
+     *     {@see RecordedHistory::generation()}; empty when nothing does
      */
     public function __construct(
         private RecordedHistory $history,
         private string $instanceId,
-        private string $executionId,
+        private string $generation,
     ) {}
 
     /**
@@ -42,7 +43,7 @@ final readonly class TaskIds
         $bytes = substr(
             hash(
                 'sha256',
-                implode("\0", ['task-execution-id', $this->instanceId, $this->executionId, $firstAttemptTaskId]),
+                implode("\0", ['task-execution-id', $this->instanceId, $this->generation, $firstAttemptTaskId]),
                 binary: true,
             ),
             0,
@@ -79,13 +80,18 @@ final readonly class TaskIds
     }
 
     /**
-     * Without an execution ID, the hash cannot tell the generations apart.
+     * The ID for the `$number`th call of `getRandomId()` in this generation.
      */
+    public function random(string $purpose, int $number): string
+    {
+        return hash('sha256', implode("\0", ['random-id', $this->instanceId, $this->generation, $purpose, $number]));
+    }
+
     private function instanceHash(int $taskId): string
     {
-        $seed = $this->executionId === ''
+        $seed = $this->generation === ''
             ? "{$this->instanceId}-{$taskId}"
-            : implode("\0", [$this->instanceId, $this->executionId, $taskId]);
+            : implode("\0", [$this->instanceId, $this->generation, $taskId]);
 
         return substr(hash('sha256', $seed), 0, 32);
     }

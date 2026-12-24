@@ -133,10 +133,11 @@ final class TestedWorkflow
     }
 
     /**
+     * @param array{seconds: int, nanos: int} $time
      * @param array{value: string}|null $input
      * @param list<array<string, mixed>> $carried events that the previous generation did not consume
      */
-    public function restart(string $executionId, ?array $input, array $carried): void
+    public function restart(string $executionId, array $time, ?array $input, array $carried): void
     {
         $this->executionId = $executionId;
         $this->generation++;
@@ -149,16 +150,17 @@ final class TestedWorkflow
             $this->inbox,
             static fn(array $event): bool => array_intersect(self::EXTERNAL, array_keys($event)) !== [],
         );
-        $this->inbox = [self::started($this->name, $input), ...$carried, ...array_values($external)];
+        $this->inbox = [self::started($this->name, $input, $time), ...$carried, ...array_values($external)];
     }
 
     /**
      * @param array{value: string}|null $input
+     * @param array{seconds: int, nanos: int} $time
      *
      * @return array<string, mixed>
      */
-    public static function started(string $name, ?array $input): array
+    public static function started(string $name, ?array $input, array $time): array
     {
-        return ['eventId' => -1, 'executionStarted' => ['name' => $name, 'input' => $input]];
+        return ['eventId' => -1, 'timestamp' => $time, 'executionStarted' => ['name' => $name, 'input' => $input]];
     }
 }

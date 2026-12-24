@@ -25,6 +25,7 @@ final class EndpointTest extends ConnectionTestCase
         yield ['http://dapr.example.com', 'dapr.example.com', 443, false];
         yield ['grpcs://sidecar:50001', 'sidecar', 50001, true];
         yield ['https://dapr.example.com:8443', 'dapr.example.com', 8443, true];
+        yield ['dns:sidecar:50001', 'sidecar', 50001, false];
         yield ['dns://1.1.1.1/sidecar:50001', 'sidecar', 50001, false];
         yield ['sidecar:443?tls=true', 'sidecar', 443, true];
         yield ['[::1]:50001', '[::1]', 50001, false];

@@ -191,8 +191,8 @@ class TracePropagationTest extends TestCase
     /**
      * @param Closure(VirtualSidecar): Closure $call
      */
-    #[DataProvider('blockingCalls')]
-    public function testACallOutsideATaskCarriesTheTrace(Closure $call): void
+    #[DataProvider('callsWithTheirOwnRequest')]
+    public function testACallThatSendsItsRequestItselfCarriesTheTrace(Closure $call): void
     {
         $transport = new VirtualSidecar();
         $_SERVER['HTTP_TRACEPARENT'] = self::PARENT;
@@ -208,11 +208,11 @@ class TracePropagationTest extends TestCase
     }
 
     /**
-     * Calls that send a request without waiting for it in a task.
+     * Calls that do not go through `Await::response()`, which adds the trace for all others.
      *
      * @return iterable<string, array{Closure(VirtualSidecar): Closure}>
      */
-    public static function blockingCalls(): iterable
+    public static function callsWithTheirOwnRequest(): iterable
     {
         yield 'state delete' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new StateHandler($sidecar)->delete('store', 'a', 'b'),

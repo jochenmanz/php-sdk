@@ -81,6 +81,20 @@ final class FlowControlTest extends ConnectionTestCase
         self::assertArrayHasKey(1, $server->finished);
     }
 
+    public function testLargeMessagesThatNobodyReadsDoNotPileUpInMemory(): void
+    {
+        $server = new GrpcServer();
+        $stream = $server->client->call('/Service/Read', []);
+        $large = str_repeat('x', 2 << 20);
+        $server->respond(1, $large, $large);
+        $before = $this->credited($server, 1);
+        self::assertGreaterThan(2 << 20, $before);
+        $server->message(1, 'small');
+        self::assertSame($before, $this->credited($server, 1));
+        self::assertTrue($stream->next()->wait() === $large);
+        self::assertSame((2 * strlen($large)) + strlen('small') + 15, $this->credited($server, 1));
+    }
+
     public function testDataOfACancelledCallIsCreditedToTheConnection(): void
     {
         $server = new GrpcServer();

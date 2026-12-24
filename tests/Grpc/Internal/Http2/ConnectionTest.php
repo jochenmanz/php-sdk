@@ -300,6 +300,18 @@ final class ConnectionTest extends ConnectionTestCase
         self::assertSame('one', $call->next()->wait());
     }
 
+    public function testARefusedCallDoesNotCountAsServed(): void
+    {
+        $server = new GrpcServer();
+        $server->client->call('/Service/Refused', []);
+        $server->client->call('/Service/Watch', []);
+        $server->end(1, 14, 'not ready');
+        self::assertFalse($server->client->hasAnswered());
+
+        $server->respond(3);
+        self::assertTrue($server->client->hasAnswered());
+    }
+
     public function testAnAnswerThatArrivedInTimeCountsEvenIfItIsReadLate(): void
     {
         $server = new GrpcServer();

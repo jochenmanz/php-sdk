@@ -11,6 +11,11 @@ use Dapr\Helpers\Internal\IntervalHelper;
 use DateInterval;
 use InvalidArgumentException;
 
+/**
+ * The actor types of the app, and the options that Dapr reads from it.
+ *
+ * @final
+ */
 // @mago-expect lint:cyclomatic-complexity,kan-defect — configuration fields map independently to optional Dapr JSON keys; registration checks run in order
 class ActorConfig implements \JsonSerializable
 {

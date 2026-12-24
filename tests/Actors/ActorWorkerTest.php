@@ -493,7 +493,7 @@ class ActorWorkerTest extends TestCase
     private static function app(?ActorConfig $config = null): RequestHandlerInterface
     {
         return new DaprAppBuilder()
-            ->actorConfig($config ?? new ActorConfig(['Streamed' => StreamedActorHost::class]))
+            ->actors($config ?? new ActorConfig(['Streamed' => StreamedActorHost::class]))
             ->build();
     }
 

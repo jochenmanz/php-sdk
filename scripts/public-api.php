@@ -56,10 +56,14 @@ function classes(string $source): array
 /** Whether PHP or a package prescribes the method, or PHP calls it for a debugger. */
 function isPrescribed(ReflectionMethod $method): bool
 {
+    $class = $method->getDeclaringClass();
+    $parent = $class->getParentClass();
+
     return !$method->isUserDefined() || $method->getName() === '__debugInfo' || array_any(
-        $method->getDeclaringClass()->getInterfaces(),
-        static fn(ReflectionClass $interface): bool => !str_starts_with($interface->getName(), 'Dapr\\')
-            && $interface->hasMethod($method->getName()),
+        [...$class->getInterfaces(), ...($parent ? [$parent] : [])],
+        static fn(ReflectionClass $origin): bool => !str_starts_with($origin->getName(), 'Dapr\\')
+            && $origin->hasMethod($method->getName())
+            && !$origin->getMethod($method->getName())->isConstructor(),
     );
 }
 

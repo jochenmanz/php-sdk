@@ -115,6 +115,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
         return $this;
     }
 
+    /** @internal */
     #[\Override]
     public function call(string $method, array $request): array
     {
@@ -136,6 +137,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
         ));
     }
 
+    /** @internal */
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface
     {

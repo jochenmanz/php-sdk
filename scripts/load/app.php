@@ -284,7 +284,7 @@ function logger(): AbstractLogger
 function app(array $topics): DaprAppHandler
 {
     $builder = new DaprAppBuilder()
-        ->actorConfig(new ActorConfig(['LoadCounter' => LoadCounter::class], keepActive: getenv('KEEP') === '1'))
+        ->actors(new ActorConfig(['LoadCounter' => LoadCounter::class], keepActive: getenv('KEEP') === '1'))
         ->daprClient(client())
         ->logger(logger())
         ->workflows(registry());

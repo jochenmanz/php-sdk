@@ -49,16 +49,12 @@ final class DaprAppBuilder
     }
 
     /**
-     * @param array<string, class-string<Actor>> $actors Dapr actor type => actor class
+     * @param array<string, class-string<Actor>>|ActorConfig $actors Dapr actor type => actor class; an `ActorConfig` also
+     *                                                               holds the options of Dapr
      */
-    public function actors(array $actors): static
+    public function actors(array|ActorConfig $actors): static
     {
-        return $this->actorConfig(new ActorConfig($actors));
-    }
-
-    public function actorConfig(ActorConfig $config): static
-    {
-        $this->actorConfig = $config;
+        $this->actorConfig = is_array($actors) ? new ActorConfig($actors) : $actors;
 
         return $this;
     }

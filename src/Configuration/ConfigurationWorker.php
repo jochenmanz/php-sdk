@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Configuration;
 
 use Dapr\AppCallback\ConfigurationUpdate;
-use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Client\SidecarConfig;
@@ -37,7 +36,6 @@ final readonly class ConfigurationWorker
      *                                                       logged, and the next comparison repeats the update
      * @param list<string> $keys omit to receive every key of the store
      * @param array<string, string> $metadata passed to the configuration store
-     * @param ?DaprClient $client reads the values; when omitted, one for `$sidecar` is created
      * @param float $compareEvery seconds between two comparisons with the store
      */
     // @mago-expect lint:excessive-parameter-list — everything after the callback is optional and named
@@ -46,7 +44,6 @@ final readonly class ConfigurationWorker
         callable $onUpdate,
         array $keys = [],
         array $metadata = [],
-        ?DaprClient $client = null,
         ?SidecarConfig $sidecar = null,
         LoggerInterface $logger = new ErrorLogger(),
         float $compareEvery = 60.0,
@@ -64,7 +61,7 @@ final readonly class ConfigurationWorker
             new ConfigurationStream(
                 ['store_name' => $storeName, 'keys' => $keys, 'metadata' => $metadata],
                 $onUpdate(...),
-                $client->configuration ?? new ConfigurationHandler(new CurlTransport($sidecar)),
+                new ConfigurationHandler(new CurlTransport($sidecar)),
                 $logger,
                 $compareEvery,
             ),

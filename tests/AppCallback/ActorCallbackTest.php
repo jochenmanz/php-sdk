@@ -105,7 +105,7 @@ final class ActorCallbackTest extends AppHandlerTestCase
                 return $this->remapped && $class === CallbackActor::class ? DecoratedCallbackActor::class : $class;
             }
         };
-        $handler = $this->handler(fn(DaprAppBuilder $builder) => $builder->actorConfig($config));
+        $handler = $this->handler(fn(DaprAppBuilder $builder) => $builder->actors($config));
         $actor = '/actors/CallbackActor/a1';
         $identity = $this->request('PUT', $actor . '/method/whoAmI');
 

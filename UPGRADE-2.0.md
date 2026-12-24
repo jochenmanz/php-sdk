@@ -389,7 +389,7 @@ client, the handler and its routes from a configuration file: see [Symfony](docs
 | 1.x configuration | `DaprAppBuilder` |
 | --- | --- |
 | `dapr.actors` | `actors(['Counter' => Counter::class])` |
-| `dapr.actors.idle_timeout`, `scan_interval`, `drain_timeout`, `drain_enabled` | `actorConfig(new ActorConfig(actors: …, idleTimeout: …, scanInterval: …, drainTimeout: …, drainEnabled: …))`, instead of `actors()` |
+| `dapr.actors.idle_timeout`, `scan_interval`, `drain_timeout`, `drain_enabled` | `actors(new ActorConfig(actors: …, idleTimeout: …, scanInterval: …, drainTimeout: …, drainEnabled: …))` |
 | `dapr.actors.cache` | removed: state is always read from Dapr, because files on one host are outdated after an actor has moved |
 | `dapr.actors.proxy.generation` | removed, see [step 8](#8-actors) |
 | `dapr.subscriptions` and the route of the subscription | `topic($subscription, $handler)` |

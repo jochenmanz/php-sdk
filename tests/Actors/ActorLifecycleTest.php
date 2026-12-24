@@ -4,13 +4,22 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors;
 
+use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ActorReference;
-use Dapr\Actors\Internal\ActorRuntime;
+use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
-use Dapr\Tests\DaprTests;
-use GuzzleHttp\Psr7\Response;
+use Dapr\Actors\ObjectFactory;
+use Dapr\Actors\Timer;
+use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Testing\FakeSidecar;
+use Dapr\Tests\Fixtures\HostedActors\HostedReusingFactory;
+use DateInterval;
+use GuzzleHttp\Psr7\ServerRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Log\NullLogger;
 use RuntimeException;
 
@@ -19,280 +28,224 @@ final class LifecycleState
     public ?string $value = null;
 }
 
-#[\Dapr\Actors\Attributes\ActorInterface]
+#[ActorInterface]
 interface LifecycleActorApi
 {
-    public function put(string $value): void;
+    public function put(?string $value): void;
 
-    public function fail(): void;
+    public function startTimer(string $name): void;
 }
 
+/** Declares another type than the one it is registered under, and leaves out leading zeros of its ID. */
 final class LifecycleActor extends Actor implements LifecycleActorApi
 {
-    public static bool $writeOnDeactivation = false;
-    public static bool $throwOnDeactivation = false;
-    public static int $activations = 0;
+    /** @var list<string> */
+    public static array $log = [];
+    public static ?Closure $onActivation = null;
+    public static ?Closure $onDeactivation = null;
 
     #[\Override]
     public function getType(): string
     {
-        return 'Lifecycle';
+        return 'Declared';
+    }
+
+    #[\Override]
+    public function getId(): string
+    {
+        return (string) (int) $this->id;
     }
 
     #[\Override]
     public function onActivation(): void
     {
-        ++self::$activations;
+        self::$log[] = 'activated';
+        (self::$onActivation ?? static fn(): null => null)();
     }
 
     #[\Override]
     public function onDeactivation(): void
     {
-        if (self::$throwOnDeactivation) {
-            throw new RuntimeException('onDeactivation failed');
-        }
-        if (self::$writeOnDeactivation) {
-            $this->state(LifecycleState::class)->value = 'goodbye';
-        }
+        self::$log[] = 'deactivated';
+        $this->put('goodbye');
+        (self::$onDeactivation ?? static fn(): null => null)();
     }
 
-    public function put(string $value): void
+    #[\Override]
+    public function put(?string $value): void
     {
-        $this->state(LifecycleState::class)->value = $value;
+        $this->state(LifecycleState::class)->value = $value ?? 'nothing';
     }
 
-    public function fail(): void
+    #[\Override]
+    public function startTimer(string $name): void
     {
-        throw new RuntimeException('the call failed');
+        $this->createTimer(new Timer($name, new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
     }
 }
 
-class ActorLifecycleTest extends DaprTests
+final class ActorWithoutItsDependency extends Actor
 {
+    public function __construct(string $id, string $cannotBeResolved)
+    {
+        parent::__construct($id);
+    }
+}
+
+/**
+ * Activation and deactivation, and which actor they concern, as the sidecar sees it. The actors are kept in memory.
+ */
+class ActorLifecycleTest extends TestCase
+{
+    private FakeSidecar $sidecar;
+
     #[\Override]
-    public function setUp(): void
+    protected function setUp(): void
     {
-        parent::setUp();
-        LifecycleActor::$writeOnDeactivation = false;
-        LifecycleActor::$throwOnDeactivation = false;
-        LifecycleActor::$activations = 0;
+        LifecycleActor::$log = [];
+        LifecycleActor::$onActivation = LifecycleActor::$onDeactivation = null;
+        $this->sidecar = new FakeSidecar();
     }
 
-    #[\Override]
-    protected function getHttpClientStack(
-        array $responseQueue = [],
-        array|null &$history = null,
-    ): \Dapr\Tests\Mocks\MockedHttpClientContainer {
-        $stack = parent::getHttpClientStack($responseQueue, $history);
-        $stack->client->withoutActorState = true;
-
-        return $stack;
+    /** @return iterable<string, array{string}> */
+    public static function otherActors(): iterable
+    {
+        yield 'other type, same class and ID' => ['B/007'];
+        yield 'ID that the actor takes for the same' => ['A/7'];
     }
 
-    public function testWritesInOnDeactivationAreCommitted(): void
+    #[DataProvider('otherActors')]
+    public function testOnlyTheAddressedActorIsDeactivatedAndItsLastWriteIsSaved(string $other): void
     {
-        LifecycleActor::$writeOnDeactivation = true;
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        [$runtime, $reference] = $this->runtimeWith(stack: $stack);
+        $app = $this->app();
+        self::assertSame(200, $this->put($app, 'A/007', 'a')->getStatusCode());
+        self::assertSame(200, $this->put($app, $other, 'other')->getStatusCode());
 
-        $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
+        self::assertSame(200, $this->deactivate($app, 'A/007')->getStatusCode());
 
-        $this->assertRequestBody(
-            '[{"operation":"upsert","request":{"key":"value","value":"goodbye"}}]',
-            $this->getLastRequest($stack),
-        );
+        self::assertSame(['A/007' => 'goodbye', $other => 'other'], $this->saved());
+        $this->put($app, $other, 'still active');
+        self::assertSame(['activated', 'activated', 'deactivated'], LifecycleActor::$log);
+        $this->put($app, 'A/007', 'again');
+        self::assertSame('activated', LifecycleActor::$log[3] ?? null);
     }
 
-    public function testTheNextTurnAfterADeactivationActivatesAgain(): void
+    public function testAnActorWhoseOnDeactivationFailsIsStillForgotten(): void
     {
-        [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
-        $actor = $runtime->resolveActor($reference, fn($actor) => $actor);
-        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
+        LifecycleActor::$onDeactivation = static fn(): never => throw new RuntimeException('no');
+        $app = $this->app();
+        $this->put($app, 'A/1', 'kept');
 
-        $runtime->deactivateActor($actor);
+        self::assertSame(500, $this->deactivate($app, 'A/1')->getStatusCode());
 
-        $runtime->resolveActor($reference, fn($actor) => $actor);
-        self::assertSame(2, LifecycleActor::$activations);
+        self::assertSame(['A/1' => 'kept'], $this->saved());
+        self::assertSame(200, $this->put($app, 'A/1', 'next')->getStatusCode());
+        self::assertSame(['activated', 'deactivated', 'activated'], LifecycleActor::$log);
     }
 
-    public function testOuterTurnThatSurvivesAFailedNestedTurnCommitsWhatItWritesAfterwards(): void
+    public function testAnActorWhoseActivationFailedIsActivatedAgainByTheNextCall(): void
     {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        [$runtime, $reference] = $this->runtimeWith(stack: $stack);
+        LifecycleActor::$onActivation = static fn(): never => throw new RuntimeException('no');
+        $app = $this->app();
 
-        $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
-            $runtime->doMethod($outer, 'put', 'before');
-            try {
-                $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
-            } catch (RuntimeException) {
-            }
-            $runtime->doMethod($outer, 'put', 'after');
-        });
+        $response = $this->put($app, 'A/1', 'lost');
 
-        $this->assertRequestBody(
-            '[{"operation":"upsert","request":{"key":"value","value":"after"}}]',
-            $this->getLastRequest($stack),
-        );
+        self::assertSame(404, $response->getStatusCode());
+        self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $response->getBody());
+        self::assertSame([], $this->saved());
+        LifecycleActor::$onActivation = null;
+        self::assertSame(200, $this->put($app, 'A/1', 'saved')->getStatusCode());
+        self::assertSame(['A/1' => 'saved'], $this->saved());
     }
 
-    public function testFailedNestedTurnKeepsTheActivationUntilTheEnclosingTurnEnds(): void
+    /** @return iterable<string, array{string}> */
+    public static function impossibleActors(): iterable
     {
-        [$runtime, $reference] = $this->runtimeWith();
-        $activationsInsideTheTurn = null;
+        yield 'missing dependency' => ['Broken/1'];
+        yield 'ID that is not UTF-8' => ['A/%FF'];
+    }
 
-        $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference, &$activationsInsideTheTurn): void {
-            try {
-                $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
-            } catch (RuntimeException) {
-            }
-            $runtime->resolveActor($reference, fn($again) => self::assertSame($outer, $again));
-            $activationsInsideTheTurn = LifecycleActor::$activations;
-        });
+    #[DataProvider('impossibleActors')]
+    public function testAnActorThatCannotExistIsNotFound(string $actor): void
+    {
+        self::assertSame(404, $this->put($this->app(), $actor, 'x')->getStatusCode());
+        self::assertSame([], $this->sidecar->requests);
+    }
 
-        self::assertSame(1, $activationsInsideTheTurn);
-        $runtime->resolveActor($reference, fn($actor) => $actor);
+    /** Otherwise, both would write into each other's state. */
+    public function testAFactoryThatReturnsAnActorInUseIsRefusedUntilItsDeactivation(): void
+    {
+        $app = $this->app(new HostedReusingFactory(new ConstructorObjectFactory()));
+        $this->put($app, 'A/1', 'a');
+
+        self::assertSame(404, $this->put($app, 'B/2', 'b')->getStatusCode());
+        self::assertSame(200, $this->put($app, 'A/1', 'a2')->getStatusCode());
+        self::assertSame(['A/1' => 'a2'], $this->saved());
+
+        $this->deactivate($app, 'A/1');
+        self::assertSame(200, $this->put($app, 'B/2', 'b')->getStatusCode());
+        self::assertSame(['A/1' => 'goodbye', 'B/2' => 'b'], $this->saved());
+    }
+
+    public function testTimersBelongToTheActorThatCreatesThemAlsoWhenTheFactoryClones(): void
+    {
+        $app = $this->app(new HostedReusingFactory(new ConstructorObjectFactory(), cloning: true));
+        foreach (['A/007', 'B/2', 'A/007'] as $actor) {
+            $this->sidecar->respond('POST', "/v1.0/actors/{$actor}/timers/tick", null);
+            self::assertSame(200, $this->call($app, $actor, 'startTimer', 'tick')->getStatusCode());
+        }
+
         self::assertSame(
-            2,
-            LifecycleActor::$activations,
-            'Failed activation should be dropped once its turn ends',
+            ['/v1.0/actors/A/007/timers/tick', '/v1.0/actors/B/2/timers/tick', '/v1.0/actors/A/007/timers/tick'],
+            array_column($this->sidecar->requests, 'path'),
         );
     }
 
-    public function testLateFailureOfAnEnclosingTurnAfterAFailedNestedTurnDropsTheActivationOnce(): void
+    public function testNullReachesAParameterThatHasNoDefault(): void
     {
-        [$runtime, $reference] = $this->runtimeWith();
-
-        $thrown = null;
-        try {
-            $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
-                try {
-                    $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
-                } catch (RuntimeException) {
-                }
-
-                throw new RuntimeException('the enclosing turn failed too');
-            });
-        } catch (RuntimeException $caught) {
-            $thrown = $caught;
-        }
-        self::assertSame('the enclosing turn failed too', $thrown?->getMessage());
-
-        $runtime->resolveActor($reference, fn($actor) => $actor);
-        $runtime->resolveActor($reference, fn($actor) => $actor);
-        self::assertSame(2, LifecycleActor::$activations, 'Should reactivate once and then keep the activation');
+        self::assertSame(200, $this->put($this->app(), 'A/1', null)->getStatusCode());
+        self::assertSame(['A/1' => 'nothing'], $this->saved());
     }
 
-    public function testDeactivationRequestedBeforeAFailedNestedTurnStillHappensAtTheEndOfTheEnclosingTurn(): void
+    private function app(?ObjectFactory $factory = null): DaprAppHandler
     {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        [$runtime, $reference] = $this->runtimeWith(stack: $stack);
+        $builder = new DaprAppBuilder()
+            ->daprClient($this->sidecar->client())
+            ->logger(new NullLogger())
+            ->actors(new ActorConfig([
+                'A' => LifecycleActor::class,
+                'B' => LifecycleActor::class,
+                'Broken' => ActorWithoutItsDependency::class,
+            ], keepActive: true));
 
-        $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
-            $runtime->deactivateActor($outer);
-            try {
-                $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
-            } catch (RuntimeException) {
+        return ($factory === null ? $builder : $builder->objectFactory($factory))->build();
+    }
+
+    private function put(DaprAppHandler $app, string $actor, ?string $value): ResponseInterface
+    {
+        return $this->call($app, $actor, 'put', $value);
+    }
+
+    private function call(DaprAppHandler $app, string $actor, string $method, ?string $argument): ResponseInterface
+    {
+        return $app->handle(new ServerRequest('PUT', "/actors/{$actor}/method/{$method}", [], json_encode($argument)));
+    }
+
+    private function deactivate(DaprAppHandler $app, string $actor): ResponseInterface
+    {
+        return $app->handle(new ServerRequest('DELETE', "/actors/{$actor}"));
+    }
+
+    /** @return array<string, string> the value that was saved last, by actor */
+    private function saved(): array
+    {
+        $saved = [];
+        foreach ($this->sidecar->requests as $request) {
+            if ($request->method === 'POST' && preg_match('~^/v1\.0/actors/(.+)/state$~', $request->path, $actor) === 1) {
+                $saved[$actor[1]] = $request->json()[0]['request']['value'];
             }
-            $runtime->doMethod($outer, 'put', 'written after the failure');
-        });
-
-        $this->assertRequestBody(
-            '[{"operation":"upsert","request":{"key":"value","value":"written after the failure"}}]',
-            $this->getLastRequest($stack),
-        );
-    }
-
-    public function testAnActorWhoseOnDeactivationThrowsIsDropped(): void
-    {
-        [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
-        $actor = $runtime->resolveActor($reference, fn($actor) => $actor);
-        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
-        LifecycleActor::$throwOnDeactivation = true;
-
-        $thrown = null;
-        try {
-            $runtime->deactivateActor($actor);
-        } catch (RuntimeException $caught) {
-            $thrown = $caught;
         }
 
-        self::assertSame('onDeactivation failed', $thrown?->getMessage(), 'The hook failure must propagate');
-        LifecycleActor::$throwOnDeactivation = false;
-        $runtime->resolveActor($reference, fn($actor) => $actor);
-        self::assertSame(2, LifecycleActor::$activations, 'Next turn should activate a fresh instance');
-    }
-
-    public function testNestedTurnCommitsOnceAtTheOutermostTurn(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        [$runtime, $reference] = $this->runtimeWith(stack: $stack);
-
-        $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
-            $runtime->doMethod($outer, 'put', 'outer');
-            $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'put', 'inner'));
-        });
-
-        self::assertSame(1, LifecycleActor::$activations);
-        self::assertCount(1, $stack->history, 'Inner turn must not commit separately');
-        $this->assertRequestBody(
-            '[{"operation":"upsert","request":{"key":"value","value":"inner"}}]',
-            $stack->history[0]['request'],
-        );
-    }
-
-    public function testRejectedCommitDiscardsTheActivation(): void
-    {
-        [$runtime, $reference] = $this->runtimeWith([new Response(204), new Response(500)]);
-        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
-
-        $thrown = null;
-        try {
-            $runtime->resolveActor($reference, static function ($actor) use ($runtime): void {
-                $runtime->doMethod($actor, 'put', 'rejected');
-                $runtime->deactivateActor($actor);
-            });
-        } catch (\Throwable $caught) {
-            $thrown = $caught;
-        }
-
-        self::assertNotNull($thrown, 'The rejected commit must fail the turn');
-        $runtime->resolveActor($reference, fn($actor) => $actor);
-        self::assertSame(2, LifecycleActor::$activations, 'Failed activation should be dropped');
-    }
-
-    public function testACancelledActorTypeLookupIsNotReportedAsNotFound(): void
-    {
-        $logger = new NullLogger();
-        $config = new class(['Lifecycle' => LifecycleActor::class], keepActive: true) extends ActorConfig {
-            #[\Override]
-            public function getActorClass(string $daprType): ?string
-            {
-                throw new \Dapr\Exceptions\TaskCancelled();
-            }
-        };
-        $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
-        $runtime = new ActorRuntime($config, new ConstructorObjectFactory(), $logger, $handler);
-
-        $this->expectException(\Dapr\Exceptions\TaskCancelled::class);
-        $runtime->resolveActor(new ActorReference('cancelled-lookup', 'Lifecycle'), static fn($actor) => $actor);
-    }
-
-    /**
-     * @param list<Response> $responses
-     * @return array{ActorRuntime, ActorReference}
-     */
-    private function runtimeWith(array $responses = [], ?\Dapr\Tests\Mocks\MockedHttpClientContainer $stack = null): array
-    {
-        $stack ??= $this->getHttpClientStack($responses);
-        $logger = new NullLogger();
-        $config = new ActorConfig(
-            ['Lifecycle' => LifecycleActor::class],
-            keepActive: true,
-        );
-        $handler = $this->getNewActorHandler($stack->client);
-        $runtime = new ActorRuntime($config, new ConstructorObjectFactory(), $logger, $handler);
-        $reference = new ActorReference('life-' . bin2hex(random_bytes(4)), 'Lifecycle');
-
-        return [$runtime, $reference];
+        return $saved;
     }
 }

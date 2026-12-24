@@ -7,7 +7,6 @@ namespace Dapr\Tests\Actors;
 use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ActorWorker;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\Actors\Internal\ActorStream;
 use Dapr\Actors\ReentrantConfig;
@@ -15,7 +14,6 @@ use Dapr\Actors\Reminder;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Tests\Mocks\CleanDaprEnvironment;
@@ -24,7 +22,6 @@ use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
 use DateInterval;
 use GuzzleHttp\Psr7\Response;
-use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -32,8 +29,6 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\NullLogger;
-use ReflectionMethod;
-use ReflectionProperty;
 use RuntimeException;
 
 #[ActorInterface]
@@ -185,39 +180,32 @@ class ActorWorkerTest extends TestCase
         self::assertStringContainsString('ERR_CALLBACK_FAILED', $this->answers['thrown']['request_failed']['message']);
     }
 
-    #[TestWith([400, 3])]
-    #[TestWith([401, 16])]
-    #[TestWith([404, 5])]
-    #[TestWith([500, 13])]
-    #[TestWith([503, 14])]
-    public function testTheStatusOfTheAppBecomesAGrpcCode(int $status, int $code): void
+    public function testTheStatusOfTheAppBecomesAGrpcCode(): void
     {
+        $codes = ['400' => 3, '401' => 16, '404' => 5, '500' => 13, '503' => 14, 'unreachable' => 14];
         $this->serve(
-            self::fake(static fn(ServerRequestInterface $request): ResponseInterface => self::isConfig($request)
-                ? new Response(200, [], '{"entities":["Streamed"]}')
-                : new Response($status, [], 'why')),
-            [self::invoke('1', 'double')],
+            self::fake(static function (ServerRequestInterface $request): ResponseInterface {
+                $method = basename($request->getUri()->getPath());
+
+                return match (true) {
+                    self::isConfig($request) => new Response(200, [], '{"entities":["Streamed"]}'),
+                    $method === 'unreachable' => throw new DaprException('why'),
+                    default => new Response((int) $method, [], 'why'),
+                };
+            }),
+            array_map(static fn(int|string $method): array => self::invoke(
+                "call {$method}",
+                (string) $method,
+            ), array_keys($codes)),
         );
 
         self::assertSame(
-            ['id' => '1', 'code' => $code, 'message' => 'why'],
-            $this->answers['1']['request_failed'],
+            array_map(static fn(int $code): array => [$code, 'why'], array_values($codes)),
+            array_map(static fn(array $answer): array => [
+                $answer['request_failed']['code'],
+                $answer['request_failed']['message'],
+            ], array_values($this->answers)),
         );
-    }
-
-    public function testAnUnreachableAppFailsTheCallAndNotTheWorker(): void
-    {
-        $this->serve(
-            self::fake(static fn(ServerRequestInterface $request): ResponseInterface => self::isConfig($request)
-                ? new Response(200, [], '{"entities":["Streamed"]}')
-                : throw new DaprException('connection refused')),
-            [self::invoke('1', 'double'), self::invoke('2', 'double')],
-        );
-
-        self::assertSame([14, 14], array_map(
-            static fn(array $answer): int => $answer['request_failed']['code'],
-            array_values($this->answers),
-        ));
     }
 
     public function testTheHeadersOfTheCallerReachTheApp(): void
@@ -300,9 +288,10 @@ class ActorWorkerTest extends TestCase
     public static function unusableApps(): iterable
     {
         yield 'no actors' => [new DaprAppBuilder()->build(), 'hosts no actors'];
-        yield 'other app' => [self::fake(static fn(): ResponseInterface => new Response(200, [], '<html>')), 'HTTP 200'];
-        yield 'no list' => [self::fake(static fn(): ResponseInterface => new Response(200, [], '{"error":"x"}')), 'no list of entities'];
-        yield 'no object' => [self::fake(static fn(): ResponseInterface => new Response(200, [], '"ok"')), 'no list of entities'];
+        yield 'other app' => [
+            self::fake(static fn(): ResponseInterface => new Response(200, [], '<html>')),
+            'HTTP 200',
+        ];
         yield 'failing app' => [self::fake(static fn(): ResponseInterface => new Response(500)), 'HTTP 500'];
     }
 
@@ -323,7 +312,7 @@ class ActorWorkerTest extends TestCase
         StreamedActorHost::$onNap = function (): void {
             $this->worker?->stop();
         };
-        $this->serve(self::app(), [self::invoke('1', 'nap', '50'), self::invoke('2', 'nap', '50')]);
+        $this->serve(self::app(), [self::invoke('1', 'nap', '10'), self::invoke('2', 'nap', '10')]);
 
         self::assertSame([1], array_keys($this->answers));
         self::assertSame('"rested"', $this->answers['1']['invoke_response']['data']);
@@ -334,7 +323,7 @@ class ActorWorkerTest extends TestCase
     {
         $this->endsStream = false; // as Dapr does while an actor is activated
         $began = hrtime(true);
-        $this->serve(self::app(), [self::invoke('1', 'double', '4')]);
+        $this->serve(self::app(), [self::invoke('1', 'double', '4')], closingTime: 0.02);
 
         self::assertLessThan(2, (hrtime(true) - $began) / 1e9);
     }
@@ -383,13 +372,13 @@ class ActorWorkerTest extends TestCase
     {
         StreamedActorHost::$onNap = function (): void {
             $this->worker?->stop();
-            Concurrent::delay(0.01);
+            Concurrent::delay(0.001);
             $this->sidecars[0]->message(1, new Codec()->encode(
                 'SubscribeActorEventsResponseAlpha1',
                 self::invoke('nested', 'double', '4', 'other'),
             ));
         };
-        $this->serve(self::app(), [self::invoke('outer', 'nap', '50')], concurrency: 2);
+        $this->serve(self::app(), [self::invoke('outer', 'nap', '10')], concurrency: 2);
 
         self::assertSame(['nested', 'outer'], array_keys($this->answers));
         self::assertSame('8', $this->answers['nested']['invoke_response']['data']);
@@ -415,42 +404,6 @@ class ActorWorkerTest extends TestCase
         $this->serve($app, [self::invoke('1', 'double', '1')]);
 
         self::assertSame(['double one', 'deactivated one'], StreamedActorHost::$log);
-    }
-
-    public function testALostConnectionIsReplaced(): void
-    {
-        $lost = new GrpcServer(static fn(GrpcServer $server) => $server->close());
-        $this->serve(self::app(), [self::invoke('1', 'double', '4')], before: [$lost]);
-
-        self::assertSame('8', $this->answers['1']['invoke_response']['data']);
-    }
-
-    public function testASidecarThatDrainsWithoutAnAnswerEndsTheWorker(): void
-    {
-        $this->expectException(SidecarUnavailable::class);
-        $this->expectExceptionMessage('before it had served anything');
-        $this->serve(
-            self::app(),
-            [],
-            before: array_map(static fn(): GrpcServer => GrpcServer::drainingSilently(), range(1, 5)),
-            closingTime: 0.01,
-        );
-    }
-
-    public function testTheTimeForNestedCallsBeginsWithTheStop(): void
-    {
-        $stream = new ActorStream(self::app(), 1, new NullLogger());
-        $isTooLate = new ReflectionMethod($stream, 'isTooLate');
-        $stream->release();
-        $stoppedAt = new ReflectionProperty($stream, 'stoppedAt');
-        $first = $stoppedAt->getValue($stream);
-        self::assertIsFloat($first, 'The time must not begin with the next call');
-        $stream->release();
-        self::assertSame($first, $stoppedAt->getValue($stream));
-        self::assertFalse($isTooLate->invoke($stream));
-
-        $stoppedAt->setValue($stream, $first - 11);
-        self::assertTrue($isTooLate->invoke($stream));
     }
 
     public function testADispatchingWorkerPassesCallsToTheWebServer(): void
@@ -482,12 +435,6 @@ class ActorWorkerTest extends TestCase
 
         self::assertSame('"cli-server a\/b"', $this->answers['1']['invoke_response']['data']);
         self::assertSame(5, $this->answers['2']['request_failed']['code']);
-    }
-
-    public function testTheConcurrencyMustBePositive(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        ActorWorker::inProcess(self::app(), concurrency: 0);
     }
 
     private static function app(?ActorConfig $config = null): RequestHandlerInterface

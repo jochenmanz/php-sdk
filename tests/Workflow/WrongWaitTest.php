@@ -88,21 +88,41 @@ final class WrongWaitTest extends TestCase
         EventLoop::run(); // what the library has planned must not wake up the workflow
     }
 
-    public function testAWorkflowThatWaitsForATaskOfAnotherOneFailsEvenIfItCatchesTheError(): void
+    /**
+     * @return array<string, array{Closure(WorkflowContext, Task<mixed>): mixed}>
+     */
+    public static function waitsForAKeptTask(): array
+    {
+        return [
+            'directly' => [static fn(WorkflowContext $ctx, Task $kept): mixed => $kept->await()],
+            'in whenAll()' => [static fn(WorkflowContext $ctx, Task $kept): mixed => $ctx->whenAll([$kept])->await()],
+            'in a nested whenAny()' => [static fn(WorkflowContext $ctx, Task $kept): mixed => $ctx->whenAll([$ctx->whenAny([$kept])])->await()],
+            'in another fiber' => [static fn(WorkflowContext $ctx, Task $kept): mixed => Concurrent::all(static fn(): mixed => $kept->await())],
+        ];
+    }
+
+    /**
+     * @param Closure(WorkflowContext, Task<mixed>): mixed $wait
+     */
+    #[DataProvider('waitsForAKeptTask')]
+    public function testAWorkflowThatWaitsForATaskOfAnotherOneFailsEvenIfItCatchesTheError(Closure $wait): void
     {
         $kept = null;
-        $registry = self::registry(static function (WorkflowContext $ctx) use (&$kept): mixed {
-            $kept ??= $ctx->callActivity('Work');
-            try {
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $ctx, string $role) use (&$kept, $wait): mixed {
+            if ($role === 'keeps') {
+                $kept = $ctx->callActivity('Work');
+
                 return $kept->await();
+            }
+            try {
+                return $wait($ctx, $kept);
             } catch (LogicException) {
                 return 'wrong result';
             }
-        });
-        $tester = new WorkflowTester($registry);
-        $tester->start('W', instanceId: 'a');
+        }));
+        self::assertSame('done', $tester->start('W', 'keeps')->output());
 
-        self::assertStringContainsString(self::OTHER_FIBER, (string) $tester->start('W', instanceId: 'b')->failure()?->errorMessage);
+        self::assertSame(LogicException::class, $tester->start('W', 'takes')->failure()?->errorType);
     }
 
     public function testAwaitAfterTheWorkflow(): void

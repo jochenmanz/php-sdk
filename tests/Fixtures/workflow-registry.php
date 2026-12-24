@@ -34,7 +34,7 @@ return new Registry()
             try {
                 $context->callActivity('Work')->await();
             } finally {
-                while ($context->callActivity('IsClean')->await() !== true) {
+                while ($context->callActivity('IsClean', str_repeat('x', 2_000) . microtime())->await() !== true) {
                 }
             }
         };

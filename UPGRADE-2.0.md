@@ -743,8 +743,9 @@ Version 1.x has no workflows, so skip this unless you used workflows of a 2.0 pr
 | `$results = yield $ctx->whenAll($tasks);` | `$results = $ctx->whenAll($tasks)->await();` |
 | the return type `\Generator` | the type that the function returns, such as `string` |
 
-- **Registration refuses a workflow function that still uses `yield`.** Only a service whose ID is not its class name is found
-  later: its instances wait with the status `Stalled`, and continue once you deploy the corrected code.
+- **Registration refuses a workflow function that still uses `yield`.** It finds two cases only when an
+  instance runs: a service whose ID is not its class name, and a function that returns the generator of another one. These
+  instances wait with the status `Stalled`, and continue once you deploy the corrected code.
 - **Check the functions that a workflow calls yourself.** One that still uses `yield` does nothing, without an error, so search your workflow code with `grep -rnw yield`.
 - **Running instances continue.** What Dapr has recorded stays valid.
 - **`finally` blocks run in full** at the end of each turn that waits in the `try`; with `yield` they stopped at the first one.

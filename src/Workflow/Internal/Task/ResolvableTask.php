@@ -57,6 +57,14 @@ class ResolvableTask implements Task
         return $this;
     }
 
+    /**
+     * Whether the workflow that runs on this fiber has created the task.
+     */
+    public function belongsTo(WorkflowFiber $fiber): bool
+    {
+        return $this->fiber === $fiber;
+    }
+
     #[\Override]
     public function await(): mixed
     {

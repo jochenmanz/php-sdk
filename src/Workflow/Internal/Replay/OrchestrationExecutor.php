@@ -168,9 +168,12 @@ class OrchestrationExecutor
     private function close(WorkflowFiber $fiber): void
     {
         $turn = $this->replay;
-        $this->replay = $this->emptyReplay(new ReplayClock($turn->clock->now(), isReplaying: true));
+        $clock = new ReplayClock($turn->clock->now(), isReplaying: true);
+        $this->replay = $this->emptyReplay($clock);
         try {
-            $fiber->close();
+            $fiber->close(function () use ($clock): void {
+                $this->replay = $this->emptyReplay($clock);
+            });
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
         } catch (Throwable) { // @mago-expect lint:no-empty-catch-clause — see above

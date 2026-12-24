@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Task;
 
+use Dapr\Workflow\Internal\Replay\WorkflowFiber;
 use Dapr\Workflow\TaskKind;
 
 /**
@@ -60,6 +61,15 @@ abstract class CompositeTask extends ResolvableTask
     public function getChildren(): array
     {
         return $this->children;
+    }
+
+    #[\Override]
+    public function belongsTo(WorkflowFiber $fiber): bool
+    {
+        return (
+            parent::belongsTo($fiber)
+            && array_all($this->children, static fn(ResolvableTask $child): bool => $child->belongsTo($fiber))
+        );
     }
 
     /**

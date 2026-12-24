@@ -41,6 +41,9 @@ final class WorkflowFiber
 
     private readonly RefusedWaits $refused;
 
+    /** @var (Closure(): void)|null only while the turn closes, because it refers back to this object */
+    private ?Closure $forget = null;
+
     /**
      * @param Closure(): mixed $workflow
      */
@@ -115,6 +118,13 @@ final class WorkflowFiber
     {
         $isWorkflow = $this->isCurrent();
         if ($isWorkflow && $this->phase === WorkflowFiberPhase::Running) {
+            if (!$task->belongsTo($this)) {
+                $this->refused->add();
+                throw $this->misuse(
+                    'A task in whenAll() or whenAny() is from another workflow or from an earlier turn. Do not keep tasks '
+                    . 'outside the workflow function.',
+                );
+            }
             if (!$task->isCompleted()) {
                 Fiber::suspend($task);
             }
@@ -123,6 +133,9 @@ final class WorkflowFiber
         }
         $isLoop = $this->refused->add();
         if ($isWorkflow && $this->phase === WorkflowFiberPhase::Closing) {
+            if ($this->forget !== null) {
+                ($this->forget)();
+            }
             return $isLoop
                 ? throw new LogicException(
                     'A finally block of the workflow waits in a loop, although the turn is over.',
@@ -140,10 +153,13 @@ final class WorkflowFiber
     /**
      * Ends the turn. PHP runs the open `finally` blocks of a workflow that waits, and drops the rest of it.
      *
+     * @param Closure(): void $forget drops what they have asked for, so that a loop in them does not fill the memory
+     *
      * @throws Throwable what these blocks have thrown
      */
-    public function close(): void
+    public function close(Closure $forget): void
     {
+        $this->forget = $forget;
         $this->phase = WorkflowFiberPhase::Closing;
         $fiber = WeakReference::create($this->openFiber());
         $isWaiting = $this->openFiber()->isSuspended();
@@ -154,6 +170,7 @@ final class WorkflowFiber
             }
         } finally {
             $this->phase = WorkflowFiberPhase::Closed;
+            $this->forget = null;
         }
     }
 
@@ -163,7 +180,7 @@ final class WorkflowFiber
         if ($this->phase === WorkflowFiberPhase::Running) {
             $this->misuse ??= $misuse;
         }
-        if (self::$running?->isCurrent()) {
+        if (self::$running !== null && ($this->phase === WorkflowFiberPhase::Closed || self::$running->isCurrent())) {
             self::$running->misuse ??= $misuse; // the task is not from this workflow or not from this turn
         }
 

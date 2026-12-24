@@ -18,6 +18,8 @@ use Dapr\Client\ConfigurationSubscription;
 final class TaskCancelled extends \Exception implements DaprThrowable
 {
     /**
+     * @internal
+     *
      * @param ConfigurationSubscription|null $orphanedSubscription configuration subscription registered by the sidecar
      *        while the task was being cancelled that could not be unsubscribed (see `getPrevious()` for the reason)
      */

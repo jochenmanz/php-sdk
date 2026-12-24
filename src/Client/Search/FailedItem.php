@@ -8,6 +8,7 @@ use Dapr\Client\Internal\AlphaResponse;
 
 final readonly class FailedItem
 {
+    /** @internal */
     public function __construct(
         public string $id,
         public ApiStatus $error,

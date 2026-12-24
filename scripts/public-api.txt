@@ -313,18 +313,14 @@ final readonly class Dapr\Client\BindingResponse
     public readonly mixed $data
 
 final readonly class Dapr\Client\BulkPublishFailedEntry
-    public function __construct(string $entryId, string $error, array $originalMessage = [])
     public readonly array $originalMessage
     public readonly string $entryId
     public readonly string $error
 
 final readonly class Dapr\Client\BulkPublishResponse
-    public function __construct(array $failedMessages = [])
-    public function hasFailedMessages(): bool
     public readonly array $failedMessages
 
 final readonly class Dapr\Client\BulkStateItem
-    public function __construct(string $key, mixed $value = NULL, ?string $etag = NULL, bool $found = false, ?string $error = NULL)
     public function valueAs(string $type): mixed
     public readonly ?string $error
     public readonly ?string $etag
@@ -339,12 +335,10 @@ final readonly class Dapr\Client\ConfigurationItem
     public readonly string $version
 
 final readonly class Dapr\Client\ConfigurationSubscription
-    public function __construct(string $storeName, string $id)
     public readonly string $id
     public readonly string $storeName
 
 final readonly class Dapr\Client\Conversation\ConversationChoice
-    public function __construct(?string $content = NULL, ?string $finishReason = NULL, int $index = 0, array $toolCalls = [])
     public readonly ?string $content
     public readonly ?string $finishReason
     public readonly array $toolCalls
@@ -357,7 +351,6 @@ final readonly class Dapr\Client\Conversation\ConversationMessage implements Jso
     public static function user(string $text, ?string $name = NULL): Dapr\Client\Conversation\ConversationMessage
 
 final readonly class Dapr\Client\Conversation\ConversationResponse
-    public function __construct(array $choices, ?string $contextId = NULL, array $raw = [])
     public function text(): ?string
     public function toolCalls(): array
     public readonly ?string $contextId
@@ -409,7 +402,7 @@ final class Dapr\Client\Handlers\BindingHandler
 
 final class Dapr\Client\Handlers\ConfigurationHandler
     public function get(string $storeName, array $keys = [], array $metadata = []): array
-    public function register(string $storeName, array $keys = [], array $metadata = []): Dapr\Client\ConfigurationSubscription
+    public function subscribe(string $storeName, array $keys = [], array $metadata = []): Dapr\Client\ConfigurationSubscription
     public function unsubscribe(string $storeName, string $subscriptionId): bool
 
 final class Dapr\Client\Handlers\ConversationHandler
@@ -430,7 +423,7 @@ final class Dapr\Client\Handlers\JobsHandler
     public function deleteByPrefix(string $prefix): void
     public function get(string $name): ?Dapr\Client\Job
     public function list(): array
-    public function schedule(string $name, mixed $data = NULL, ?string $schedule = NULL, ?string $dueTime = NULL, ?int $repeats = NULL, ?string $ttl = NULL, ?bool $overwrite = NULL, Dapr\Client\JobFailurePolicy|array|null $failurePolicy = NULL): void
+    public function schedule(string $name, mixed $data = NULL, ?string $schedule = NULL, ?string $dueTime = NULL, ?int $repeats = NULL, ?string $ttl = NULL, ?bool $overwrite = NULL, ?Dapr\Client\JobFailurePolicy $failurePolicy = NULL): void
 
 final class Dapr\Client\Handlers\LockHandler
     public function lock(string $storeName, string $resourceId, string $lockOwner, int $expiryInSeconds): bool
@@ -500,7 +493,6 @@ final class Dapr\Client\Handlers\WorkflowHandler
     public function waitForStart(string $instanceId, float $timeoutSeconds = 60.0, int $pollIntervalMs = 500): Dapr\Workflow\WorkflowState
 
 final readonly class Dapr\Client\Job
-    public function __construct(string $name, mixed $data = NULL, ?string $schedule = NULL, ?string $dueTime = NULL, ?int $repeats = NULL, ?string $ttl = NULL, ?Dapr\Client\JobFailurePolicy $failurePolicy = NULL)
     public function dataAs(string $type): mixed
     public readonly ?Dapr\Client\JobFailurePolicy $failurePolicy
     public readonly ?int $repeats
@@ -518,42 +510,35 @@ final readonly class Dapr\Client\JobFailurePolicy implements JsonSerializable
     public static function drop(): Dapr\Client\JobFailurePolicy
 
 final readonly class Dapr\Client\MetadataResponse
-    public function __construct(string $id, array $actors, array $extended, array $components)
     public readonly array $actors
     public readonly array $components
     public readonly array $extended
     public readonly string $id
 
 final readonly class Dapr\Client\RegisteredActor
-    public function __construct(string $type, int $count)
     public readonly int $count
     public readonly string $type
 
 final readonly class Dapr\Client\RegisteredComponent
-    public function __construct(string $name, string $type, string $version)
     public readonly string $name
     public readonly string $type
     public readonly string $version
 
 final readonly class Dapr\Client\Search\ApiStatus
-    public function __construct(int $code, string $message, array $details = [])
     public readonly array $details
     public readonly int $code
     public readonly string $message
 
 final readonly class Dapr\Client\Search\FailedItem
-    public function __construct(string $id, Dapr\Client\Search\ApiStatus $error)
     public readonly Dapr\Client\Search\ApiStatus $error
     public readonly string $id
 
 final readonly class Dapr\Client\Search\IndexInfo
-    public function __construct(string $index, string $documentCount = '0', array $properties = [])
     public readonly array $properties
     public readonly string $documentCount
     public readonly string $index
 
 final readonly class Dapr\Client\Search\IndexWriteResult
-    public function __construct(string $ack, array $failedItems = [])
     public readonly array $failedItems
     public readonly string $ack
 
@@ -564,13 +549,11 @@ final readonly class Dapr\Client\Search\SearchDocument implements JsonSerializab
     public readonly string $id
 
 final readonly class Dapr\Client\Search\SearchHit
-    public function __construct(Dapr\Client\Search\SearchDocument $document, float $score, array $highlights = [])
     public readonly Dapr\Client\Search\SearchDocument $document
     public readonly array $highlights
     public readonly float $score
 
 final readonly class Dapr\Client\Search\SearchResult
-    public function __construct(array $hits, ?string $totalHits = NULL, ?string $continuationToken = NULL, string $totalHitsRelation = 'TOTAL_HITS_RELATION_UNSPECIFIED')
     public readonly ?string $continuationToken
     public readonly ?string $totalHits
     public readonly array $hits
@@ -584,12 +567,10 @@ final readonly class Dapr\Client\SidecarConfig implements JsonSerializable
     public static function fromEnvironment(): Dapr\Client\SidecarConfig
 
 final readonly class Dapr\Client\StateQueryResponse
-    public function __construct(array $results = [], ?string $token = NULL)
     public readonly ?string $token
     public readonly array $results
 
 final readonly class Dapr\Client\StateQueryResult
-    public function __construct(string $key, mixed $value = NULL, ?string $etag = NULL, ?string $error = NULL)
     public function valueAs(string $type): mixed
     public readonly ?string $error
     public readonly ?string $etag
@@ -608,12 +589,10 @@ enum Dapr\Client\UnlockStatus
     case Success = "SUCCESS"
 
 final readonly class Dapr\Client\Vector\BatchQueryResult
-    public function __construct(?Dapr\Client\Vector\VectorQueryResult $response, ?Dapr\Client\Search\ApiStatus $error)
     public readonly ?Dapr\Client\Search\ApiStatus $error
     public readonly ?Dapr\Client\Vector\VectorQueryResult $response
 
 final readonly class Dapr\Client\Vector\CollectionInfo
-    public function __construct(string $collection, int $dimensions, string $metric, string $recordCount = '0', array $properties = [])
     public readonly array $properties
     public readonly int $dimensions
     public readonly string $collection
@@ -621,12 +600,10 @@ final readonly class Dapr\Client\Vector\CollectionInfo
     public readonly string $recordCount
 
 final readonly class Dapr\Client\Vector\VectorMatch
-    public function __construct(Dapr\Client\Vector\VectorRecord $record, float $score)
     public readonly Dapr\Client\Vector\VectorRecord $record
     public readonly float $score
 
 final readonly class Dapr\Client\Vector\VectorQueryResult
-    public function __construct(array $matches, string $metric)
     public readonly array $matches
     public readonly string $metric
 
@@ -707,7 +684,6 @@ final class Dapr\Exceptions\ObjectCreationFailed extends RuntimeException implem
 class Dapr\Exceptions\SidecarUnavailable extends Dapr\Exceptions\DaprException implements Dapr\Exceptions\DaprThrowable
 
 final class Dapr\Exceptions\TaskCancelled extends Exception implements Dapr\Exceptions\DaprThrowable
-    public function __construct(?Dapr\Client\ConfigurationSubscription $orphanedSubscription = NULL, ?Throwable $previous = NULL)
     public readonly ?Dapr\Client\ConfigurationSubscription $orphanedSubscription
 
 final class Dapr\Exceptions\WaitTimedOut extends RuntimeException implements Dapr\Exceptions\DaprThrowable
@@ -766,10 +742,6 @@ final readonly class Dapr\PubSub\RoutingRule implements JsonSerializable
     public readonly string $route
     public readonly string $topic
 
-final readonly class Dapr\PubSub\Topic
-    public function __construct(string $pubsubName, string $topic, Dapr\Client\Handlers\PubSubHandler $pubSubHandler, Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger())
-    public function publish(mixed $event, array $metadata = [], string $contentType = 'application/json'): void
-
 final readonly class Dapr\PubSub\TopicWorker
     public function run(): void
     public function stop(): void
@@ -813,7 +785,6 @@ abstract class Dapr\State\TransactionalState
     public function commit(?array $metadata = NULL): void
 
 final readonly class Dapr\Testing\ActivityCall
-    public function __construct(string $name, mixed $input, string $workflowId, ?string $appId = NULL)
     public readonly ?string $appId
     public readonly mixed $input
     public readonly string $name
@@ -833,7 +804,6 @@ final class Dapr\Testing\FakeSidecar implements Dapr\Client\Internal\Transport\R
     public function respondToRpc(string $method, Throwable|array $answer): Dapr\Testing\FakeSidecar
 
 final readonly class Dapr\Testing\PublishedEvent
-    public function __construct(string $pubsubName, string $topic, mixed $data, string $contentType = 'application/json', array $metadata = [])
     public readonly array $metadata
     public readonly mixed $data
     public readonly string $contentType
@@ -841,7 +811,6 @@ final readonly class Dapr\Testing\PublishedEvent
     public readonly string $topic
 
 final readonly class Dapr\Testing\RecordedRequest
-    public function __construct(string $method, string $path, array $query, array $headers, string $body)
     public function json(): mixed
     public readonly array $headers
     public readonly array $query
@@ -890,7 +859,6 @@ class Dapr\Workflow\ExternalEventTimeoutException extends RuntimeException imple
     public readonly string $eventName
 
 final readonly class Dapr\Workflow\FailureDetails
-    public function __construct(string $errorType, string $errorMessage, ?string $stackTrace = NULL, bool $isNonRetriable = false, ?Dapr\Workflow\FailureDetails $innerFailure = NULL)
     public readonly ?Dapr\Workflow\FailureDetails $innerFailure
     public readonly ?string $stackTrace
     public readonly bool $isNonRetriable
@@ -899,7 +867,6 @@ final readonly class Dapr\Workflow\FailureDetails
     public static function fromThrowable(Throwable $error): Dapr\Workflow\FailureDetails
 
 final readonly class Dapr\Workflow\HistoryEvent
-    public function __construct(int $id, string $type, DateTimeImmutable $timestamp, ?string $name = NULL, ?int $scheduledId = NULL, ?string $failure = NULL, ?string $input = NULL, ?string $result = NULL)
     public function getInput(string $as = 'mixed'): mixed
     public function getResult(string $as = 'mixed'): mixed
     public readonly ?int $scheduledId
@@ -924,7 +891,6 @@ class Dapr\Workflow\NonDeterministicWorkflowException extends LogicException imp
 class Dapr\Workflow\NonRetriableException extends RuntimeException implements Dapr\Exceptions\DaprThrowable
 
 final readonly class Dapr\Workflow\PropagatedHistory
-    public function __construct(string $appId, string $instanceId, string $workflowName, array $events)
     public function completionOf(string $name): ?Dapr\Workflow\HistoryEvent
     public readonly array $events
     public readonly string $appId
@@ -1002,7 +968,6 @@ final class Dapr\Workflow\WorkflowContext
     public function whenAny(array $tasks): Dapr\Workflow\Task
 
 final readonly class Dapr\Workflow\WorkflowState
-    public function __construct(string $instanceId, string $workflowName, Dapr\Workflow\WorkflowStatus $runtimeStatus, DateTimeImmutable $createdAt, DateTimeImmutable $lastUpdatedAt, array $properties = [])
     public function getCustomStatus(): mixed
     public function getFailureMessage(): ?string
     public function getInput(string $as = 'mixed'): mixed

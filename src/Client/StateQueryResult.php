@@ -12,6 +12,8 @@ use Dapr\Helpers\Internal\Hydrator;
 final readonly class StateQueryResult
 {
     /**
+     * @internal
+     *
      * @param mixed $value the value decoded from JSON
      */
     public function __construct(

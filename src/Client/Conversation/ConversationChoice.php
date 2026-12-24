@@ -7,6 +7,8 @@ namespace Dapr\Client\Conversation;
 final readonly class ConversationChoice
 {
     /**
+     * @internal
+     *
      * @param list<array<array-key, mixed>> $toolCalls the tool calls as the sidecar sent them (`id`, `function.name`,
      *                                                 `function.arguments`)
      */

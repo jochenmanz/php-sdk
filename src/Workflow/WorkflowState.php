@@ -10,6 +10,8 @@ use Dapr\Helpers\Internal\JsonHelper;
 final readonly class WorkflowState
 {
     /**
+     * @internal
+     *
      * @param array<array-key, mixed> $properties what Dapr reports besides, such as `dapr.workflow.output`
      */
     // @mago-expect lint:excessive-parameter-list

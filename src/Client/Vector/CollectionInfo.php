@@ -9,6 +9,8 @@ use Dapr\Client\Internal\AlphaResponse;
 final readonly class CollectionInfo
 {
     /**
+     * @internal
+     *
      * @param string $metric distance metric, such as `DISTANCE_METRIC_COSINE`
      * @param string $recordCount a decimal string, because the 64-bit unsigned count may not fit a PHP integer
      * @param array<string, string> $properties

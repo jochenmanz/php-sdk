@@ -9,6 +9,8 @@ use Dapr\Client\Internal\AlphaResponse;
 final readonly class IndexInfo
 {
     /**
+     * @internal
+     *
      * @param string $documentCount a decimal string, because the 64-bit unsigned count may not fit a PHP integer
      * @param array<string, string> $properties
      */

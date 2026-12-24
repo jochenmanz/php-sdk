@@ -9,6 +9,8 @@ use Dapr\Helpers\Internal\Hydrator;
 final readonly class Job
 {
     /**
+     * @internal
+     *
      * @param mixed $data the data decoded from JSON
      * @param string|null $schedule cron expression or `@every 1m`-style period
      * @param string|null $dueTime initial trigger time (RFC 3339 timestamp or Go duration such as `10s`)

@@ -13,6 +13,8 @@ use Dapr\Helpers\Internal\Hydrator;
 final readonly class BulkStateItem
 {
     /**
+     * @internal
+     *
      * @param mixed $value the value decoded from JSON
      */
     public function __construct(

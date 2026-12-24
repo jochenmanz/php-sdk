@@ -12,6 +12,7 @@ use Dapr\Client\Search\ApiStatus;
  */
 final readonly class BatchQueryResult
 {
+    /** @internal */
     public function __construct(
         public ?VectorQueryResult $response,
         public ?ApiStatus $error,

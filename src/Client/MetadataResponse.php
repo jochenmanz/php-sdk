@@ -7,6 +7,8 @@ namespace Dapr\Client;
 final readonly class MetadataResponse
 {
     /**
+     * @internal
+     *
      * @param string $id the app ID
      * @param list<RegisteredActor> $actors
      * @param array<string, mixed> $extended attributes by name: those the app has set with `metadata->set()` and the

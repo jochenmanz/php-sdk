@@ -14,6 +14,8 @@ use InvalidArgumentException;
 final readonly class ConfigurationSubscription
 {
     /**
+     * @internal
+     *
      * @param string $id opaque non-empty subscription ID assigned by the sidecar
      *
      * @throws InvalidArgumentException when `$storeName` or `$id` is empty

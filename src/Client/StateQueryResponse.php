@@ -7,6 +7,8 @@ namespace Dapr\Client;
 final readonly class StateQueryResponse
 {
     /**
+     * @internal
+     *
      * @param list<StateQueryResult> $results
      * @param string|null $token the next page is read with `'page' => ['token' => $token]` in the query
      */

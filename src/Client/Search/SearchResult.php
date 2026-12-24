@@ -9,6 +9,8 @@ use Dapr\Client\Internal\AlphaResponse;
 final readonly class SearchResult
 {
     /**
+     * @internal
+     *
      * @param list<SearchHit> $hits
      * @param string|null $totalHits a decimal string, because the 64-bit unsigned count may not fit a PHP integer
      */

@@ -8,7 +8,11 @@ use Dapr\Client\Internal\AlphaResponse;
 
 final readonly class SearchHit
 {
-    /** @param array<string, string> $highlights */
+    /**
+     * @internal
+     *
+     * @param array<string, string> $highlights
+     */
     public function __construct(
         public SearchDocument $document,
         public float $score,

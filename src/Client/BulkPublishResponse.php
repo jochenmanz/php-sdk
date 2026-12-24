@@ -7,6 +7,8 @@ namespace Dapr\Client;
 final readonly class BulkPublishResponse
 {
     /**
+     * @internal
+     *
      * @param list<BulkPublishFailedEntry> $failedMessages
      */
     public function __construct(

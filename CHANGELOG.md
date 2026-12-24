@@ -140,7 +140,8 @@ See [Actors](docs/actors.md).
 
 **Removed**
 
-- `#[DaprType]`, the classes in `Dapr\Actors\Generators` and `ActorRuntime`.
+- `#[DaprType]`, `#[Get]`, `#[Post]`, `#[Put]` and `#[Delete]`, the classes in `Dapr\Actors\Generators` and `ActorRuntime`.
+- The caches of actor state and their setting. State is always read from Dapr.
 
 ### Pub/sub
 

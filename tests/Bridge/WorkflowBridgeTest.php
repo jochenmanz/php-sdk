@@ -6,11 +6,18 @@ namespace Dapr\Tests\Bridge;
 
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
+use Dapr\Bridge\Psr11\Psr11ObjectFactory;
+use Dapr\Client\DaprClient;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Testing\FakeSidecar;
+use Dapr\Testing\WorkflowTester;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemSignature;
 use Dapr\Workflow\Registry;
+use Dapr\Workflow\WorkflowContext;
+use DI\Container;
+use Generator;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
@@ -28,8 +35,20 @@ final class BridgeChargeActivity
     }
 }
 
+final readonly class BridgeOrderActivity
+{
+    public function __construct(
+        private DaprClient $dapr,
+    ) {}
+
+    public function __invoke(mixed $context, string $order): void
+    {
+        $this->dapr->pubsub->publish('pubsub', 'orders', $order);
+    }
+}
+
 /**
- * Workflows and activities from the configuration of the framework bridges.
+ * Workflows and activities from the configuration of the framework bridges, or created through a container.
  */
 class WorkflowBridgeTest extends TestCase
 {
@@ -66,6 +85,19 @@ class WorkflowBridgeTest extends TestCase
         $app->bind('app.charge', static fn(): BridgeChargeActivity => new BridgeChargeActivity());
 
         $this->assertRunsTheActivity($app->make(DaprAppHandler::class));
+    }
+
+    public function testARegistryOfAPlainAppTakesTheDependenciesOfAnActivityFromTheContainer(): void
+    {
+        $sidecar = new FakeSidecar();
+        $container = new Container([DaprClient::class => $sidecar->client()]);
+        $registry = new Registry(new Psr11ObjectFactory($container))
+            ->workflow('Order', static fn(WorkflowContext $ctx, string $order): Generator => yield $ctx->callActivity('Send', $order))
+            ->activity('Send', BridgeOrderActivity::class);
+
+        new WorkflowTester($registry)->start('Order', 'order-1');
+
+        self::assertSame('order-1', $sidecar->published('orders')[0]->data);
     }
 
     public function testAnAppWithoutWorkflowsHasNoRouteForThem(): void

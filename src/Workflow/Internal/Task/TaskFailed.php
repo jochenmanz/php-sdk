@@ -7,7 +7,7 @@ namespace Dapr\Workflow\Internal\Task;
 /**
  * @internal
  */
-final readonly class TaskFailed implements TaskOutcome
+final readonly class TaskFailed
 {
     public function __construct(
         public \Throwable $exception,
@@ -15,10 +15,4 @@ final readonly class TaskFailed implements TaskOutcome
         public string $message,
         public ?TaskResolution $at,
     ) {}
-
-    #[\Override]
-    public function resolution(): ?TaskResolution
-    {
-        return $this->at;
-    }
 }

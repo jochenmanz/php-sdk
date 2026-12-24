@@ -13,9 +13,8 @@ use Dapr\Exceptions\DaprThrowable;
  */
 final class ContinueAsNewException extends \RuntimeException implements DaprThrowable
 {
-    public function __construct(
-        public readonly mixed $newInput,
-    ) {
+    public function __construct()
+    {
         parent::__construct('Workflow continuing as new instance');
     }
 }

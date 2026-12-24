@@ -44,9 +44,6 @@ final readonly class RetryPolicy
      */
     public function delay(int $attempt): int
     {
-        if ($attempt < 1) {
-            throw new \InvalidArgumentException('Attempt must be positive.');
-        }
         $delay = $this->firstRetryInterval * ($this->backoffCoefficient ** ($attempt - 1));
         $limit = $this->maxRetryInterval ?? PHP_INT_MAX;
 

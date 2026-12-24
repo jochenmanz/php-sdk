@@ -214,53 +214,12 @@ class DaprLockStoreTest extends TestCase
         }
     }
 
-    private static function legacyKey(): Key
-    {
-        $key = new Key('legacy');
-        $key->setState(DaprLockStore::class, 'legacy-owner');
-        $key->setState(DaprLockStore::class . '.acquired', true);
-
-        return $key;
-    }
-
     private static function restored(Key $key): Key
     {
         $restored = unserialize(serialize($key));
         self::assertInstanceOf(Key::class, $restored);
 
         return $restored;
-    }
-
-    public function testLegacyKeyCanStillReleaseItsLease(): void
-    {
-        $this->sidecar->owners = ['legacy' => 'legacy-owner'];
-        $store = new DaprLockStore($this->sidecar->handler);
-
-        $key = self::restored(self::legacyKey());
-        $store->delete($key);
-        $store->delete($key);
-
-        self::assertFalse($store->exists($key));
-        self::assertSame([], $this->sidecar->owners);
-        self::assertCount(1, $this->sidecar->requests('unlock'));
-    }
-
-    public function testAKeyOfVersion1KeepsItsTokenWhenAnAcquisitionGetsNoAnswer(): void
-    {
-        $this->sidecar->owners = ['legacy' => 'legacy-owner'];
-        $this->sidecar->loseNextAnswer('lock');
-        $lock = new LockFactory(new DaprLockStore($this->sidecar->handler))
-            ->createLockFromKey(self::legacyKey(), autoRelease: false);
-
-        try {
-            $lock->acquire();
-            self::fail('The acquisition should fail');
-        } catch (LockAcquiringException) {
-            $lock->release();
-        }
-
-        self::assertSame([], $this->sidecar->owners);
-        self::assertCount(1, $this->sidecar->requests('unlock'));
     }
 
     public function testUnacknowledgedReleaseCannotClaimTheSuccessorsLease(): void

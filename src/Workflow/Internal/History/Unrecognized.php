@@ -10,9 +10,4 @@ namespace Dapr\Workflow\Internal\History;
  *
  * @internal
  */
-final readonly class Unrecognized implements HistoryEventData
-{
-    public function __construct(
-        public string $type,
-    ) {}
-}
+final readonly class Unrecognized implements HistoryEventData {}

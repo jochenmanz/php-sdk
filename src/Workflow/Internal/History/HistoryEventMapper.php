@@ -103,7 +103,7 @@ final class HistoryEventMapper
                 => new Completed((int) $event['taskScheduledId'], self::payload($event, 'result')),
             'taskFailed', 'childWorkflowInstanceFailed' => self::failed($event),
             'eventRaised' => new EventRaised((string) $event['name'], self::payload($event, 'input')),
-            default => new Unrecognized('unknown'),
+            default => new Unrecognized(),
         };
     }
 

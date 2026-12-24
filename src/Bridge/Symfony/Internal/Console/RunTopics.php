@@ -16,11 +16,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Receives the events of the app's topic subscriptions over streams until stopped.
- */
-#[AsCommand('dapr:topics', 'Receive the events of this app\'s Dapr topic subscriptions, without a port of its own')]
-/**
+ *
  * @internal
  */
+#[AsCommand('dapr:topics', 'Receive the events of this app\'s Dapr topic subscriptions, without a port of its own')]
 final class RunTopics extends Command
 {
     public function __construct(

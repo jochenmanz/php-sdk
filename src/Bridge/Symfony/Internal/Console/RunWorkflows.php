@@ -16,11 +16,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Runs the workflows and activities configured under `dapr` until stopped.
- */
-#[AsCommand('dapr:workflows', 'Run the Dapr workflows and activities for this app')]
-/**
+ *
  * @internal
  */
+#[AsCommand('dapr:workflows', 'Run the Dapr workflows and activities for this app')]
 final class RunWorkflows extends Command
 {
     public function __construct(

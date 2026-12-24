@@ -224,7 +224,7 @@ final class Replay
     {
         $this->continuation ??= new ContinueAsNew($newInput);
 
-        throw new ContinueAsNewException($newInput);
+        throw new ContinueAsNewException();
     }
 
     /**

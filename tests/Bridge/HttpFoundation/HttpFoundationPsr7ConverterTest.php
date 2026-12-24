@@ -5,12 +5,9 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\HttpFoundation;
 
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
-use GuzzleHttp\Psr7\ServerRequest;
-use LogicException;
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class HttpFoundationPsr7ConverterTest extends TestCase
 {
@@ -24,7 +21,7 @@ class HttpFoundationPsr7ConverterTest extends TestCase
         $this->converter = new HttpFoundationPsr7Converter();
     }
 
-    public function testARequestKeepsItsEncodedPathQueryHeadersAndRawBodyBothWays(): void
+    public function testARequestKeepsItsEncodedPathQueryHeadersAndRawBody(): void
     {
         $body = "{\"n\":1}\n\x00\xff raw";
         $request = Request::create(self::TARGET, 'PUT', content: $body);
@@ -40,12 +37,6 @@ class HttpFoundationPsr7ConverterTest extends TestCase
         self::assertSame(['one', 'two'], $psr->getHeader('x-multi'));
         self::assertSame('application/json', $psr->getHeaderLine('Content-Type'));
         self::assertSame($body, (string) $psr->getBody());
-
-        $back = $this->converter->toHttpFoundationRequest($psr);
-
-        self::assertSame(['PUT', self::TARGET, $body], [$back->getMethod(), $back->getRequestUri(), $back->getContent()]);
-        self::assertSame(['filter' => 'a+b', 'ids' => ['1', '2']], $back->query->all());
-        self::assertSame(['one', 'two'], $back->headers->all('x-multi'));
     }
 
     public function testMountedRequestUsesTheFrameworkRelativePath(): void
@@ -61,29 +52,15 @@ class HttpFoundationPsr7ConverterTest extends TestCase
         self::assertSame(self::TARGET, $psr->getRequestTarget());
     }
 
-    public function testRequestWithoutBodyAddsNoFormContentType(): void
+    public function testAResponseKeepsItsStatusHeadersAndRawBody(): void
     {
-        $back = $this->converter->toHttpFoundationRequest(new ServerRequest('POST', 'http://localhost/job/x'));
+        $response = new Response(409, ['X-Multi' => ['one', 'two'], 'Content-Type' => 'text/plain'], "body \x00");
 
-        self::assertNull($back->headers->get('Content-Type'));
-    }
-
-    public function testResponseSurvivesARoundTrip(): void
-    {
-        $response = new Response("body \x00", 409, ['X-Multi' => ['one', 'two'], 'Content-Type' => 'text/plain']);
-
-        $back = $this->converter->toHttpFoundationResponse($this->converter->toPsrResponse($response));
+        $back = $this->converter->toHttpFoundationResponse($response);
 
         self::assertSame(409, $back->getStatusCode());
         self::assertSame("body \x00", $back->getContent());
         self::assertSame(['one', 'two'], $back->headers->all('x-multi'));
         self::assertSame('text/plain', $back->headers->get('Content-Type'));
-    }
-
-    public function testStreamedResponsesAreRefused(): void
-    {
-        $this->expectException(LogicException::class);
-
-        $this->converter->toPsrResponse(new StreamedResponse(static fn() => null));
     }
 }

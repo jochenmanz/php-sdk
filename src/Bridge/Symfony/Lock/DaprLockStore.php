@@ -77,22 +77,19 @@ final class DaprLockStore implements PersistingStoreInterface
             throw new LockConflictedException('Failed to acquire Dapr lock for resource: ' . (string) $key);
         }
 
-        LockLease::clearLegacyState($key);
         $key->setState($this->leaseSlot, new LockLease($token, $expiresAt));
         $key->reduceLifetime($expiresAt - microtime(true));
     }
 
     /**
      * Asks for the lock. Until the sidecar has answered, the key holds `$lease`, so that a lock that it has granted can be
-     * released even if the answer never arrives. A key of 1.x keeps its own token, which may hold the lock.
+     * released even if the answer never arrives.
      *
      * @param ?LockLease $previous a lease that has expired by the clock of the app, but maybe not yet in Dapr
      */
     private function lock(Key $key, LockLease $lease, ?LockLease $previous): bool
     {
-        if (!LockLease::hasLegacyAcquisition($key)) {
-            $key->setState($this->leaseSlot, $lease);
-        }
+        $key->setState($this->leaseSlot, $lease);
         try {
             $isGranted = $this->lockHandler->lock(
                 storeName: $this->storeName,
@@ -142,7 +139,6 @@ final class DaprLockStore implements PersistingStoreInterface
             return;
         }
         $key->setState($this->leaseSlot, $lease);
-        LockLease::clearLegacyState($key);
 
         $this->unlock($key, $lease);
         // Another task may have released and re-acquired while suspended; remove only the lease record we installed.
@@ -172,11 +168,6 @@ final class DaprLockStore implements PersistingStoreInterface
     {
         $lease = LockLease::fromKey($key, $this->leaseSlot);
         if ($lease === null || $lease->isUnanswered()) {
-            if (LockLease::hasLegacyAcquisition($key)) {
-                // A legacy key has no independent deadline that survives Symfony resetting its lifetime.
-                $key->reduceLifetime(0);
-                return;
-            }
             throw new LockAcquiringException('Cannot refresh a Dapr lock without acquisition.');
         }
 
@@ -188,11 +179,6 @@ final class DaprLockStore implements PersistingStoreInterface
      */
     public function exists(Key $key): bool
     {
-        $lease = LockLease::fromKey($key, $this->leaseSlot);
-        if ($lease !== null) {
-            return $lease->isActive();
-        }
-
-        return LockLease::hasLegacyAcquisition($key) && !$key->isExpired();
+        return LockLease::fromKey($key, $this->leaseSlot)?->isActive() ?? false;
     }
 }

@@ -96,7 +96,11 @@ final readonly class ActorConfig implements \JsonSerializable
         return $validatedActors;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     *
+     * @return ?class-string<Actor>
+     */
     public function getActorClass(string $daprType): ?string
     {
         return $this->actors[$daprType] ?? null;

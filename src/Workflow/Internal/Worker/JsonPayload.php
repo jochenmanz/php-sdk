@@ -10,8 +10,6 @@ use Dapr\Helpers\Internal\JsonHelper;
 /**
  * Serializes and deserializes workflow inputs, outputs, and event payloads across the sidecar JSON boundary.
  *
- * @psalm-type JsonValue = null|bool|int|float|string|array<array-key, mixed>
- *
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — one branch per kind of value

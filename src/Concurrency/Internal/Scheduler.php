@@ -35,13 +35,11 @@ final class Scheduler
     private HostWaiter $waiter;
     private TaskRunner $tasks;
     private DelayClock $delays;
-    private SuspensionHolds $holds;
     private IdleWait $idle;
 
     private function __construct()
     {
         $this->tickers = new \WeakMap();
-        $this->holds = new SuspensionHolds();
         $this->registry = new TaskRegistry();
         $this->waiter = new HostWaiter();
         $this->tasks = new TaskRunner($this->registry, $this->waiter);
@@ -72,28 +70,10 @@ final class Scheduler
         return $this->registry->count();
     }
 
-    /**
-     * Returns the current task if suspension is permitted, or `null` inside a {@see withoutSuspending()} section.
-     */
+    /** The current task, or null outside of one, where a wait blocks. */
     public function suspendable(): ?Task
     {
-        return $this->holds->isHeld() ? null : $this->registry->current();
-    }
-
-    /**
-     * Executes `$section` with suspension disabled so every SDK wait inside it (client calls, `Concurrent::delay()`,
-     * nested groups) blocks instead. Required for PHP property hooks, whose recursion guard stays active while the
-     * fiber is suspended.
-     *
-     * @template T
-     *
-     * @param \Closure(): T $section
-     *
-     * @return T
-     */
-    public function withoutSuspending(\Closure $section): mixed
-    {
-        return $this->holds->hold($section);
+        return $this->registry->current();
     }
 
     public function pump(): int
@@ -136,10 +116,6 @@ final class Scheduler
         if ($closures === []) {
             return [];
         }
-        // Inside withoutSuspending(), avoid spawning fibers: pumping them would resume held siblings mid-section.
-        if ($this->holds->isHeld()) {
-            return SuspensionHolds::allInTurn($closures);
-        }
         $group = $this->run(new Group(), $closures);
 
         return $group->phase() === GroupPhase::Failed ? throw $group->failure() : $group->results();
@@ -154,9 +130,6 @@ final class Scheduler
     {
         if ($closures === []) {
             throw new \InvalidArgumentException('race() needs at least one closure.');
-        }
-        if ($this->holds->isHeld()) {
-            return SuspensionHolds::raceInTurn($closures);
         }
         $group = $this->run(new Group(GroupCompletion::First), $closures);
 

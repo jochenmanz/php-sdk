@@ -198,7 +198,7 @@ final class WorkerCommandTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('memory limit of 1M');
 
-        $this->app->make(\Illuminate\Contracts\Console\Kernel::class)->call('dapr:topics', ['--memory' => '1']);
+        $this->app->make(\Illuminate\Contracts\Console\Kernel::class)->call('dapr:topics', ['--memory' => 1]);
     }
 
     /**

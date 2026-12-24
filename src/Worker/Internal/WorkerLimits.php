@@ -58,7 +58,11 @@ final readonly class WorkerLimits
      */
     public static function inMegabytes(mixed $seconds, mixed $megabytes): self
     {
-        return self::of($seconds, is_string($megabytes) ? "{$megabytes}M" : null);
+        $size = filter_var($megabytes ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+
+        return is_int($size)
+            ? self::of($seconds, "{$size}M")
+            : throw new InvalidArgumentException('The memory limit must be a number of megabytes, without a unit');
     }
 
     /**

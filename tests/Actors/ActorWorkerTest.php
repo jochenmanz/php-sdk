@@ -312,7 +312,7 @@ class ActorWorkerTest extends TestCase
         StreamedActorHost::$onNap = function (): void {
             $this->worker?->stop();
         };
-        $this->serve(self::app(), [self::invoke('1', 'nap', '10'), self::invoke('2', 'nap', '10')]);
+        $this->serve(self::app(), [self::invoke('1', 'nap', '50'), self::invoke('2', 'nap', '50')]);
 
         self::assertSame([1], array_keys($this->answers));
         self::assertSame('"rested"', $this->answers['1']['invoke_response']['data']);
@@ -372,13 +372,13 @@ class ActorWorkerTest extends TestCase
     {
         StreamedActorHost::$onNap = function (): void {
             $this->worker?->stop();
-            Concurrent::delay(0.001);
+            Concurrent::delay(0.01);
             $this->sidecars[0]->message(1, new Codec()->encode(
                 'SubscribeActorEventsResponseAlpha1',
                 self::invoke('nested', 'double', '4', 'other'),
             ));
         };
-        $this->serve(self::app(), [self::invoke('outer', 'nap', '10')], concurrency: 2);
+        $this->serve(self::app(), [self::invoke('outer', 'nap', '50')], concurrency: 2);
 
         self::assertSame(['nested', 'outer'], array_keys($this->answers));
         self::assertSame('8', $this->answers['nested']['invoke_response']['data']);

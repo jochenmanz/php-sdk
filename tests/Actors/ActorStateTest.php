@@ -504,6 +504,9 @@ final class ActorStateTest extends TestCase
                 set => "#{$value}";
             }
         })::class, 'has a hook'];
+        yield 'no public property' => [(new class {
+            private array $items = [];
+        })::class, 'no public property'];
     }
 
     /** @param class-string $class */
@@ -512,6 +515,48 @@ final class ActorStateTest extends TestCase
     {
         self::assertSame(500, $this->send(static fn($cart, $save, Closure $state) => $state($class))->getStatusCode());
         self::assertStringContainsString($reason, implode($this->errors));
+    }
+
+    public function testAPropertyThatOnlyItsClassMayWriteIsRolledBack(): void
+    {
+        $class = (new class {
+            public private(set) string $holder;
+
+            public function take(string $holder): void
+            {
+                $this->holder = $holder;
+            }
+        })::class;
+        $app = $this->app();
+        CartActor::$methods['inner'] = static function (Cart $cart, Closure $save, Closure $state) use ($class): void {
+            $state($class)->take('inner');
+            throw new \RuntimeException('inner');
+        };
+        $hasOwner = $this->turn(function (Cart $cart, Closure $save, Closure $state) use ($app, $class): bool {
+            $this->nested($app);
+
+            return isset($state($class)->holder);
+        }, $app);
+
+        self::assertFalse($hasOwner);
+        self::assertSame([], $this->store);
+    }
+
+    public function testAValueWithoutJsonIsRolledBack(): void
+    {
+        $this->store = ['price' => '"1.50"'];
+        $app = $this->app();
+        CartActor::$methods['inner'] = static function (Cart $cart): void {
+            $cart->price = "\xff";
+            throw new \RuntimeException('inner');
+        };
+        $price = $this->turn(function (Cart $cart) use ($app): string {
+            $this->nested($app);
+
+            return $cart->price;
+        }, $app);
+
+        self::assertSame('1.50', $price);
     }
 
     public function testTwoTasksThatLoadTheStateGetTheSameObject(): void

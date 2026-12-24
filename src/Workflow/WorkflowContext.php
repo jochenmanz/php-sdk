@@ -10,6 +10,7 @@ use Dapr\Workflow\Internal\Replay\Replay;
 use Dapr\Workflow\Internal\Replay\TimerRange;
 use Dapr\Workflow\Internal\Task\WhenAllTask;
 use Dapr\Workflow\Internal\Task\WhenAnyTask;
+use Dapr\Workflow\Internal\Worker\JsonPayload;
 
 /**
  * Context provided to workflow orchestrators during execution.
@@ -96,9 +97,10 @@ final class WorkflowContext
     }
 
     /**
-     * Returns another ID on every call, and the same IDs when the workflow is replayed.
+     * Returns another ID on every call, also after {@see continueAsNew()}, and the same IDs when the workflow is replayed.
      *
-     * Use this instead of uniqid(), random_int(), or rand() in orchestrators.
+     * Use this instead of uniqid(), random_int(), or rand() in orchestrators. It is unique, but not a secret: whoever
+     * knows the history of the instance can compute it.
      *
      * @param string $purpose A label to differentiate random IDs (e.g., 'correlation')
      */
@@ -349,11 +351,16 @@ final class WorkflowContext
     }
 
     /**
-     * Set the custom status for the workflow.
+     * Set the custom status for the workflow. It stays when the workflow fails.
+     *
+     * @throws \JsonException When the status cannot be encoded as JSON
      */
     public function setCustomStatus(mixed $status): void
     {
-        $this->replay->customStatus = $status;
+        $snapshot = JsonPayload::snapshot($status);
+        JsonPayload::encode($snapshot); // fails here, not when the turn is answered
+
+        $this->replay->customStatus = $snapshot;
     }
 
     /**

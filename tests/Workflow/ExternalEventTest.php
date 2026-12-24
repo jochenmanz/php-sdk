@@ -113,6 +113,13 @@ final class ExternalEventTest extends TestCase
         $h->assertReplayStable();
     }
 
+    public function testATimeoutOfZeroEndsAtTheCurrentTime(): void
+    {
+        $h = new ReplayHarness(static fn(WorkflowContext $ctx) => $ctx->waitForExternalEvent('go', 0)->await());
+
+        self::assertEquals([1 => new CreateEventTimeout(new DateTimeImmutable('2026-01-01T00:00:00Z'), 'go')], $h->turn()->actions);
+    }
+
     public function testAnAnsweredWaitTakesNoSecondEvent(): void
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx): array {

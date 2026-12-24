@@ -146,6 +146,21 @@ final class ReplayTest extends TestCase
         self::assertSame([false], $clockOfTheSidecarIsBehind->observed());
     }
 
+    public function testAResultFromASuspensionCountsFromTheResume(): void
+    {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): void {
+            $ctx->callActivity('A')->await();
+            $seen[] = [$ctx->getCurrentDateTime()->format('H:i'), $ctx->isReplaying()];
+            $ctx->callActivity('B')->await();
+        });
+        $h->turn();
+        $h->turn([ReplayHarness::suspended()]);
+        $h->turn([ReplayHarness::completed(1)]);
+        $h->turn([ReplayHarness::resumed()]);
+
+        self::assertSame([['00:03', false]], $h->observed());
+    }
+
     public function testTheClockAndTheReplayFlagFollowTheEventThatEndedTheWait(): void
     {
         $seen = [];

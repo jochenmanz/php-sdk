@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Messenger;
 
 use Dapr\Client\Handlers\PubSubHandler;
+use Dapr\Exceptions\DaprException;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\InvalidArgumentException;
+use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
@@ -21,18 +25,31 @@ final class DaprPubSubTransport implements TransportInterface
         private string $topic = 'messages',
     ) {}
 
+    /**
+     * @throws InvalidArgumentException when the message has a delay
+     * @throws TransportException when the event was not published, or it is not known whether it was
+     */
     public function send(Envelope $envelope): Envelope
     {
+        if (($envelope->last(DelayStamp::class)?->getDelay() ?? 0) > 0) {
+            throw new InvalidArgumentException(
+                'Dapr cannot delay an event, so a message with a DelayStamp cannot be sent. Schedule a job of Dapr that sends the message.',
+            );
+        }
         $encoded = $this->serializer->encode($envelope);
 
         $headers = $encoded['headers'] ?? [];
 
-        $this->pubsub->publish(
-            pubsubName: $this->pubsubName,
-            topicName: $this->topic,
-            data: self::isJson($headers) ? self::decode($encoded['body']) : $encoded['body'],
-            metadata: self::deliverable($headers),
-        );
+        try {
+            $this->pubsub->publish(
+                pubsubName: $this->pubsubName,
+                topicName: $this->topic,
+                data: self::isJson($headers) ? self::decode($encoded['body']) : $encoded['body'],
+                metadata: self::deliverable($headers),
+            );
+        } catch (DaprException $failure) {
+            throw new TransportException($failure->getMessage(), previous: $failure);
+        }
 
         return $envelope;
     }
@@ -75,9 +92,11 @@ final class DaprPubSubTransport implements TransportInterface
         return json_decode($json, flags: JSON_THROW_ON_ERROR);
     }
 
-    public function get(): iterable
+    public function get(): never
     {
-        return [];
+        throw new InvalidArgumentException(
+            'You cannot receive messages from a dapr:// transport. Handle the events with a TopicHandler, see docs/pubsub.md.',
+        );
     }
 
     public function ack(Envelope $envelope): void {}

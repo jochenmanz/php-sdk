@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\Symfony\Messenger;
 
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransport;
+use Dapr\Exceptions\DaprException;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\PublishedEvent;
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\ExceptionInterface;
+use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
@@ -69,15 +74,44 @@ class DaprPubSubTransportTest extends TestCase
         );
     }
 
-    /** Dapr delivers events to the app itself, so the transport has nothing to receive or to confirm. */
-    public function testTheTransportOnlySends(): void
+    public function testADelayedMessageIsRefusedInsteadOfSentAtOnce(): void
     {
         $sidecar = new FakeSidecar();
-        $transport = new DaprPubSubTransport($sidecar->client()->pubsub, $this->createStub(SerializerInterface::class));
+        $transport = new DaprPubSubTransport($sidecar->client()->pubsub, new PhpSerializer());
 
-        $this->assertSame([], iterator_to_array($transport->get()));
-        $transport->ack(new Envelope(new \stdClass()));
-        $transport->reject(new Envelope(new \stdClass()));
-        $this->assertSame([], $sidecar->requests);
+        try {
+            $transport->send(new Envelope(new \stdClass(), [new DelayStamp(3_600_000)]));
+            self::fail('The message must be refused');
+        } catch (ExceptionInterface $refused) {
+            self::assertStringContainsString('cannot delay', $refused->getMessage());
+        }
+        self::assertSame([], $sidecar->published());
+
+        $transport->send(new Envelope(new \stdClass(), [new DelayStamp(0)])); // as Messenger sends to a failure transport
+        self::assertCount(1, $sidecar->published());
+    }
+
+    public function testAMessageThatWasNotPublishedIsAFailureOfMessenger(): void
+    {
+        $sidecar = new FakeSidecar();
+        $sidecar->respond('POST', '/v1.0/publish/pubsub/messages', new Response(500, [], 'no broker'));
+        $transport = new DaprPubSubTransport($sidecar->client()->pubsub, new PhpSerializer());
+
+        try {
+            $transport->send(new Envelope(new \stdClass()));
+            self::fail('The caller must learn of it');
+        } catch (TransportException $failure) {
+            self::assertInstanceOf(DaprException::class, $failure->getPrevious());
+        }
+    }
+
+    /** `messenger:consume` would otherwise wait for ever. */
+    public function testReceivingFromTheTransportFails(): void
+    {
+        $transport = new DaprPubSubTransport(new FakeSidecar()->client()->pubsub, new PhpSerializer());
+
+        $this->expectException(ExceptionInterface::class);
+        $this->expectExceptionMessage('TopicHandler');
+        $transport->get();
     }
 }

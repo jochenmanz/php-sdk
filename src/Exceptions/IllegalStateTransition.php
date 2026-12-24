@@ -8,7 +8,8 @@ use LogicException;
 use UnitEnum;
 
 /**
- * Thrown when an SDK object is invoked in an invalid lifecycle state (e.g., writing to a committed transaction).
+ * Thrown when an SDK object is invoked in an invalid lifecycle state (e.g., saving a state object twice without
+ * loading it in between).
  * Indicates caller misuse; malformed input from the sidecar is tolerated rather than rejected here.
  */
 class IllegalStateTransition extends LogicException implements DaprThrowable

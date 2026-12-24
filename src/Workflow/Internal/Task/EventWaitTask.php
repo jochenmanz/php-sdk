@@ -10,7 +10,7 @@ use Dapr\Workflow\TaskKind;
  * A wait for an external event, optionally bounded by a timeout timer.
  *
  * It resolves when its event is raised or when the timeout timer fires, whichever has the earlier history position.
- * Without a timeout it takes no sequence ID: its `taskId` is -1, as it always was.
+ * Without a timeout it takes no sequence ID: its `taskId` is -1.
  *
  * @internal
  */

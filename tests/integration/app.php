@@ -21,12 +21,8 @@ use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
-use Dapr\Consistency\Consistency;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
-use Dapr\State\Attributes\StateStore;
-use Dapr\State\StateManager;
-use Dapr\State\TransactionalState;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use Monolog\Handler\ErrorLogHandler;
@@ -108,14 +104,6 @@ class SimpleActor extends Actor implements ISimpleActor
     }
 }
 
-#[StateStore('statestore', Consistency::StrongLastWrite)]
-class TState extends TransactionalState
-{
-    public string $with_initial = 'initial';
-    public ?string $without_initial = null;
-    public ?object $complex = null;
-}
-
 function assert_test(string $name, bool $passed, string $message = ''): array
 {
     return ['name' => $name, 'passed' => $passed, 'message' => $message];
@@ -194,7 +182,6 @@ $transport = new \Dapr\Client\Internal\Transport\CurlTransport(\Dapr\Client\Side
 $tokenContext = new ReentrancyTokenContext();
 $actorProxy = new ActorProxy(new ActorHandler($transport, $tokenContext), $logger);
 $stateHandler = new StateHandler($transport);
-$stateManager = new StateManager($stateHandler);
 $pubSubHandler = new PubSubHandler($transport);
 $invokeHandler = new InvokeHandler($transport);
 $jobsHandler = new JobsHandler($transport);
@@ -274,31 +261,6 @@ $routes = [
             'The timer callback did not reach the actor with its data',
         );
         $proxy->deleteTimer('test-timer');
-
-        return report($tests);
-    },
-    'GET /test/state/transactions' => static function () use ($stateManager, $logger): array {
-        $tests = [];
-
-        $state = new class($stateManager, $logger) extends TState {};
-
-        $state->begin();
-        $state->with_initial = 'modified';
-        $state->without_initial = 'new_value';
-        $state->commit();
-
-        $state2 = new class($stateManager, $logger) extends TState {};
-        $state2->begin();
-        $tests[] = assert_test(
-            'transaction_upsert',
-            $state2->with_initial === 'modified',
-            "Expected 'modified', got '{$state2->with_initial}'",
-        );
-        $tests[] = assert_test(
-            'transaction_new_field',
-            $state2->without_initial === 'new_value',
-            "Expected 'new_value', got '{$state2->without_initial}'",
-        );
 
         return report($tests);
     },

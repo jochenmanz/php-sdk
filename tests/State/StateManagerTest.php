@@ -246,6 +246,26 @@ final class StateManagerTest extends TestCase
         ]], $this->saved());
     }
 
+    /** Version 1 stored numbers and booleans as text. */
+    public function testValuesAreConvertedToTheTypesOfTheirPropertiesOrNoneIsLoaded(): void
+    {
+        $this->sidecar->append(
+            new Response(200, body: '[{"key":"count","data":"42"},{"key":"note","data":7}]'),
+            new Response(200, body: '[{"key":"count","data":"43"},{"key":"note","data":["no text"]}]'),
+        );
+        $cart = new StoredCart();
+
+        $this->manager->loadObject($cart);
+        self::assertSame([42, '7'], [$cart->count, $cart->note]);
+
+        try {
+            $this->manager->loadObject($cart);
+            self::fail('A list does not fit a string');
+        } catch (\TypeError) {
+            self::assertSame([42, '7'], [$cart->count, $cart->note]);
+        }
+    }
+
     private function loaded(string $etag, string $key = 'count'): Response
     {
         return new Response(200, body: json_encode([['key' => $key, 'data' => 1, 'etag' => $etag]]));

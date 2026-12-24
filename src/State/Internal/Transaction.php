@@ -35,15 +35,6 @@ final class Transaction
         return $merged;
     }
 
-    /**
-     * @return list<array{operation: 'upsert'|'delete', request: array{key: string, value?: mixed}}> the operations as
-     *         the sidecar reads them, apart from an {@see EncodedJson}; an upsert always has a `value`
-     */
-    public function operations(): array
-    {
-        return array_values($this->operations);
-    }
-
     /** The operations as JSON, with each {@see EncodedJson} as it is. */
     public function json(): string
     {
@@ -66,11 +57,6 @@ final class Transaction
     public function isEmpty(): bool
     {
         return $this->operations === [];
-    }
-
-    public function hasPendingDelete(string $key): bool
-    {
-        return ($this->operations[$key]['operation'] ?? null) === 'delete';
     }
 
     public function upsert(string $key, mixed $value): void

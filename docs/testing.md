@@ -24,8 +24,9 @@ client is used.
 | API | Behavior |
 | --- | --- |
 | State: get, bulk get, save, delete, transaction | Kept in memory per state store. A stale ETag fails as it does in Dapr, so you can test `EtagConflict`. TTLs and queries are not simulated. |
+| Actor state | Kept in memory per actor, for the actors that you host in the test. |
 | Publish, bulk publish | Recorded; read them with `published()`. They are not delivered to your handlers. |
-| Everything else over HTTP, including the state of actors | Returns what you set with `respond()` or `respondToInvoke()`. A call without an answer throws a `LogicException` that names the request. |
+| Everything else over HTTP, including calls to actors | Returns what you set with `respond()` or `respondToInvoke()`. A call without an answer throws a `LogicException` that names the request. |
 | Operations over gRPC, such as `jobs->list()` | Return the fields you set with `respondToRpc()`, checked against Dapr's message definition. |
 
 ```php
@@ -84,6 +85,20 @@ Create the actor with its state and call its methods. The state is plain memory 
 $counter = new Counter('customer-7', new CountState($sidecar->client()->actor, new \Psr\Log\NullLogger()));
 $counter->increment(5);
 self::assertSame(5, $counter->get());
+```
+
+To test what an actor saves, host it and call it as the sidecar would. A call sees what the calls before it have saved:
+
+```php
+use GuzzleHttp\Psr7\ServerRequest;
+
+$app = new \Dapr\AppCallback\DaprAppBuilder()
+    ->daprClient($sidecar->client())
+    ->actors(['Counter' => Counter::class])
+    ->build();
+$app->handle(new ServerRequest('PUT', '/actors/Counter/customer-7/method/increment', body: '5'));
+$response = $app->handle(new ServerRequest('PUT', '/actors/Counter/customer-7/method/get'));
+self::assertSame('5', (string) $response->getBody());
 ```
 
 An actor that creates timers or reminders needs a connection to the fake sidecar first:

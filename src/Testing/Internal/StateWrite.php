@@ -44,6 +44,28 @@ final readonly class StateWrite
         $transaction = json_decode($body, flags: JSON_THROW_ON_ERROR);
         /** @var list<\stdClass> $operations */
         $operations = $transaction->operations;
+
+        return self::fromOperations($operations);
+    }
+
+    /**
+     * @return list<self>
+     */
+    public static function fromActor(string $body): array
+    {
+        /** @var list<\stdClass> $operations */
+        $operations = json_decode($body, flags: JSON_THROW_ON_ERROR);
+
+        return self::fromOperations($operations);
+    }
+
+    /**
+     * @param list<\stdClass> $operations
+     *
+     * @return list<self>
+     */
+    private static function fromOperations(array $operations): array
+    {
         $writes = [];
         foreach ($operations as $operation) {
             /** @var \stdClass $request */

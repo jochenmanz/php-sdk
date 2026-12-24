@@ -13,6 +13,7 @@ use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\KeyNotFound;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Transaction;
+use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionProperty;
@@ -27,6 +28,8 @@ final class PlainStates extends ActorState
 {
     /** @var array<class-string, TrackedState> */
     private array $states = [];
+    /** @var list<TrackedState> the states in the save in flight; one that is loaded meanwhile is not among them */
+    private array $staged = [];
     private ActorReference $actor;
 
     public function __construct(
@@ -55,10 +58,22 @@ final class PlainStates extends ActorState
         if (!isset($this->states[$class])) {
             $reflection = new ReflectionClass($class);
             $object = $reflection->newInstance();
-            if (DeclaredProperties::written($object, $reflection) !== []) {
-                throw new IllegalStateTransition("Defaults of {$class} belong on its properties, not in the constructor");
+            $properties = TrackedState::properties($reflection);
+            $written = DeclaredProperties::written($object, $reflection);
+            foreach ($properties as $property) {
+                if ($property->isReadOnly()) {
+                    throw new InvalidArgumentException("{$class}::\${$property->getName()} is readonly, so it cannot be state");
+                }
+                if (!$property->isPromoted() && in_array($property->getName(), $written, true)) {
+                    throw new IllegalStateTransition(
+                        "The default of {$class}::\${$property->getName()} belongs on the property, not in the constructor",
+                    );
+                }
             }
-            $loaded = new TrackedState($object, $this->load($reflection));
+            $loaded = new TrackedState($object, $this->load(array_map(
+                static fn(ReflectionProperty $property): string => $property->getName(),
+                $properties,
+            )));
             // Another task may have loaded it in the meantime, and may already have changed its object.
             $this->states[$class] ??= $loaded;
         }
@@ -66,13 +81,13 @@ final class PlainStates extends ActorState
         return $this->states[$class]->object;
     }
 
-    /** @return array<string, mixed> */
-    private function load(ReflectionClass $reflection): array
+    /**
+     * @param list<string> $names
+     *
+     * @return array<string, mixed>
+     */
+    private function load(array $names): array
     {
-        $names = array_map(
-            static fn(ReflectionProperty $property): string => $property->getName(),
-            DeclaredProperties::of($reflection),
-        );
         $reads = Concurrent::all(...array_map(fn(string $name): \Closure => function () use ($name): array {
             try {
                 return [$name => $this->actors->getState($this->actor, $name)];
@@ -85,18 +100,20 @@ final class PlainStates extends ActorState
     }
 
     #[\Override]
-    protected function stage(): Transaction
+    protected function stage(Transaction $pending): Transaction
     {
+        $this->staged = array_values($this->states);
+
         return Transaction::merge(...array_map(
             static fn(TrackedState $state): Transaction => $state->stage(),
-            array_values($this->states),
+            $this->staged,
         ));
     }
 
     #[\Override]
     protected function acknowledged(): void
     {
-        foreach ($this->states as $state) {
+        foreach ($this->staged as $state) {
             $state->acknowledge();
         }
     }
@@ -107,6 +124,14 @@ final class PlainStates extends ActorState
         parent::rollBack();
         foreach ($this->states as $state) {
             $state->rollBack();
+        }
+    }
+
+    /** Follows a rollback after which the actor goes on. Reads from Dapr only after a failed save. */
+    public function refresh(): void
+    {
+        foreach ($this->states as $state) {
+            $state->refresh($this->load(...));
         }
     }
 

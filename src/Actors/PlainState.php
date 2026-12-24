@@ -38,4 +38,11 @@ trait PlainState
     {
         $this->plainStates->saveState();
     }
+
+    /** Gives every state object the values that were saved last. */
+    protected function rollBack(): void
+    {
+        $this->plainStates->rollBack();
+        $this->plainStates->refresh();
+    }
 }

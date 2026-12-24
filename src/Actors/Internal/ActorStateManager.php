@@ -89,6 +89,29 @@ final readonly class ActorStateManager
     }
 
     /**
+     * EXPERIMENT: after the rollback of a nested turn, the enclosing one goes on with the same objects.
+     *
+     * @param ActorState[] $states
+     */
+    public function rollBackNested(array $states): bool
+    {
+        $isOk = $this->rollBack($states);
+        $plain = $states['plainStates'] ?? null;
+        if (!$plain instanceof PlainStates) {
+            return $isOk;
+        }
+        try {
+            $plain->refresh();
+
+            return $isOk;
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * Rolls back every state object, catching failures so the ledger transition still runs cleanly.
      *
      * @param ActorState[] $states

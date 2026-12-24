@@ -93,7 +93,7 @@ final readonly class Settlement
     private function rollBackNestedTurn(NestedRollbackTicket $ticket): ?SettleTicket
     {
         try {
-            return $this->ledger->finishNestedRollback($ticket, $this->stateManager->rollBack($ticket->states));
+            return $this->ledger->finishNestedRollback($ticket, $this->stateManager->rollBackNested($ticket->states));
         } finally {
             $this->ledger->unwind($ticket);
         }

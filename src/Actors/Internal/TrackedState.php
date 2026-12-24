@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\State\Internal\DeclaredProperties;
@@ -31,6 +32,9 @@ final class TrackedState
      */
     private array $untouched = [];
 
+    /** @var array<string, ?string> JSON of the values that a new object has */
+    private array $defaults;
+
     /** @var array<string, ?string> what the save in flight, or the last one, has sent */
     private array $sent = [];
 
@@ -44,9 +48,10 @@ final class TrackedState
         public readonly object $object,
         array $values,
     ) {
-        foreach (DeclaredProperties::of(new ReflectionClass($object)) as $property) {
+        foreach (self::properties(new ReflectionClass($object)) as $property) {
             $this->properties[$property->getName()] = $property;
         }
+        $this->defaults = $this->snapshot();
         foreach (array_keys($values) as $name) {
             $this->assign($name, $values[$name]);
             $value = $this->properties[$name]->getValue($object);
@@ -56,6 +61,15 @@ final class TrackedState
         }
         // Not the JSON from the store: its numbers and dates may be written in another way than ours.
         $this->saved = $this->snapshot();
+    }
+
+    /** @return list<ReflectionProperty> those with a value of their own, which leaves out computed ones */
+    public static function properties(ReflectionClass $class): array
+    {
+        return array_values(array_filter(
+            DeclaredProperties::of($class),
+            static fn(ReflectionProperty $property): bool => !$property->isVirtual(),
+        ));
     }
 
     public function stage(): Transaction
@@ -86,8 +100,8 @@ final class TrackedState
         $this->uncertain = [];
         foreach ($this->sent as $name => $json) {
             if ($json === null && !$this->properties[$name]->isInitialized($this->object)) {
-                $this->restoreDefault($name);
-                $this->saved[$name] = $this->encode($name);
+                $this->saved[$name] = $this->defaults[$name];
+                $this->restore($name);
             }
         }
     }
@@ -95,23 +109,52 @@ final class TrackedState
     /** @return list<string> properties that were written after they had been sent */
     public function unsaved(): array
     {
-        return array_keys(array_filter(
-            $this->snapshot(),
-            fn(?string $json, string $name): bool => $json !== $this->saved[$name],
-            ARRAY_FILTER_USE_BOTH,
+        return array_values(array_filter(
+            array_keys($this->properties),
+            fn(string $name): bool => !$this->isSaved($name),
         ));
+    }
+
+    private function isSaved(string $name): bool
+    {
+        try {
+            return $this->encode($name) === $this->saved[$name];
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (\Throwable) {
+            return false; // What has no JSON did not come from the store.
+        }
     }
 
     /** Gives every changed property its last saved value, in the same object. */
     public function rollBack(): void
     {
         foreach ($this->unsaved() as $name) {
-            $json = $this->saved[$name];
-            if ($json === null) {
-                unset($this->object->{$name});
-                continue;
+            $this->restore($name);
+        }
+    }
+
+    /**
+     * After a rollback, reads the keys again whose save has failed, because their last saved value is not known.
+     *
+     * @param \Closure(list<string>): array<string, mixed> $load
+     */
+    public function refresh(\Closure $load): void
+    {
+        $names = array_keys($this->uncertain);
+        $values = $names === [] ? [] : $load($names);
+        foreach ($names as $name) {
+            if (!$this->isSaved($name)) {
+                continue; // Another task has changed it in the meantime.
             }
-            $this->assign($name, JsonHelper::decode($json));
+            if (array_key_exists($name, $values)) {
+                $this->assign($name, $values[$name]);
+                $this->saved[$name] = $this->encode($name);
+            } else {
+                $this->saved[$name] = $this->defaults[$name];
+                $this->restore($name);
+            }
+            unset($this->uncertain[$name]);
         }
     }
 
@@ -152,11 +195,14 @@ final class TrackedState
         }
     }
 
-    private function restoreDefault(string $name): void
+    private function restore(string $name): void
     {
-        $property = $this->properties[$name];
-        if ($property->hasDefaultValue()) {
-            $property->setValue($this->object, $property->getDefaultValue());
+        $json = $this->saved[$name];
+        if ($json === null) {
+            unset($this->object->{$name});
+
+            return;
         }
+        $this->assign($name, JsonHelper::decode($json));
     }
 }

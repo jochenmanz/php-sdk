@@ -106,7 +106,7 @@ final class PlainStateTest extends TestCase
     private array $store = [];
     /** @var list<list<array>> the transactions */
     private array $commits = [];
-    /** @var list<int> statuses of the next transactions; 204 when empty */
+    /** What the next transactions answer; 204 when empty. A negative status is one after which the store has the values. */
     private array $commitStatuses = [];
     /** @var list<string> */
     private array $errors = [];
@@ -423,6 +423,106 @@ final class PlainStateTest extends TestCase
         self::assertSame([['upsert', 'count', 1]], self::simplify($this->commits[1]));
     }
 
+    /** Both versions read the store again, because they cannot know what it has. */
+    #[DataProvider('versions')]
+    public function testARollbackAfterASaveOfUnknownOutcomeReadsTheStoreAgain(string $type): void
+    {
+        $this->store = ['count' => '1'];
+        $this->commitStatuses = [-500];
+        $app = $this->app();
+        PlainCartActor::$methods['inner'] = static fn() => throw new \RuntimeException('inner');
+        $count = $this->turn(function (PlainCart|TodayCart $cart, Closure $save) use ($app, $type): int {
+            $cart->count = 2;
+            try {
+                $save();
+            } catch (\Dapr\Exceptions\DaprException) {
+            }
+            $this->nested($app, $type);
+
+            return $cart->count;
+        }, $app, $type);
+
+        self::assertSame(2, $count);
+        self::assertSame('2', $this->store['count']);
+    }
+
+    public function testAStateThatIsLoadedDuringASaveIsNotTakenForSaved(): void
+    {
+        $this->store = ['history' => '["a","b"]'];
+        $history = new class {
+            public array $history = [];
+        };
+        $app = $this->app();
+        PlainCartActor::$methods['inner'] = static fn() => throw new \RuntimeException('inner');
+        $this->turn(function (PlainCart $cart, Closure $save, Closure $state) use ($app, $history): void {
+            $cart->count = 1;
+            Concurrent::all($save, static fn() => $state($history::class));
+            $this->nested($app, 'Plain');
+            $state($history::class)->history[] = 'c';
+        }, $app);
+
+        self::assertSame('["a","b","c"]', $this->store['history']);
+        self::assertSame(
+            [[['upsert', 'count', 1]], [['upsert', 'history', ['a', 'b', 'c']]]],
+            array_map(self::simplify(...), $this->commits),
+        );
+    }
+
+    #[DataProvider('versions')]
+    public function testAValueWithoutJsonIsRolledBack(string $type): void
+    {
+        $this->store = ['price' => '"1.50"'];
+        $app = $this->app();
+        PlainCartActor::$methods['inner'] = static function (PlainCart|TodayCart $cart): void {
+            $cart->price = "\xff";
+            throw new \RuntimeException('inner');
+        };
+        $price = $this->turn(function (PlainCart|TodayCart $cart) use ($app, $type): string {
+            $this->nested($app, $type);
+
+            return $cart->price;
+        }, $app, $type);
+
+        self::assertSame('1.50', $price);
+    }
+
+    public function testPromotedAndComputedPropertiesAreSupported(): void
+    {
+        $class = (new class {
+            public int $double {
+                get => 2 * $this->count;
+            }
+
+            public function __construct(
+                public int $count = 4,
+            ) {}
+        })::class;
+        $app = $this->app(keepActive: true);
+        $double = $this->turn(static function (PlainCart $cart, Closure $save, Closure $state) use ($class): int {
+            $state($class)->count++;
+
+            return $state($class)->double;
+        }, $app);
+        self::assertSame(10, $double);
+        self::assertSame(['count' => '5'], $this->store);
+
+        $this->turn(static function (PlainCart $cart, Closure $save, Closure $state) use ($class): void {
+            unset($state($class)->count);
+        }, $app);
+        self::assertSame([], $this->store);
+        self::assertSame(4, $this->turn(static fn($cart, $save, Closure $state): int => $state($class)->count, $app));
+    }
+
+    public function testAReadonlyPropertyIsRefused(): void
+    {
+        $class = (new class {
+            public readonly int $count;
+        })::class;
+
+        self::assertSame(500, $this->send('Plain', static fn($cart, $save, Closure $state) => $state($class))->getStatusCode());
+        self::assertStringContainsString('is readonly', implode($this->errors));
+    }
+
     public function testTwoTasksThatLoadTheStateGetTheSameObject(): void
     {
         $this->store = ['items' => '["saved"]'];
@@ -551,7 +651,7 @@ final class PlainStateTest extends TestCase
         $operations = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         $this->commits[] = $operations;
         $status = array_shift($this->commitStatuses) ?? 204;
-        if ($status !== 204) {
+        if ($status > 0 && $status !== 204) {
             return [$status, '{"errorCode":"ERR_BOOM","message":"no"}'];
         }
         foreach ($operations as ['operation' => $operation, 'request' => $request]) {
@@ -562,7 +662,7 @@ final class PlainStateTest extends TestCase
             $this->store[$request['key']] = json_encode($request['value'], JSON_UNESCAPED_UNICODE);
         }
 
-        return [204, ''];
+        return $status === 204 ? [204, ''] : [-$status, '{"errorCode":"ERR_BOOM","message":"no"}'];
     }
 
     /** @return list<array{string, string, mixed}> of the only transaction */

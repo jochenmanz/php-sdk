@@ -123,7 +123,7 @@ abstract class ActorState
         self::setPhase($states, ActorStatePhase::Committing);
         try {
             foreach ($states as $state) {
-                $state->transaction = $state->stage() ?? $state->transaction;
+                $state->transaction = $state->stage($state->transaction);
             }
             $transaction = Transaction::merge(...array_map(
                 static fn(self $state): Transaction => $state->transaction,
@@ -176,9 +176,9 @@ abstract class ActorState
     }
 
     /** EXPERIMENT: what {@see Internal\PlainStates} has to save */
-    protected function stage(): ?Transaction
+    protected function stage(Transaction $pending): Transaction
     {
-        return null;
+        return $pending;
     }
 
     /** EXPERIMENT: the sidecar has confirmed the save */

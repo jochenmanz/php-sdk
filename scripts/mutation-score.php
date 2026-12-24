@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Measures the mutation score of each area, which is a folder of `src/`, and compares it with the recorded baseline in
  * scripts/mutation-baseline.json. Fails if a score is more than two points below it.
  *
- *     composer mutation                    # all areas, about three hours with two processes
+ *     composer mutation                    # all areas, three to four hours with two processes
  *     composer mutation -- State Workflow  # some areas
  *     composer mutation -- -j2             # options go to Infection
  *     composer mutation -- --record        # also writes the results to the baseline

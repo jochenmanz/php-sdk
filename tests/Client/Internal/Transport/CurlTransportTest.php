@@ -361,6 +361,7 @@ final class CurlTransportTest extends TestCase
             'configuration' => ['GET', '/v1.0/configuration/config', true],
             // Registration creates a sidecar subscription; a lost response would orphan one the caller cannot remove.
             'configuration subscription' => ['GET', '/v1.0/configuration/config/subscribe', false],
+            'alpha configuration subscription' => ['GET', '/v1.0-alpha1/configuration/config/subscribe', false],
             // Retrying unsubscribe after a lost 200 returns "does not exist", masking whether the first request succeeded.
             'configuration unsubscribe' => ['GET', '/v1.0/configuration/config/sub-1/unsubscribe', false],
             'invocation' => ['PUT', $charge, false],
@@ -416,6 +417,10 @@ final class CurlTransportTest extends TestCase
         }
         $this->failure([], '/v1.0/silent', $transport, 'POST');
         self::assertSame(['POST /v1.0/silent ' . SidecarUnavailable::class], $log->lines);
+
+        $started = hrtime(true);
+        $this->failure([], '/v1.0/busy', $this->transport(retries: 2), 'GET');
+        self::assertGreaterThan(0.29, (hrtime(true) - $started) / 1e9, 'The second pause is twice as long');
     }
 
     public function testACallCanBeCancelledInFlightAndInABackoff(): void

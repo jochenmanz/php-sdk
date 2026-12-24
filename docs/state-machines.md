@@ -192,9 +192,9 @@ ticket throws `IllegalStateTransition`; unwinding with one does nothing, so call
 
 A failed Nested turn undoes the changes of the open ones, but the Sidecar does not say which call led to it. So each open Turn
 records its actor calls (`OutgoingCalls`), and a Nested turn remembers which were open when it began (`EnclosingCalls`). An open Turn
-knows of the failure only if all of these got a failure as their answer. Without such a call, it cannot know. Known deviation: a
-call in between that hides the failure and then fails itself, or fails before the Nested turn does, counts as having told it. So
-does one that led back only after its answer, if another call was open then and failed.
+knows of the failure only if all of these got a failure as their answer. Without such a call, it cannot know. A call
+that ended before the Nested turn failed cannot have told of it. Known deviation: a call in between that hides the failure and then
+fails itself counts as having told it. So does an open call that fails, if one that was answered before led back.
 
 In between: everything that a ticket covers suspends. The Sidecar may call again after it has given up on a Turn, so a
 Turn nests only with the token of the outermost one. A Turn whose commit got no answer counts as failed: the

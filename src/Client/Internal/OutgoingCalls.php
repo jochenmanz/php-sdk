@@ -23,10 +23,7 @@ final class OutgoingCalls
     /** @var array<int, true> by number of the call */
     private array $open = [];
 
-    /** @var array<int, true> calls that the sidecar has answered with a failure */
-    private array $failed = [];
-
-    /** @var array<int, true> calls that may have led to a failed nested call */
+    /** @var array<int, true> calls that may have led to a failed nested call, and have not reported a failure since */
     private array $suspects = [];
 
     /**
@@ -45,7 +42,7 @@ final class OutgoingCalls
         } catch (DaprException $failure) {
             // Without an answer, for example after a timeout, the caller has only stopped waiting.
             if ($failure->getStatusCode() !== null) {
-                $this->failed[$call] = true;
+                unset($this->suspects[$call]);
             }
 
             throw $failure;
@@ -61,18 +58,20 @@ final class OutgoingCalls
     }
 
     /**
-     * A nested call has failed, and the changes are undone.
+     * A nested call has failed, and the changes are undone. A call that has ended before cannot have told of it.
      *
      * @param list<int> $suspects calls that were open when the nested one began
      */
     public function mustReportFailure(array $suspects): void
     {
-        $this->suspects += array_fill_keys($suspects === [] ? [self::UNKNOWN] : $suspects, true);
+        foreach ($suspects === [] ? [self::UNKNOWN] : $suspects as $call) {
+            $this->suspects[array_key_exists($call, $this->open) ? $call : self::UNKNOWN] = true;
+        }
     }
 
     /** False when a nested call has failed, and it is not certain that the caller learned of it. */
     public function reportedEveryFailure(): bool
     {
-        return array_diff_key($this->suspects, $this->failed) === [];
+        return $this->suspects === [];
     }
 }

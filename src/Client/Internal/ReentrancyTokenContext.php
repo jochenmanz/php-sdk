@@ -7,10 +7,10 @@ namespace Dapr\Client\Internal;
 use Dapr\Concurrency\Internal\FiberLocal;
 
 /**
- * Holds the reentrancy token of the actor call being served, so that the calls it makes carry it on.
+ * Holds the reentrancy token of the actor call being served, so that the calls it makes carry it on, and records these calls.
  *
- * The app handler and the client that its actors use must share one instance. The token is kept per
- * Fiber, and the tasks of `Concurrent::all()` inherit their creator's token.
+ * The app handler and the client that its actors use must share one instance. Both are kept per
+ * Fiber, and the tasks of `Concurrent::all()` inherit them from their creator.
  *
  * @internal
  */

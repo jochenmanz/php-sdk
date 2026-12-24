@@ -191,6 +191,9 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
 
     private DaprClient $client;
 
+    /** A nested call that goes on after the call that led to it has failed. */
+    private ?Fiber $unfinished = null;
+
     /**
      * Each call writes the property that it is named after.
      *
@@ -475,13 +478,15 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         yield 'the only one never answers' => [['no answer'], 500];
         yield 'all pass a failure on' => [['passes on', 'passes on later'], 200];
         yield 'one passes the failure on, and another one succeeds' => [['succeeds', 'passes on'], 500];
+        yield 'one succeeds before the next one passes the failure on' => [['succeeds, passes on'], 200];
+        yield 'the only one fails before the nested call does' => [['gives up', 'nested call fails'], 500];
         yield 'one hides the failure, and another one fails for its own reason' => [['fails', 'hides'], 500];
     }
 
     /**
      * The failed nested call has undone the write of the outer one.
      *
-     * @param list<string> $others
+     * @param list<string> $others at the same time; those in one string run one after the other
      */
     #[DataProvider('callsThatLeadBack')]
     public function testACallSucceedsAfterAFailedNestedCallOnlyIfItCertainlyLearnedOfIt(array $others, int $status): void
@@ -489,10 +494,11 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         $this->store = ['a' => ['text' => 'before']];
         $this->app = $this->app(keepActive: true);
         ScheduledActor::$others = array_map(
-            fn(string $does): Closure => fn(): mixed => $this->client->actor->invoke(
-                new ActorReference($does, 'Other'),
-                'call',
-            ),
+            fn(string $calls): Closure => function () use ($calls): void {
+                foreach (explode(', ', $calls) as $does) {
+                    $this->client->actor->invoke(new ActorReference($does, 'Other'), 'call');
+                }
+            },
             $others,
         );
 
@@ -523,7 +529,15 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
 
     private function other(string $does): PromiseInterface
     {
-        if ($does === 'succeeds' || $does === 'fails') {
+        if ($does === 'gives up') {
+            $this->unfinished = new Fiber(fn(): int => $this->send('writeAndFail', 'nested', 'chain')->getStatusCode());
+            $this->unfinished->start();
+        } elseif ($does === 'nested call fails') {
+            while (!$this->unfinished->isTerminated()) {
+                $this->unfinished->resume();
+            }
+            self::assertSame(500, $this->unfinished->getReturn());
+        } elseif ($does === 'succeeds' || $does === 'fails') {
             Concurrent::delay(0.05); // longer than the nested call of another one
         } else {
             Concurrent::delay($does === 'passes on later' ? 0.05 : 0);
@@ -531,8 +545,8 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         }
 
         return match ($does) {
-            'succeeds', 'hides' => new FulfilledPromise(new Response(200, [], 'null')),
-            'fails', 'passes on', 'passes on later' => new RejectedPromise(DaprException::fromResponse(new Response(500))),
+            'succeeds', 'hides', 'nested call fails' => new FulfilledPromise(new Response(200, [], 'null')),
+            'fails', 'gives up', 'passes on', 'passes on later' => new RejectedPromise(DaprException::fromResponse(new Response(500))),
             'no answer' => new RejectedPromise(new SidecarUnavailable('timeout')),
         };
     }

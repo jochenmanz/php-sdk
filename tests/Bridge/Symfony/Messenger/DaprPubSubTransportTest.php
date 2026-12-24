@@ -7,6 +7,7 @@ namespace Dapr\Tests\Bridge\Symfony\Messenger;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransport;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\PublishedEvent;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
@@ -26,6 +27,20 @@ class DaprPubSubTransportTest extends TestCase
             [new PublishedEvent('pubsub', 'orders', $serializer->encode($message)['body'])],
             $sidecar->published(),
         );
+    }
+
+    #[TestWith(['application/json'])]
+    #[TestWith(['application/vnd.shop+json; charset=utf-8'])]
+    public function testAJsonMessageArrivesAsAnObjectInATopicHandler(string $type): void
+    {
+        $sidecar = new FakeSidecar();
+        $json = '{"id":"o-1","labels":{},"lines":[]}';
+        $serializer = $this->createStub(SerializerInterface::class);
+        $serializer->method('encode')->willReturn(['body' => $json, 'headers' => ['Content-Type' => $type]]);
+
+        new DaprPubSubTransport($sidecar->client()->pubsub, $serializer, 'pubsub', 'orders')->send(new Envelope(new \stdClass()));
+
+        self::assertSame($json, $sidecar->requests[0]->body);
     }
 
     /** Dapr delivers events to the app itself, so the transport has nothing to receive or to confirm. */

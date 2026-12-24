@@ -9,6 +9,9 @@ namespace Dapr\Helpers\Internal;
  */
 final class JsonHelper
 {
+    /** ISO 8601 with microseconds, the form of every date that the SDK sends. */
+    public const string DATE_FORMAT = 'Y-m-d\TH:i:s.uP';
+
     public static function encode(mixed $value): string
     {
         return self::encodeNormalized(self::normalized($value));
@@ -38,7 +41,7 @@ final class JsonHelper
             throw new \JsonException('Maximum normalization depth exceeded', JSON_ERROR_DEPTH);
         }
         if ($value instanceof \DateTimeInterface) {
-            return $value->format('Y-m-d\TH:i:s.uP');
+            return $value->format(self::DATE_FORMAT);
         }
         if ($value instanceof \DateInterval) {
             return Iso8601Interval::format($value);

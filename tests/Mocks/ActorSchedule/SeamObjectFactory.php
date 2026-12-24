@@ -5,20 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Tests\Mocks\ActorSchedule;
 
 use Closure;
-use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
-use Dapr\Client\Handlers\ActorHandler;
-use InvalidArgumentException;
-use Psr\Log\LoggerInterface;
 
 final class SeamObjectFactory implements ObjectFactory
 {
     private readonly ConstructorObjectFactory $fallback;
-
-    /** @var array<string, array{key: string, type: string, generation: int}> */
-    private array $pendingActivationByFiber = [];
 
     /** @var ?Closure(string, array<string, mixed>, ActorWorld, Seams): ?object */
     private ?Closure $customMaker = null;
@@ -26,8 +18,6 @@ final class SeamObjectFactory implements ObjectFactory
     public function __construct(
         private readonly ActorWorld $world,
         private readonly Seams $seams,
-        private readonly ActorHandler $actorHandler,
-        private readonly LoggerInterface $logger,
     ) {
         $this->fallback = new ConstructorObjectFactory();
     }
@@ -46,8 +36,6 @@ final class SeamObjectFactory implements ObjectFactory
     public function make(string $className, array $parameters = []): object
     {
         $kind = match (true) {
-            $className === SeamCache::class => 'cache',
-            is_subclass_of($className, ActorState::class) => 'state',
             $className === SeamActor::class => 'actor',
             default => 'other',
         };
@@ -55,7 +43,6 @@ final class SeamObjectFactory implements ObjectFactory
         $this->seams->point(Seams::FACTORY_MAKE, [
             'kind' => $kind,
             'class' => $className,
-            'stateName' => $parameters['stateName'] ?? null,
         ]);
 
         if ($this->customMaker !== null) {
@@ -65,47 +52,11 @@ final class SeamObjectFactory implements ObjectFactory
             }
         }
 
-        if ($className === SeamCache::class) {
-            $reference = $parameters['reference'] ?? null;
-            $stateName = $parameters['stateName'] ?? '';
-            if (!$reference instanceof ActorReference || !is_string($stateName)) {
-                throw new InvalidArgumentException('SeamCache requires ActorReference and string stateName');
-            }
-
-            $key = ActorWorld::keyOf($reference);
-            $generation = 0;
-            if ($stateName !== '') {
-                $generation = $this->world->beginActivationConstruction($key);
-                $this->pendingActivationByFiber[ScheduleSession::currentFiberName()] = [
-                    'key' => $key,
-                    'type' => $reference->actorType,
-                    'generation' => $generation,
-                ];
-            }
-
-            return new SeamCache($reference, $stateName, $this->world, $this->seams, $generation);
-        }
-
-        if ($className === SeamActorState::class) {
-            return new SeamActorState($this->actorHandler, $this->logger);
-        }
-
         if ($className === SeamActor::class) {
-            $fiber = ScheduleSession::currentFiberName();
-            $pending = $this->pendingActivationByFiber[$fiber] ?? null;
-            unset($this->pendingActivationByFiber[$fiber]);
-
             $id = (string) ($parameters['id'] ?? '');
-            $state = $parameters['state'] ?? null;
-            if (!$state instanceof SeamActorState) {
-                throw new InvalidArgumentException('SeamActor requires SeamActorState');
-            }
+            $key = ActorWorld::keyFor('SeamActor', $id);
 
-            $type = $pending['type'] ?? 'SeamActor';
-            $key = $pending['key'] ?? ActorWorld::keyFor($type, $id);
-            $generation = $pending['generation'] ?? $this->world->beginActivationConstruction($key);
-
-            return new SeamActor($id, $state, $this->world, $this->seams, $type, $generation, $key);
+            return new SeamActor($id, $this->world, $this->seams, 'SeamActor', $this->world->beginActivationConstruction($key));
         }
 
         return $this->fallback->make($className, $parameters);

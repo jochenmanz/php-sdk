@@ -20,7 +20,7 @@ abstract class IntegrationTestCase extends TestCase
         $this->baseUrl = getenv('DAPR_TEST_BASE_URL') ?: $this->baseUrl;
         $this->httpClient = new Client([
             'base_uri' => $this->baseUrl,
-            // Routes waiting on a sidecar callback time out after at most 20 seconds; /do_tests uses its own timeout.
+            // Routes waiting on a sidecar callback time out after at most 20 seconds.
             'timeout' => 45.0,
             'connect_timeout' => 5.0,
             'headers' => [
@@ -66,15 +66,6 @@ abstract class IntegrationTestCase extends TestCase
         return json_decode($body, true) ?? [];
     }
 
-    protected function doPost(string $path, array $data = []): array
-    {
-        $response = $this->httpClient->post($path, [
-            'json' => $data,
-        ]);
-        $body = (string) $response->getBody()->getContents();
-        return json_decode($body, true) ?? [];
-    }
-
     protected function assertTestPassed(array $result, string $testName = ''): void
     {
         $passed = $result['passed'] ?? false;
@@ -88,18 +79,5 @@ abstract class IntegrationTestCase extends TestCase
             );
         }
         $this->assertTrue($passed, $testName . ' tests did not pass');
-    }
-
-    protected function doTests(): array
-    {
-        $response = $this->httpClient->get('/do_tests', ['timeout' => 180.0]);
-
-        return json_decode((string) $response->getBody(), true) ?? [];
-    }
-
-    protected function assertRouteInDoTests(array $results, string $route): void
-    {
-        $this->assertArrayHasKey($route, $results['results'] ?? [], "/do_tests does not run {$route}");
-        $this->assertTestPassed($results['results'][$route], $route);
     }
 }

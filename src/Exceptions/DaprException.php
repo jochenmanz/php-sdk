@@ -81,7 +81,7 @@ class DaprException extends RuntimeException implements DaprThrowable
     }
 
     /**
-     * Shows the cause as text only: Guzzle's exceptions hold the request, and with it the API token.
+     * Shows the cause as text only: an exception may hold the request, and with it the API token.
      *
      * @return array<string, mixed>
      */

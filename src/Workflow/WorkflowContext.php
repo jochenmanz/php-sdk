@@ -30,20 +30,7 @@ use Dapr\Workflow\Internal\Worker\JsonPayload;
  * - Use getRandomId() instead of random_int(), uniqid(), or rand()
  * - Never call non-deterministic PHP functions directly in orchestrator code
  *
- * Sequence IDs and composites:
- * - Sequence IDs are allocated only by `callActivity()`, `callChildWorkflow()`, `scheduleNewWorkflow()`, `createTimer()`,
- *   timed `waitForExternalEvent()` calls, completions, and retry-chain transitions (each retry
- *   allocates one ID for its timer and one for the next attempt). `whenAll()` and `whenAny()`
- *   allocate none.
- * - When a workflow waits for a task, the executor resolves every task in its tree in ascending
- *   history position, never by array position, unordered iteration, wall-clock time, or randomness.
- *   Events are claimed in depth-first child order.
- * - All time inputs come from history. Whether an external event had already arrived when a timed
- *   wait began is determined solely by history order (comparing the event against the wait's
- *   sequence ID), so replays allocate identical IDs.
- * - History is append-only: IDs allocated in earlier turns remain identical on every replay.
- * - Predicates and orchestrator code must be pure functions of their inputs and history-derived
- *   values.
+ * Predicates, such as the `handle` of a RetryPolicy, run again on every replay too.
  */
 // @mago-expect lint:too-many-methods — workflow authoring APIs are exposed through this context
 final class WorkflowContext
@@ -61,9 +48,6 @@ final class WorkflowContext
         get => $this->executor->replay;
     }
 
-    /**
-     * Get the workflow instance ID.
-     */
     public function getInstanceId(): string
     {
         return $this->instanceId;
@@ -141,7 +125,7 @@ final class WorkflowContext
     }
 
     /**
-     * Call an activity by name and return its result.
+     * Start an activity by name, without waiting for it.
      *
      * {@see Task::await()} of the returned task waits for the result. A failed activity throws TaskFailedException into the orchestrator.
      *
@@ -186,10 +170,10 @@ final class WorkflowContext
     }
 
     /**
-     * Call a child workflow and wait for its result.
+     * Start a child workflow by name, without waiting for it.
      *
-     * The child instance ID is generated deterministically when omitted. A failed child throws
-     * TaskFailedException into the orchestrator.
+     * {@see Task::await()} of the returned task waits for the result. The child instance ID is generated
+     * deterministically when omitted. A failed child throws TaskFailedException into the orchestrator.
      *
      * With a retry policy, a failed child is retried as a new child instance on a durable timer
      * until an attempt succeeds or the policy gives up, and the task then fails with the last

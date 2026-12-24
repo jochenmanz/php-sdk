@@ -24,9 +24,6 @@ final readonly class ActivityContext
         private array $propagatedHistory = [],
     ) {}
 
-    /**
-     * Get the activity name.
-     */
     public function getActivityName(): string
     {
         return $this->activityName;

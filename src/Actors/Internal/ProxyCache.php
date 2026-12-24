@@ -126,7 +126,7 @@ final readonly class ProxyCache
     {
         return new CacheFailure(
             "Cannot write actor proxy classes to '{$directory}'. Use a trusted, writable directory, pass another directory to "
-            . 'ActorProxy, or generate the proxies ahead of time with ProxyClass::warm().',
+            . 'ActorProxy, or generate the proxies ahead of time with `cache:warmup` (Symfony) or `dapr:proxies` (Laravel).',
         );
     }
 }

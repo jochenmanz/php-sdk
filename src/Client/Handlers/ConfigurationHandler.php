@@ -175,7 +175,6 @@ final class ConfigurationHandler
     private static function query(array $keys, array $metadata): string
     {
         $query = ['key' => array_map(strval(...), array_values($keys))];
-        $metadata = array_map(static fn(string|int|float|bool|null $value): string => (string) $value, $metadata);
 
         return Query::build($query + MetadataQuery::from($metadata), PHP_QUERY_RFC3986);
     }

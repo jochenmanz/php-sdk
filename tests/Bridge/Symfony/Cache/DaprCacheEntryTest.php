@@ -99,11 +99,15 @@ final class DaprCacheEntryTest extends TestCase
         yield 'without value' => [['expiration' => null]];
         yield 'expiration is text' => [['value' => 'stale', 'expiration' => '1']];
         yield 'expired' => [self::entry(serialize('a'), 946684800)];
+        yield 'expired entry of version 1' => [['value' => 'a', 'expiration' => 946684800]];
         yield 'unknown codec' => [['codec' => 2] + self::entry(serialize('a'))];
         yield 'invalid base64' => [['value' => '***'] + self::entry('')];
         yield 'object' => [self::entry(serialize(new CacheHook()))];
         yield 'object in the wrapper of Symfony' => [
             self::entry("O:1:\"\xA9\":1:{s:6:\"\x00\x00\x00\x00\x00\x00\";" . serialize(new CacheHook()) . '}'),
+        ];
+        yield 'enum as a tag in the wrapper of Symfony' => [
+            self::entry("O:1:\"\xA9\":2:{s:6:\"\x00\x00\x00\x00\x80\x00\";i:5;i:0;" . serialize(CacheStage::Ready) . '}'),
         ];
         yield 'broken wrapper of Symfony' => [self::entry("O:1:\"\xA9\":0:{}")];
         yield 'nested enum' => [self::entry(serialize(['stage' => CacheStage::Ready]))];

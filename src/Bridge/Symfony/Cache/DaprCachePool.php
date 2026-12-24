@@ -19,6 +19,7 @@ final class DaprCachePool extends AbstractAdapter
 
     /**
      * @param ?string $serializationKey signs the entries, which allows objects in them
+     * @param int $defaultLifetime seconds until an entry without an expiry of its own expires, `0` for never
      */
     public function __construct(
         private readonly StateHandler $state,
@@ -26,8 +27,9 @@ final class DaprCachePool extends AbstractAdapter
         private readonly string $prefix = 'cache:',
         #[\SensitiveParameter]
         ?string $serializationKey = null,
+        int $defaultLifetime = 0,
     ) {
-        parent::__construct();
+        parent::__construct('', $defaultLifetime);
         $this->envelope = new CacheEnvelope($storeName, $prefix, $serializationKey);
     }
 
@@ -40,7 +42,7 @@ final class DaprCachePool extends AbstractAdapter
     protected function doFetch(array $ids): \Generator
     {
         /** @var string $id */
-        foreach ($ids as $id) {
+        foreach (array_unique($ids) as $id) {
             $entry = $this->envelope->decode($id, $this->state->get($this->storeName, $this->prefix . $id)->value);
             if ($entry !== null) {
                 yield $id => $entry['value'];

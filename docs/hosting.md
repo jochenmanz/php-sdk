@@ -369,6 +369,8 @@ framework:
 
 - A cache that cannot be reached does not fail your page: reads are misses, writes return `false`, and the log gets a warning. A sidecar
   that hangs costs the `timeout` of the client for each call, so set a short one.
+- Entries stay for ever unless they expire. Call `expiresAfter()`, or set `$defaultLifetime` where you define the service `DaprCachePool`:
+  Symfony ignores the `default_lifetime` of a pool on top when you call `get()`.
 - Scalars and arrays work at once. To cache objects, pass a `$serializationKey`, which signs them.
 - `save()` returns `false` for a value that contains more than 100,000 arrays and objects, or that nests them deeper than 128
   levels.

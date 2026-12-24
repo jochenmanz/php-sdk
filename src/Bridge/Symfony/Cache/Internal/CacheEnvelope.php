@@ -69,6 +69,14 @@ final readonly class CacheEnvelope
     }
 
     /**
+     * What the wrapper adds, such as the tags.
+     */
+    private static function metadata(mixed $value): mixed
+    {
+        return is_object($value) && $value::class === self::WRAPPER ? $value->metadata : null;
+    }
+
+    /**
      * @return array{value: mixed}|null `null` if the entry is absent, expired, malformed, unauthenticated or corrupt
      */
     public function decode(string $key, mixed $payload): ?array
@@ -186,7 +194,7 @@ final readonly class CacheEnvelope
             $refused = $this->serializationKey === null
                 ? is_object(...)
                 : static fn(mixed $node): bool => $node instanceof \__PHP_Incomplete_Class;
-            if (ValueGraph::any(self::content($value), $refused)) {
+            if (ValueGraph::any(self::content($value), $refused) || ValueGraph::any(self::metadata($value), $refused)) {
                 throw new \UnexpectedValueException('Unsupported object in cache value');
             }
 

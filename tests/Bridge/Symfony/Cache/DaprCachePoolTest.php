@@ -148,6 +148,25 @@ final class DaprCachePoolTest extends TestCase
         self::assertArrayNotHasKey('metadata', $this->requests('POST')[1]->json()[0]);
     }
 
+    public function testAPoolCanGiveItsEntriesADefaultLifetime(): void
+    {
+        $pool = new DaprCachePool($this->sidecar->client()->state, defaultLifetime: 60);
+
+        $pool->get('price', static fn(): int => 5);
+
+        self::assertSame(['ttlInSeconds' => '60'], $this->requests('POST')[0]->json()[0]['metadata']);
+    }
+
+    public function testAKeyThatIsAskedForTwiceDoesNotHideTheOthers(): void
+    {
+        $this->pool->get('a', static fn(): int => 1);
+        $this->pool->get('b', static fn(): int => 2);
+
+        $items = iterator_to_array($this->pool->getItems(['a', 'a', 'b']));
+
+        self::assertSame(['a' => 1, 'b' => 2], array_map(static fn(ItemInterface $item): mixed => $item->get(), $items));
+    }
+
     public function testAnEntryThatHasExpiredAlreadyIsDeletedInsteadOfStoredForEver(): void
     {
         self::assertTrue($this->pool->save($this->pool->getItem('price')->set(5)->expiresAfter(-5)));

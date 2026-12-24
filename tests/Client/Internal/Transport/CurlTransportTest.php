@@ -506,14 +506,17 @@ final class CurlTransportTest extends TestCase
     public function testAnAnswerKeepsNoMemoryAfterItsCall(): void
     {
         $state = new StateHandler($this->transport());
-        $state->get('s', 'ok');
+        $calls = function () use ($state): void {
+            for ($i = 0; $i < 30; ++$i) {
+                $state->get('s', 'ok');
+                $this->transport()->request('GET', '/v1.0/ok', ['stream' => true])->wait()->getBody()->read(2);
+            }
+        };
+        $calls(); // loads the classes and fills the buffers that stay
         gc_collect_cycles();
         gc_disable();
         $before = memory_get_usage();
-        for ($i = 0; $i < 30; ++$i) {
-            $state->get('s', 'ok');
-            $this->transport()->request('GET', '/v1.0/ok', ['stream' => true])->wait()->getBody()->read(2);
-        }
+        $calls();
         $after = memory_get_usage();
         gc_enable();
 

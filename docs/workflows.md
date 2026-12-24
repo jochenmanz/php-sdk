@@ -19,10 +19,10 @@ use Dapr\Workflow\WorkflowContext;
 use Dapr\Workflow\WorkflowWorker;
 
 $registry = new Registry()
-    ->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
-        $receipt = yield $ctx->callActivity('Charge', $order);
-        yield $ctx->createTimer(10); // seconds in which the customer may cancel
-        yield $ctx->callActivity('Ship', ['order' => $order, 'receipt' => $receipt]);
+    ->workflow('Checkout', static function (WorkflowContext $ctx, array $order): string {
+        $receipt = $ctx->callActivity('Charge', $order)->await();
+        $ctx->createTimer(10)->await(); // seconds in which the customer may cancel
+        $ctx->callActivity('Ship', ['order' => $order, 'receipt' => $receipt])->await();
 
         return $receipt;
     })
@@ -34,7 +34,7 @@ $registry = new Registry()
 WorkflowWorker::inProcess($registry)->run(); // until SIGTERM or SIGINT, or stop()
 ```
 
-The workflow is a generator. Each `yield` waits for a step and returns its result.
+The workflow is an ordinary function. `callActivity()` asks for a step, and `await()` waits for it and returns its result.
 
 Start the worker with its sidecar. It needs no web server and no `--app-port`:
 
@@ -68,33 +68,34 @@ Inputs and results travel as JSON: arrays stay arrays, and an object arrives as 
 
 ## Typed results
 
-Name the class of a result with `as`, as in [the client](client.md#typed-values). To let your editor and static analysis know the
-type too, write `yield from` and `await()` instead of `yield`:
+Name the class of a result with `as`, as in [the client](client.md#typed-values). Your editor and static analysis then know the
+type too:
 
 ```php
-$receipt = yield from $ctx->callActivity('Charge', $order, as: Receipt::class)->await(); // Receipt|null
+$receipt = $ctx->callActivity('Charge', $order, as: Receipt::class)->await(); // Receipt|null
 ```
 
 - `callActivity()`, `callChildWorkflow()` and `waitForExternalEvent()` accept `as`. An activity reads its input with
   `$ctx->getInput(Order::class)`, and `$client->workflow->getState($id)->getOutput(Receipt::class)` reads the output of the workflow.
-- `yield` and `yield from … ->await()` do the same when the workflow runs, and you can mix them. PHP gives every `yield` in a function the same
-  type, so analysis sees `mixed` there. `$task->getResult()` has the right type after either of them.
 - A result that is `null` stays `null`. Any other that does not fit throws an `InvalidArgumentException` into the workflow. The step
   is not retried, because it succeeded.
-- You can add, change or remove `as` and `await()` while instances are running, as long as the workflow
+- You can add, change or remove `as` while instances are running, as long as the workflow
   [takes the same steps](#rules-for-workflow-code) afterwards.
 
 ## Rules for workflow code
 
 Dapr does not store the variables of your function. To continue a workflow, the worker **runs the function again from the
-start** and gives each `yield` the result that was recorded. So the function must do the same every time:
+start**, and each `await()` returns the result that was recorded. So the function must do the same every time:
 
 1. **No side effects and nothing that changes.** No clock, random numbers, environment variables, files, database or network, not
    even in `finally`. Do this in activities.
 2. **Take time and IDs from the context:** `$ctx->getCurrentDateTime()` and `$ctx->getRandomId('order')`. Every call of
    `getRandomId()` returns another ID, and the same one when the function runs again.
 3. **Decide only by the input and by results** of steps.
-4. **Do not reorder, rename or remove steps** while instances are running, or they fail with a
+4. **Wait only with `await()`, in the workflow function or a function that it calls.** It does not work inside `Concurrent::all()`,
+   `Amp\async()` or another fiber; use [`whenAll()`](#several-steps-at-the-same-time). Nothing else may suspend the workflow,
+   such as `Amp\delay()`. The workflow fails otherwise, even if it catches the error.
+5. **Do not reorder, rename or remove steps** while instances are running, or they fail with a
    `NonDeterministicWorkflowException`. See [Changing a workflow](#changing-a-workflow).
 
 An activity may do anything. Dapr runs it **at least once**: if the worker crashes after the work but before the confirmation, the
@@ -270,7 +271,7 @@ A workflow can wait for something from outside, such as an approval:
 use Dapr\Workflow\ExternalEventTimeoutException;
 
 try {
-    $approval = yield $ctx->waitForExternalEvent('approved', timeoutSeconds: 3600);
+    $approval = $ctx->waitForExternalEvent('approved', timeoutSeconds: 3600)->await();
 } catch (ExternalEventTimeoutException) {
     return 'nobody answered';
 }
@@ -281,7 +282,7 @@ case. An event that arrives before the workflow waits for it is kept.
 
 ## Several steps at the same time
 
-A method such as `callActivity()` schedules the work at once and returns a `Task`. `yield` waits for it. So schedule several
+A method such as `callActivity()` schedules the work at once and returns a `Task`. `await()` waits for it. So schedule several
 tasks first, and wait for all of them, or for the first:
 
 ```php
@@ -289,11 +290,11 @@ $tasks = [];
 foreach ($input['orders'] as $id => $order) {
     $tasks[$id] = $ctx->callActivity('Ship', $order);
 }
-$receipts = yield $ctx->whenAll($tasks); // ['A-1' => ..., 'B-7' => ...]
+$receipts = $ctx->whenAll($tasks)->await(); // ['A-1' => ..., 'B-7' => ...]
 
 $approval = $ctx->waitForExternalEvent('approved');
 $deadline = $ctx->createTimer(3600);
-$winner = yield $ctx->whenAny([$approval, $deadline]);
+$winner = $ctx->whenAny([$approval, $deadline])->await();
 if ($winner === $deadline) {
     // timed out
 } else {
@@ -303,7 +304,7 @@ if ($winner === $deadline) {
 
 - `whenAll()` returns the results under the keys of the input. If a task fails, it throws that failure at once.
 - `whenAny()` returns the `Task` that finished first, also when it failed. `getResult()` returns its value or throws its failure.
-  The other tasks keep running, and you can still `yield` them.
+  The other tasks keep running, and you can still wait for them.
 - Both accept each other, but a task may appear only once.
 - `createTimer()` takes seconds, a `DateInterval`, or a time calculated from `$ctx->getCurrentDateTime()`.
 
@@ -315,7 +316,7 @@ A failed activity or child workflow throws a `TaskFailedException` into the work
 use Dapr\Workflow\TaskFailedException;
 
 try {
-    yield $ctx->callActivity('Charge', $order);
+    $ctx->callActivity('Charge', $order)->await();
 } catch (TaskFailedException $e) {
     $declined = $e->errorType === CardDeclined::class; // also errorMessage, taskName, innerFailure
 }
@@ -337,7 +338,7 @@ $policy = new RetryPolicy(
     retryTimeout: 300,        // no new attempt after this time
     handle: static fn(TaskFailedException $e): bool => $e->errorType !== InvalidOrder::class,
 );
-$receipt = yield $ctx->callActivity('Charge', $order, retryPolicy: $policy);
+$receipt = $ctx->callActivity('Charge', $order, retryPolicy: $policy)->await();
 ```
 
 The pauses are durable: they survive a restart. `handle` decides whether a failure is worth another attempt. It is workflow code,
@@ -355,12 +356,46 @@ $registry->activity('Charge', static function (ActivityContext $ctx, array $orde
 });
 ```
 
+### Cleaning up with `finally`
+
+A `finally` block may call activities, for example to release what the workflow has reserved:
+
+```php
+$ctx->callActivity('Reserve', $order)->await();
+try {
+    $ctx->callActivity('Charge', $order)->await();
+    $ctx->callActivity('Ship', $order)->await();
+} finally {
+    $ctx->callActivity('Release', $order)->await();
+}
+```
+
+Dapr records and runs `Release` when the workflow really leaves the `try` with a result or an error. It does not after
+[`continueAsNew()`](#long-running-workflows), nor when somebody terminates the instance, so clean up before you call
+`continueAsNew()`.
+
+PHP runs the block more often than that: each time the workflow starts to wait inside the `try`, the turn ends, PHP removes the function from memory, and that runs its
+`finally` blocks. Nothing that such a run asks of Dapr is recorded, and its errors are dropped. Therefore:
+
+- **Only call steps in the block**, no other side effects. As everywhere in a workflow, they would happen several times.
+- **Expect `null`.** In such a run, `await()` returns `null` at once, whatever the type of the result says, and the rest of the
+  block runs too. `$ctx->isReplaying()` is `true`, so `if (!$ctx->isReplaying())` keeps your logs clean.
+- **Never wait in a loop there**, such as `while (!$ctx->callActivity('IsClean')->await())`. The condition cannot come true in such a
+  run. After 1,000 waits `await()` throws an error that ends the block. If the workflow catches every error and tries again,
+  PHP offers nothing to stop it but the end of the process. After 100,000 waits the SDK ends it with status 1 and names the
+  instance in the error log. It cannot stop a loop that never gets to an `await()`, so such a loop blocks the worker. Dapr delivers the turn again, so correct the workflow, or terminate the instance. Poll in an activity or in the
+  `try` instead.
+- **Do not `return` in the block.** The workflow would go on after it in such a run, although nothing is recorded any more. PHP 8.6
+  warns about it.
+- **Do not store `Fiber::getCurrent()` outside the workflow.** PHP could not remove the function then, and the block would run
+  at some later time.
+
 ## Child workflows
 
 A workflow can start another one and wait for its result. Retry policies work as for activities:
 
 ```php
-$shipment = yield $ctx->callChildWorkflow('Ship', $order, retryPolicy: new RetryPolicy(3, firstRetryInterval: 5));
+$shipment = $ctx->callChildWorkflow('Ship', $order, retryPolicy: new RetryPolicy(3, firstRetryInterval: 5))->await();
 ```
 
 Each attempt is an instance of its own, with an ID that Dapr can tell apart. If you choose the `instanceId` yourself, all
@@ -371,8 +406,8 @@ attempts share it, so leave it out when you use a retry policy.
 An activity or child workflow can run in another Dapr app, which may be written in another language:
 
 ```php
-$receipt = yield $ctx->callActivity('Charge', $order, appId: 'payments');
-$shipment = yield $ctx->callChildWorkflow('Ship', $order, appId: 'warehouse');
+$receipt = $ctx->callActivity('Charge', $order, appId: 'payments')->await();
+$shipment = $ctx->callChildWorkflow('Ship', $order, appId: 'warehouse')->await();
 ```
 
 The other app needs a workflow worker that has the activity or workflow. Results, failures and
@@ -390,19 +425,19 @@ example to ship only what was really checked:
 ```php
 use Dapr\Workflow\HistoryPropagation;
 
-$registry->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
-    yield $ctx->callActivity('CheckFraud', $order);
+$registry->workflow('Checkout', static function (WorkflowContext $ctx, array $order): mixed {
+    $ctx->callActivity('CheckFraud', $order)->await();
 
-    return yield $ctx->callChildWorkflow('Ship', $order, propagateHistory: HistoryPropagation::OwnHistory);
+    return $ctx->callChildWorkflow('Ship', $order, propagateHistory: HistoryPropagation::OwnHistory)->await();
 });
 
-$registry->workflow('Ship', static function (WorkflowContext $ctx, array $order): \Generator {
+$registry->workflow('Ship', static function (WorkflowContext $ctx, array $order): mixed {
     $caller = array_last($ctx->getPropagatedHistory()); // null when the caller shares nothing
     if ($caller?->workflowName !== 'Checkout' || $caller->completionOf('CheckFraud')?->getResult() !== 'passed') {
         throw new \RuntimeException('This order was not checked.');
     }
 
-    return yield $ctx->callActivity('Pack', $order);
+    return $ctx->callActivity('Pack', $order)->await();
 });
 ```
 
@@ -426,7 +461,7 @@ $registry->workflow('Ship', static function (WorkflowContext $ctx, array $order)
 $id = $ctx->scheduleNewWorkflow('SendNewsletter', ['issue' => 7], startAt: $ctx->getCurrentDateTime()->modify('+1 hour'));
 ```
 
-It returns the instance ID at once, so there is nothing to yield. Neither its result nor a failure comes back, and
+It returns the instance ID at once, so there is nothing to wait for. Neither its result nor a failure comes back, and
 terminating this workflow does not end it. The method also accepts `appId` and `instanceId`.
 
 In rare cases, such as a crash at the wrong moment, the workflow starts twice. If that matters, pass an `instanceId` that is unique to its purpose, such as `"invoice-{$orderId}"`.
@@ -457,8 +492,8 @@ The name of the workflow contains the name of the server, `weather`, and that of
 ```php
 use Dapr\Workflow\WorkflowContext;
 
-$registry->workflow('Forecast', static function (WorkflowContext $ctx, string $city): \Generator {
-    $result = yield $ctx->callChildWorkflow('dapr.internal.mcp.weather.CallTool.forecast', ['arguments' => ['city' => $city]]);
+$registry->workflow('Forecast', static function (WorkflowContext $ctx, string $city): string {
+    $result = $ctx->callChildWorkflow('dapr.internal.mcp.weather.CallTool.forecast', ['arguments' => ['city' => $city]])->await();
     if ($result['isError'] ?? false) {
         throw new \RuntimeException($result['content'][0]['text'] ?? 'The tool failed.');
     }
@@ -494,9 +529,9 @@ A workflow that runs forever, such as a monitor, would collect an endless histor
 input and an empty history. The instance keeps its ID, and events that were not consumed are kept:
 
 ```php
-$registry->workflow('Monitor', static function (WorkflowContext $ctx, array $target): \Generator {
-    $healthy = yield $ctx->callActivity('Check', $target);
-    yield $ctx->createTimer($healthy ? 600 : 60);
+$registry->workflow('Monitor', static function (WorkflowContext $ctx, array $target): void {
+    $healthy = $ctx->callActivity('Check', $target)->await();
+    $ctx->createTimer($healthy ? 600 : 60)->await();
     $ctx->continueAsNew($target);
 });
 ```
@@ -512,12 +547,12 @@ Activities can change freely. For the workflow itself there are two ways.
 **A patch** guards a small change:
 
 ```php
-$registry->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
+$registry->workflow('Checkout', static function (WorkflowContext $ctx, array $order): mixed {
     if ($ctx->isPatched('fraud-check')) {
-        yield $ctx->callActivity('CheckFraud', $order);
+        $ctx->callActivity('CheckFraud', $order)->await();
     }
 
-    return yield $ctx->callActivity('Charge', $order);
+    return $ctx->callActivity('Charge', $order)->await();
 });
 ```
 

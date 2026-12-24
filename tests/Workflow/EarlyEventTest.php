@@ -60,8 +60,8 @@ final class EarlyEventTest extends TestCase
     public function testEventRaisedWithTheStartOfTheWorkflowIsEarly(): void
     {
         $orchestrator = static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $seen[] = yield $ctx->waitForExternalEvent('approved', 60);
-            $seen[] = yield $ctx->callActivity('Finish');
+            $seen[] = $ctx->waitForExternalEvent('approved', 60)->await();
+            $seen[] = $ctx->callActivity('Finish')->await();
         };
         $harness = new ReplayHarness($orchestrator);
 
@@ -100,8 +100,8 @@ final class EarlyEventTest extends TestCase
     public function testTimedWaitKeepsItsTimerWhenTheEventArrivesInALaterDelivery(): void
     {
         $orchestrator = static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $seen[] = yield $ctx->waitForExternalEvent('go', 60);
-            $seen[] = yield $ctx->callActivity('Next');
+            $seen[] = $ctx->waitForExternalEvent('go', 60)->await();
+            $seen[] = $ctx->callActivity('Next')->await();
         };
         $harness = new ReplayHarness($orchestrator);
 
@@ -125,9 +125,9 @@ final class EarlyEventTest extends TestCase
     {
         // Timer 2 is a createTimer() call, recorded after the event. It must not be read as the wait's timeout.
         $orchestrator = static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            yield $ctx->callActivity('Prepare');
-            $seen[] = yield $ctx->waitForExternalEvent('approved', 60);
-            yield $ctx->createTimer(10);
+            $ctx->callActivity('Prepare')->await();
+            $seen[] = $ctx->waitForExternalEvent('approved', 60)->await();
+            $ctx->createTimer(10)->await();
             $seen[] = 'timer fired';
         };
         $harness = new ReplayHarness($orchestrator);
@@ -263,8 +263,8 @@ final class EarlyEventTest extends TestCase
     public function testEventBufferedWhileSuspendedDoesNotTurnAnExistingTimeoutIntoAnEarlyWait(): void
     {
         $orchestrator = static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $seen[] = yield $ctx->waitForExternalEvent('approved', 60);
-            $seen[] = yield $ctx->callActivity('Finish');
+            $seen[] = $ctx->waitForExternalEvent('approved', 60)->await();
+            $seen[] = $ctx->callActivity('Finish')->await();
         };
         $harness = new ReplayHarness($orchestrator);
 
@@ -285,11 +285,11 @@ final class EarlyEventTest extends TestCase
     public function testEarlyEventIsClaimedByOnlyOneOfTwoConcurrentTimedWaits(): void
     {
         $orchestrator = static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            yield $ctx->callActivity('Prepare');
+            $ctx->callActivity('Prepare')->await();
 
             $a = $ctx->waitForExternalEvent('approved', 60);
             $b = $ctx->waitForExternalEvent('approved', 60);
-            $winner = yield $ctx->whenAny([$a, $b]);
+            $winner = $ctx->whenAny([$a, $b])->await();
 
             $seen[] = [$winner === $a, $winner->getResult()];
         };
@@ -314,14 +314,14 @@ final class EarlyEventTest extends TestCase
     {
         return static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             if ($input['generation'] === 0) {
-                yield $ctx->callActivity('Prepare');
-                yield $ctx->waitForExternalEvent('approved', 60);
-                yield $ctx->callActivity('Finish');
+                $ctx->callActivity('Prepare')->await();
+                $ctx->waitForExternalEvent('approved', 60)->await();
+                $ctx->callActivity('Finish')->await();
                 $ctx->continueAsNew(['generation' => 1]);
             }
 
-            $seen[] = yield $ctx->waitForExternalEvent('approved', 60);
-            $seen[] = yield $ctx->callActivity('Second');
+            $seen[] = $ctx->waitForExternalEvent('approved', 60)->await();
+            $seen[] = $ctx->callActivity('Second')->await();
         };
     }
 
@@ -331,9 +331,9 @@ final class EarlyEventTest extends TestCase
     private function prepareWaitFinish(): callable
     {
         return static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            yield $ctx->callActivity('Prepare');
-            $seen[] = yield $ctx->waitForExternalEvent('approved', 60);
-            $seen[] = yield $ctx->callActivity('Finish');
+            $ctx->callActivity('Prepare')->await();
+            $seen[] = $ctx->waitForExternalEvent('approved', 60)->await();
+            $seen[] = $ctx->callActivity('Finish')->await();
         };
     }
 

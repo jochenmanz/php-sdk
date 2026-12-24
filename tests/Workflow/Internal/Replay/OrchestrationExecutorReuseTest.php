@@ -8,7 +8,6 @@ use Dapr\Workflow\Internal\Action\CompleteOrchestration;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
 use Dapr\Workflow\WorkflowContext;
 use DateTimeImmutable;
-use Generator;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -38,19 +37,18 @@ class OrchestrationExecutorReuseTest extends TestCase
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('wf-1');
         try {
-            $executor->execute(static function (WorkflowContext $ctx): Generator {
+            $executor->execute(static function (WorkflowContext $ctx): void {
                 $ctx->setCustomStatus('about to fail');
                 $ctx->callActivity('Charge');
                 $ctx->callActivity('Ship');
                 throw new RuntimeException('application failure');
-                yield;
             }, null);
             $this->fail('The orchestrator must fail.');
         } catch (RuntimeException) {
         }
 
-        $next = $executor->execute(static function (WorkflowContext $ctx): Generator {
-            yield $ctx->callActivity('Ship');
+        $next = $executor->execute(static function (WorkflowContext $ctx): void {
+            $ctx->callActivity('Ship')->await();
         }, null);
 
         $this->assertNull($next->customStatus);
@@ -60,11 +58,11 @@ class OrchestrationExecutorReuseTest extends TestCase
     public function testRepeatedExecutionOfTheSameHistoryGivesTheSameResult(): void
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('wf-1', 'exec-1');
-        $orchestrator = static function (WorkflowContext $ctx): Generator {
+        $orchestrator = static function (WorkflowContext $ctx): mixed {
             $ctx->setCustomStatus(['step' => 1]);
-            $first = yield $ctx->callActivity('A');
+            $first = $ctx->callActivity('A')->await();
             $timer = $ctx->createTimer(30);
-            yield $timer;
+            $timer->await();
 
             return [$first, $ctx->getRandomId('x'), $ctx->getCurrentDateTime()->format('c')];
         };

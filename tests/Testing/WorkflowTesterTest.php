@@ -16,7 +16,6 @@ use Dapr\Workflow\WorkflowStatus;
 use DateInterval;
 use DateTimeImmutable;
 use DomainException;
-use Generator;
 use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -37,11 +36,11 @@ class WorkflowTesterTest extends TestCase
 {
     public function testAWorkflowRunsUntilItWaitsAndThenToItsEnd(): void
     {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context, array $order): Generator {
-            $number = yield $context->callActivity('Echo', $order['id']);
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context, array $order): mixed {
+            $number = $context->callActivity('Echo', $order['id'])->await();
             $context->setCustomStatus('waiting');
-            $by = yield $context->waitForExternalEvent('approved');
-            yield $context->createTimer(3600);
+            $by = $context->waitForExternalEvent('approved')->await();
+            $context->createTimer(3600)->await();
 
             return new TestedReceipt("{$number}-{$by}", $context->getCurrentDateTime());
         }), new DateTimeImmutable('2026-01-01T00:00:00Z'));
@@ -62,7 +61,7 @@ class WorkflowTesterTest extends TestCase
     public function testOneResumeEndsASuspensionThatWasRequestedTwice(): void
     {
         $tester = new WorkflowTester(self::registry(
-            static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go'),
+            static fn(WorkflowContext $context) => $context->waitForExternalEvent('go')->await(),
         ));
         $workflow = $tester->start('W')->suspend()->suspend()->raiseEvent('go', 'on')->resume();
 
@@ -73,9 +72,9 @@ class WorkflowTesterTest extends TestCase
     public function testFakesReplaceActivitiesAndWorkflows(): void
     {
         $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => [
-            yield $context->callActivity('Echo', 'real'),
-            yield $context->callActivity('Charge', 5, appId: 'payments'),
-            yield $context->callChildWorkflow('Ship', 'x'),
+            $context->callActivity('Echo', 'real')->await(),
+            $context->callActivity('Charge', 5, appId: 'payments')->await(),
+            $context->callChildWorkflow('Ship', 'x')->await(),
         ]))
             ->fakeActivity('Echo', static fn(ActivityContext $context, string $input): string => "fake {$input}")
             ->fakeActivity('Charge', static fn(): string => 'charged')
@@ -89,12 +88,12 @@ class WorkflowTesterTest extends TestCase
 
     public function testAStepReturnsTheTypeThatTheWorkflowNames(): void
     {
-        $workflow = static function (WorkflowContext $context): Generator {
+        $workflow = static function (WorkflowContext $context): mixed {
             $issued = $context->callActivity('Issue', as: TestedReceipt::class);
-            $first = yield from $issued->await();
+            $first = $issued->await();
             $event = $context->waitForExternalEvent('paid', as: DateTimeImmutable::class);
-            ['paid' => $paid] = yield $context->whenAll(['paid' => $event, 'again' => $issued]);
-            $nothing = yield $context->callActivity('Nothing', as: TestedReceipt::class);
+            ['paid' => $paid] = $context->whenAll(['paid' => $event, 'again' => $issued])->await();
+            $nothing = $context->callActivity('Nothing', as: TestedReceipt::class)->await();
 
             return [$first instanceof TestedReceipt, $first === $issued->getResult(), $paid->format('Y'), $nothing];
         };
@@ -107,9 +106,9 @@ class WorkflowTesterTest extends TestCase
 
     public function testAResultOfAnotherTypeIsThrownIntoTheWorkflow(): void
     {
-        $workflow = static function (WorkflowContext $context): Generator {
+        $workflow = static function (WorkflowContext $context): mixed {
             try {
-                return yield $context->callActivity('Echo', 'text', new RetryPolicy(3, 1), as: TestedReceipt::class);
+                return $context->callActivity('Echo', 'text', new RetryPolicy(3, 1), as: TestedReceipt::class)->await();
             } catch (InvalidArgumentException) {
                 return 'handled';
             }
@@ -122,11 +121,11 @@ class WorkflowTesterTest extends TestCase
 
     public function testAnUnknownTypeSchedulesNothing(): void
     {
-        $workflow = static function (WorkflowContext $context): Generator {
+        $workflow = static function (WorkflowContext $context): mixed {
             try {
-                yield $context->callActivity('Echo', 1, as: 'Mistyped');
+                $context->callActivity('Echo', 1, as: 'Mistyped')->await();
             } catch (InvalidArgumentException) {
-                return yield $context->callActivity('Echo', 2);
+                return $context->callActivity('Echo', 2)->await();
             }
         };
         $tester = new WorkflowTester(self::registry($workflow));
@@ -138,10 +137,10 @@ class WorkflowTesterTest extends TestCase
     public function testRetriesWaitForTheirTimers(): void
     {
         $attempts = 0;
-        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => yield $context->callActivity(
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->callActivity(
             'Flaky',
             retryPolicy: new RetryPolicy(3, 60),
-        )))->fakeActivity('Flaky', static function () use (&$attempts): string {
+        )->await()))->fakeActivity('Flaky', static function () use (&$attempts): string {
             return ++$attempts < 3 ? throw new RuntimeException('not yet') : 'third';
         });
         $workflow = $tester->start('W');
@@ -153,13 +152,13 @@ class WorkflowTesterTest extends TestCase
 
     public function testFailuresReachTheParentAndTheTest(): void
     {
-        $registry = self::registry(static function (WorkflowContext $context): Generator {
+        $registry = self::registry(static function (WorkflowContext $context): void {
             try {
-                yield $context->callChildWorkflow('Child');
+                $context->callChildWorkflow('Child')->await();
             } catch (TaskFailedException $failure) {
                 throw new DomainException("child: {$failure->errorMessage}");
             }
-        })->workflow('Child', static fn(WorkflowContext $context) => yield $context->callActivity('Missing'));
+        })->workflow('Child', static fn(WorkflowContext $context) => $context->callActivity('Missing')->await());
         $workflow = new WorkflowTester($registry)->start('W');
 
         self::assertSame(WorkflowStatus::Failed, $workflow->status());
@@ -171,9 +170,9 @@ class WorkflowTesterTest extends TestCase
 
     public function testAnEventWaitTimesOut(): void
     {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): mixed {
             try {
-                return yield $context->waitForExternalEvent('go', timeoutSeconds: 10);
+                return $context->waitForExternalEvent('go', timeoutSeconds: 10)->await();
             } catch (ExternalEventTimeoutException) {
                 return 'late';
             }
@@ -185,7 +184,7 @@ class WorkflowTesterTest extends TestCase
 
     public function testFinishExplainsWhatIsMissing(): void
     {
-        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go')));
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->waitForExternalEvent('go')->await()));
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Does it wait for an event?');
@@ -194,7 +193,7 @@ class WorkflowTesterTest extends TestCase
 
     public function testSuspensionHoldsTheWorkflowBack(): void
     {
-        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go')));
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->waitForExternalEvent('go')->await()));
         $workflow = $tester->start('W')->suspend()->raiseEvent('go', 1);
         self::assertSame(WorkflowStatus::Suspended, $workflow->status());
 
@@ -205,10 +204,10 @@ class WorkflowTesterTest extends TestCase
 
     public function testTerminationIncludesChildWorkflows(): void
     {
-        $registry = self::registry(static function (WorkflowContext $context): Generator {
+        $registry = self::registry(static function (WorkflowContext $context): void {
             $context->scheduleNewWorkflow('Waiting', instanceId: 'free');
-            yield $context->callChildWorkflow('Waiting', instanceId: 'child');
-        })->workflow('Waiting', static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go'));
+            $context->callChildWorkflow('Waiting', instanceId: 'child')->await();
+        })->workflow('Waiting', static fn(WorkflowContext $context) => $context->waitForExternalEvent('go')->await());
         $tester = new WorkflowTester($registry);
         $tester->start('W', instanceId: 'parent')->terminate();
 
@@ -221,9 +220,9 @@ class WorkflowTesterTest extends TestCase
 
     public function testContinueAsNewKeepsEventsAndStartedWorkflows(): void
     {
-        $registry = self::registry(static function (WorkflowContext $context, int $round): Generator {
+        $registry = self::registry(static function (WorkflowContext $context, int $round): mixed {
             $context->scheduleNewWorkflow('Log', $round);
-            $event = yield $context->waitForExternalEvent('next');
+            $event = $context->waitForExternalEvent('next')->await();
             if ($round < 3) {
                 $context->continueAsNew($round + 1);
             }
@@ -254,15 +253,15 @@ class WorkflowTesterTest extends TestCase
 
     public function testADeploymentReachesRunningWorkflows(): void
     {
-        $wait = static fn(string $activity): Closure => static function (WorkflowContext $context) use ($activity): Generator {
-            yield $context->waitForExternalEvent('go');
+        $wait = static fn(string $activity): Closure => static function (WorkflowContext $context) use ($activity): mixed {
+            $context->waitForExternalEvent('go')->await();
 
-            return yield $context->callActivity('Echo', $activity);
+            return $context->callActivity('Echo', $activity)->await();
         };
-        $patched = static function (WorkflowContext $context) use ($wait): Generator {
-            yield $context->waitForExternalEvent('go');
+        $patched = static function (WorkflowContext $context) use ($wait): mixed {
+            $context->waitForExternalEvent('go')->await();
 
-            return yield $context->callActivity('Echo', $context->isPatched('new') ? 'new' : 'old');
+            return $context->callActivity('Echo', $context->isPatched('new') ? 'new' : 'old')->await();
         };
         $tester = new WorkflowTester(self::registry($wait('old')));
         $workflow = $tester->start('W');
@@ -281,11 +280,11 @@ class WorkflowTesterTest extends TestCase
 
     public function testARemovedPatchStallsTheWorkflow(): void
     {
-        $code = static fn(bool $isPatched): Registry => self::registry(static function (WorkflowContext $context) use ($isPatched): Generator {
+        $code = static fn(bool $isPatched): Registry => self::registry(static function (WorkflowContext $context) use ($isPatched): void {
             if ($isPatched) {
                 $context->isPatched('new');
             }
-            yield $context->waitForExternalEvent('go');
+            $context->waitForExternalEvent('go')->await();
         });
         $tester = new WorkflowTester($code(true));
         $workflow = $tester->start('W');
@@ -299,9 +298,9 @@ class WorkflowTesterTest extends TestCase
     public function testCodeThatIsNotDeterministicFails(): void
     {
         $runs = 0;
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context) use (&$runs): Generator {
-            yield $context->callActivity('Echo', 'a');
-            $runs++ === 0 ? yield $context->callActivity('Echo', 'b') : yield $context->createTimer(1);
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context) use (&$runs): void {
+            $context->callActivity('Echo', 'a')->await();
+            $runs++ === 0 ? $context->callActivity('Echo', 'b')->await() : $context->createTimer(1)->await();
         }));
 
         self::assertStringContainsString('NonDeterministic', (string) $tester->start('W')->failure()?->errorType);
@@ -309,17 +308,17 @@ class WorkflowTesterTest extends TestCase
 
     public function testResultsOfAnEarlierGenerationAreDropped(): void
     {
-        $registry = self::registry(static function (WorkflowContext $context, int $round): Generator {
+        $registry = self::registry(static function (WorkflowContext $context, int $round): mixed {
             $echo = array_map(static fn(string $name) => $context->callActivity('Echo', "{$name}{$round}"), ['a', 'b']);
             $child = $context->callChildWorkflow('Slow', $round, instanceId: "slow-{$round}");
             if ($round === 1) {
-                yield $context->whenAny($echo);
+                $context->whenAny($echo)->await();
                 $context->continueAsNew(2);
             }
 
-            return [...yield $context->whenAll($echo), yield $child];
-        })->workflow('Slow', static function (WorkflowContext $context, int $round): Generator {
-            yield $context->createTimer(60 * $round);
+            return [...$context->whenAll($echo)->await(), $child->await()];
+        })->workflow('Slow', static function (WorkflowContext $context, int $round): mixed {
+            $context->createTimer(60 * $round)->await();
 
             return "slow {$round}";
         });
@@ -330,9 +329,9 @@ class WorkflowTesterTest extends TestCase
 
     public function testAFailedAssertionInAFakeFailsTheTest(): void
     {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): mixed {
             try {
-                yield $context->callActivity('Charge', 5);
+                $context->callActivity('Charge', 5)->await();
             } catch (TaskFailedException) {
                 return 'refunded';
             }
@@ -346,14 +345,14 @@ class WorkflowTesterTest extends TestCase
 
     public function testAFailedAssertionInAFakeWorkflowWithStepsFailsTheTest(): void
     {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): mixed {
             try {
-                yield $context->callChildWorkflow('Child');
+                $context->callChildWorkflow('Child')->await();
             } catch (TaskFailedException) {
                 return 'handled';
             }
-        }))->fakeWorkflow('Child', static function (WorkflowContext $context): Generator {
-            self::assertSame('other', yield $context->callActivity('Echo', 'log'));
+        }))->fakeWorkflow('Child', static function (WorkflowContext $context): void {
+            self::assertSame('other', $context->callActivity('Echo', 'log')->await());
         });
 
         $this->expectException(\PHPUnit\Framework\ExpectationFailedException::class);
@@ -362,9 +361,9 @@ class WorkflowTesterTest extends TestCase
 
     public function testEveryAppHasItsOwnInstanceIds(): void
     {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
-            return yield $context->callChildWorkflow('Remote', instanceId: $context->getInstanceId(), appId: 'shop');
-        }))->fakeWorkflow('Remote', static fn(WorkflowContext $context) => yield $context->callActivity('Pack'))
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): mixed {
+            return $context->callChildWorkflow('Remote', instanceId: $context->getInstanceId(), appId: 'shop')->await();
+        }))->fakeWorkflow('Remote', static fn(WorkflowContext $context) => $context->callActivity('Pack')->await())
             ->fakeActivity('Pack', static fn(): string => 'packed');
 
         self::assertSame('packed', $tester->start('W', instanceId: 'order-1')->output());
@@ -374,7 +373,7 @@ class WorkflowTesterTest extends TestCase
 
     public function testAnAutomaticInstanceIdIsNeverInUse(): void
     {
-        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go')));
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->waitForExternalEvent('go')->await()));
         $tester->start('W', instanceId: 'workflow-2');
 
         self::assertSame('workflow-3', $tester->start('W')->id);
@@ -383,7 +382,7 @@ class WorkflowTesterTest extends TestCase
     public function testEveryExecutionHasItsOwnIdempotencyKeys(): void
     {
         $keys = [];
-        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => yield $context->callActivity('Key')))
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->callActivity('Key')->await()))
             ->fakeActivity('Key', static function (ActivityContext $context) use (&$keys): void {
                 $keys[] = $context->getTaskExecutionId();
             });
@@ -395,10 +394,10 @@ class WorkflowTesterTest extends TestCase
 
     public function testAFakeMayRaiseAnEvent(): void
     {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
-            yield $context->whenAll([$context->callActivity('Ask'), $context->callActivity('Echo', 'log')]);
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): mixed {
+            $context->whenAll([$context->callActivity('Ask'), $context->callActivity('Echo', 'log')])->await();
 
-            return yield $context->waitForExternalEvent('approved');
+            return $context->waitForExternalEvent('approved')->await();
         }));
         $tester->fakeActivity('Ask', static function () use ($tester): void {
             $tester->instances('W')[0]->raiseEvent('approved', 'yes');
@@ -410,15 +409,15 @@ class WorkflowTesterTest extends TestCase
 
     public function testAnInstanceIdInUseFailsTheChildButNotTheStart(): void
     {
-        $registry = self::registry(static function (WorkflowContext $context): Generator {
+        $registry = self::registry(static function (WorkflowContext $context): mixed {
             $context->scheduleNewWorkflow('Waiting', instanceId: 'taken');
             $context->scheduleNewWorkflow('Waiting', instanceId: 'taken');
             try {
-                yield $context->callChildWorkflow('Waiting', instanceId: 'taken');
+                $context->callChildWorkflow('Waiting', instanceId: 'taken')->await();
             } catch (TaskFailedException $failure) {
                 return $failure->errorType;
             }
-        })->workflow('Waiting', static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go'));
+        })->workflow('Waiting', static fn(WorkflowContext $context) => $context->waitForExternalEvent('go')->await());
         $tester = new WorkflowTester($registry);
 
         self::assertSame('WorkflowInstanceAlreadyExists', $tester->start('W')->output());
@@ -431,7 +430,7 @@ class WorkflowTesterTest extends TestCase
         $registry = self::registry(static fn(WorkflowContext $context): string => $context->scheduleNewWorkflow(
             'Later',
             startAt: $context->getCurrentDateTime()->modify('+1 hour'),
-        ))->workflow('Later', static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go'));
+        ))->workflow('Later', static fn(WorkflowContext $context) => $context->waitForExternalEvent('go')->await());
         $tester = new WorkflowTester($registry);
         $tester->start('W');
 
@@ -441,11 +440,11 @@ class WorkflowTesterTest extends TestCase
 
     public function testAStalledWorkflowRejectsEventsButMayContinueAsNew(): void
     {
-        $code = static fn(bool $isPatched): Registry => self::registry(static function (WorkflowContext $context, int $round) use ($isPatched): Generator {
+        $code = static fn(bool $isPatched): Registry => self::registry(static function (WorkflowContext $context, int $round) use ($isPatched): mixed {
             if ($isPatched) {
                 $context->isPatched('new');
             }
-            $event = yield $context->waitForExternalEvent('next');
+            $event = $context->waitForExternalEvent('next')->await();
             if ($event === 'again') {
                 $context->continueAsNew($round + 1);
             }
@@ -464,7 +463,7 @@ class WorkflowTesterTest extends TestCase
 
     public function testACallToAnotherAppNeedsAFake(): void
     {
-        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => yield $context->callActivity('Echo', appId: 'shop')));
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->callActivity('Echo', appId: 'shop')->await()));
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage("Activity 'Echo' runs in the app 'shop'");
@@ -479,9 +478,9 @@ class WorkflowTesterTest extends TestCase
 
     public function testALargeFanOutIsFast(): void
     {
-        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => count(yield $context->whenAll(
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => count($context->whenAll(
             array_map(static fn(int $id) => $context->callActivity('Echo', $id), range(1, 400)),
-        ))));
+        )->await())));
         $began = hrtime(true);
 
         self::assertSame(400, $tester->start('W')->output());

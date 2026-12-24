@@ -26,9 +26,9 @@ class ReplayHarnessTest extends TestCase
     public function testSequentialActivitiesReplayStably(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $a = yield $ctx->callActivity('A', $input);
+            $a = $ctx->callActivity('A', $input)->await();
             $seen[] = [$a, $ctx->getCurrentDateTime()->format('H:i')];
-            $b = yield $ctx->callActivity('B', $a);
+            $b = $ctx->callActivity('B', $a)->await();
             $seen[] = [$b, $ctx->getCurrentDateTime()->format('H:i')];
 
             return [$a, $b];
@@ -49,9 +49,9 @@ class ReplayHarnessTest extends TestCase
     public function testTimerReplaysStably(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            yield $ctx->createTimer(30);
+            $ctx->createTimer(30)->await();
             $seen[] = $ctx->getCurrentDateTime()->format('H:i:s');
-            yield $ctx->callActivity('After');
+            $ctx->callActivity('After')->await();
         });
 
         $first = $harness->turn();
@@ -89,9 +89,9 @@ class ReplayHarnessTest extends TestCase
     public function testEventThatArrivedInAnEarlierTurnIsConsumedWithoutAMismatch(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            yield $ctx->callActivity('A');
+            $ctx->callActivity('A')->await();
             // The event is already in history when this wait starts, so no timeout timer is created.
-            $seen[] = yield $ctx->waitForExternalEvent('approved', 60);
+            $seen[] = $ctx->waitForExternalEvent('approved', 60)->await();
 
             return 'done';
         });
@@ -132,7 +132,7 @@ class ReplayHarnessTest extends TestCase
     public function testChildWorkflowReplaysStably(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $seen[] = yield $ctx->callChildWorkflow('Child', ['n' => 1]);
+            $seen[] = $ctx->callChildWorkflow('Child', ['n' => 1])->await();
 
             return 'done';
         });
@@ -148,8 +148,8 @@ class ReplayHarnessTest extends TestCase
     public function testSuspendAndResumeReplayStably(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $seen[] = yield $ctx->callActivity('A');
-            yield $ctx->callActivity('B');
+            $seen[] = $ctx->callActivity('A')->await();
+            $ctx->callActivity('B')->await();
         });
 
         $harness->turn();
@@ -167,7 +167,7 @@ class ReplayHarnessTest extends TestCase
         $run = 0;
         $harness = new ReplayHarness(static function (WorkflowContext $ctx) use (&$run) {
             // First execution calls an activity; every replay creates a timer at the same ID.
-            yield $run++ === 0 ? $ctx->callActivity('A') : $ctx->createTimer(5);
+            ($run++ === 0 ? $ctx->callActivity('A') : $ctx->createTimer(5))->await();
         });
         $harness->turn();
 
@@ -183,7 +183,7 @@ class ReplayHarnessTest extends TestCase
             &$run,
         ) {
             $seen[] = $run++;
-            yield $ctx->callActivity('A');
+            $ctx->callActivity('A')->await();
         });
         $harness->turn();
 
@@ -197,7 +197,7 @@ class ReplayHarnessTest extends TestCase
     {
         $run = 0;
         $harness = new ReplayHarness(static function (WorkflowContext $ctx) use (&$run) {
-            yield $ctx->callActivity('A', ['attempt' => $run++]);
+            $ctx->callActivity('A', ['attempt' => $run++])->await();
         });
         $harness->turn();
 
@@ -214,12 +214,12 @@ class ReplayHarnessTest extends TestCase
     {
         return static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             if ($input['generation'] === 0) {
-                $carried = yield $ctx->callActivity('FirstGenerationWork');
+                $carried = $ctx->callActivity('FirstGenerationWork')->await();
                 $ctx->continueAsNew(['generation' => 1, 'carried' => $carried]);
             }
 
-            yield $ctx->createTimer(10);
-            $result = yield $ctx->callActivity('SecondGenerationWork', $input['carried']);
+            $ctx->createTimer(10)->await();
+            $result = $ctx->callActivity('SecondGenerationWork', $input['carried'])->await();
 
             return [$input['carried'], $result];
         };
@@ -229,12 +229,12 @@ class ReplayHarnessTest extends TestCase
     {
         return new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             try {
-                $seen[] = ['event', yield $ctx->waitForExternalEvent('approved', 60)];
+                $seen[] = ['event', $ctx->waitForExternalEvent('approved', 60)->await()];
             } catch (ExternalEventTimeoutException $e) {
                 $seen[] = ['timeout', $e->eventName];
             }
 
-            yield $ctx->callActivity('Finish');
+            $ctx->callActivity('Finish')->await();
         });
     }
 }

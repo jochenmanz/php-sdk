@@ -35,12 +35,12 @@ class LocalExecutorTest extends TestCase
     {
         $registry = new Registry()->workflow('Checkout', static function (WorkflowContext $context, array $order) {
             $context->setCustomStatus('charging');
-            yield $context->whenAll([
+            $context->whenAll([
                 $context->callActivity('Charge', $order),
                 $context->callChildWorkflow('Fulfil', instanceId: 'child-1'),
                 $context->createTimer(1.5),
                 $context->waitForExternalEvent('approved', 60),
-            ]);
+            ])->await();
         });
 
         $answer = $this->turn($registry, [], [$this->event(-1, 0, 'workflowStarted', []), $this->started('{"id":"ü"}')]);
@@ -67,10 +67,10 @@ class LocalExecutorTest extends TestCase
     public function testATurnReplaysItsHistoryAndCompletes(): void
     {
         $registry = new Registry()->workflow('Checkout', static function (WorkflowContext $context) {
-            $charged = yield $context->callActivity('Charge');
-            yield $context->createTimer(5);
-            $child = yield $context->callChildWorkflow('Fulfil', instanceId: 'child-1');
-            $event = yield $context->waitForExternalEvent('approved');
+            $charged = $context->callActivity('Charge')->await();
+            $context->createTimer(5)->await();
+            $child = $context->callChildWorkflow('Fulfil', instanceId: 'child-1')->await();
+            $event = $context->waitForExternalEvent('approved')->await();
 
             return [$charged, $child, $event, $context->getCurrentDateTime()->format('H:i:s.u')];
         });
@@ -99,8 +99,8 @@ class LocalExecutorTest extends TestCase
     {
         $retry = new RetryPolicy(3, 2);
         $registry = new Registry()
-            ->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->callActivity('Charge', retryPolicy: $retry))
-            ->workflow('Parent', static fn(WorkflowContext $context) => yield $context->callChildWorkflow('Fulfil', retryPolicy: $retry));
+            ->workflow('Checkout', static fn(WorkflowContext $context) => $context->callActivity('Charge', retryPolicy: $retry)->await())
+            ->workflow('Parent', static fn(WorkflowContext $context) => $context->callChildWorkflow('Fulfil', retryPolicy: $retry)->await());
 
         $timer = $this->turn($registry, [
             $this->started(),
@@ -129,7 +129,7 @@ class LocalExecutorTest extends TestCase
     {
         $registry = new Registry()->workflow('Checkout', static function (WorkflowContext $context) {
             try {
-                yield $context->callActivity('Charge');
+                $context->callActivity('Charge')->await();
             } catch (TaskFailedException $failure) {
                 return [
                     $failure->taskName,
@@ -192,7 +192,7 @@ class LocalExecutorTest extends TestCase
             static function (WorkflowContext $context) {
                 $context->setCustomStatus('lost with the turn');
                 $context->callActivity('Reserve');
-                yield $context->callActivity('Charge'); // History has a timer here.
+                $context->callActivity('Charge')->await(); // History has a timer here.
             },
             ['errorType' => NonDeterministicWorkflowException::class],
         ];
@@ -205,7 +205,7 @@ class LocalExecutorTest extends TestCase
 
     public function testAnEventTimeoutCannotReplaceARecordedUserTimer(): void
     {
-        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $ctx) => yield $ctx->waitForExternalEvent('go', 10));
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $ctx) => $ctx->waitForExternalEvent('go', 10)->await());
         $answer = $this->turn($registry, [$this->started(), $this->event(1, 0, 'timerCreated', ['createTimer' => []])], []);
         self::assertSame(NonDeterministicWorkflowException::class, $answer['actions'][0]['completeWorkflow']['failureDetails']['errorType']);
     }
@@ -271,11 +271,11 @@ class LocalExecutorTest extends TestCase
      */
     public function testEventNamesMatchInAnyCase(): void
     {
-        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->whenAll([
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->whenAll([
             $context->waitForExternalEvent('Approved', 60),
             $context->waitForExternalEvent('approved', 60),
             $context->waitForExternalEvent('APPROVED'),
-        ]));
+        ])->await());
         $raised = fn(string $name, int $second): array => $this->event(-1, $second, 'eventRaised', [
             'name' => $name,
             'input' => ['value' => (string) $second],
@@ -294,7 +294,7 @@ class LocalExecutorTest extends TestCase
     public function testEventsThatWereNotConsumedGoOnToTheNextGeneration(): void
     {
         $registry = new Registry()->workflow('Loop', static function (WorkflowContext $context) {
-            $seen = yield $context->waitForExternalEvent('order');
+            $seen = $context->waitForExternalEvent('order')->await();
             $context->continueAsNew($seen);
         });
         $raised = fn(string $name, int $second, ?string $json): array => $this->event(-1, $second, 'eventRaised', [
@@ -333,18 +333,18 @@ class LocalExecutorTest extends TestCase
     public function testAnEventThatAnEarlierWaitWillTakeDoesNotSpareTheNextWaitItsTimer(): void
     {
         $raised = $this->event(-1, 1, 'eventRaised', ['name' => 'approved']);
-        $untimed = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->whenAll([
+        $untimed = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->whenAll([
             $context->waitForExternalEvent('approved'),
             $context->waitForExternalEvent('Approved', 30),
-        ]));
+        ])->await());
         $answer = $this->turn($untimed, [], [$this->started(), $raised]);
         self::assertSame([['name' => 'Approved']], array_column(array_column($answer['actions'], 'createTimer'), 'externalEvent'));
 
         $timed = new Registry()->workflow('Checkout', static function (WorkflowContext $context) {
             $charge = $context->callActivity('Charge');
             $first = $context->waitForExternalEvent('approved', 60);
-            yield $charge;
-            yield $context->whenAll([$first, $context->waitForExternalEvent('approved', 60)]);
+            $charge->await();
+            $context->whenAll([$first, $context->waitForExternalEvent('approved', 60)])->await();
         });
         $answer = $this->turn($timed, [
             $this->started(),
@@ -366,7 +366,7 @@ class LocalExecutorTest extends TestCase
 
     public function testANameThatCannotBeSentFailsTheWorkflow(): void
     {
-        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->callActivity("\xFF"));
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->callActivity("\xFF")->await());
 
         $answer = $this->turn($registry, [], [$this->started()]);
 
@@ -375,10 +375,10 @@ class LocalExecutorTest extends TestCase
 
     public function testATurnLeavesNothingForTheGarbageCollector(): void
     {
-        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->whenAll([
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->whenAll([
             $context->callActivity('Charge'),
             $context->callActivity('Pack'),
-        ]));
+        ])->await());
         $this->turn($registry, [], [$this->started()]);
         gc_collect_cycles();
 

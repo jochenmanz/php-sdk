@@ -277,7 +277,7 @@ reminders in `onActivation()`: it runs before every call and would restart them.
 
 ## Workflows
 
-A workflow is a generator that yields tasks. Dapr replays it from the start on every turn, so it must be deterministic:
+A workflow is a function that waits for its steps with `$task->await()`; never use `yield`, which is refused. Dapr replays it from the start on every turn, so it must be deterministic:
 no wall clock, RNG, or I/O. Use `$ctx->getCurrentDateTime()` and `$ctx->getRandomId()`, and place side effects in
 activities. Activities are at-least-once; make them idempotent using `$ctx->getTaskExecutionId()`.
 
@@ -291,17 +291,17 @@ use Dapr\Workflow\WorkflowContext;
 use Dapr\Workflow\WorkflowWorker;
 
 $registry = new Registry()
-    ->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
-        $receipt = yield $ctx->callActivity('Charge', $order, new RetryPolicy(maxAttempts: 3, firstRetryInterval: 2));
+    ->workflow('Checkout', static function (WorkflowContext $ctx, array $order): mixed {
+        $receipt = $ctx->callActivity('Charge', $order, new RetryPolicy(maxAttempts: 3, firstRetryInterval: 2))->await();
         try {
-            yield $ctx->whenAll(array_map(static fn(array $line) => $ctx->callActivity('Pack', $line), $order['lines']));
+            $ctx->whenAll(array_map(static fn(array $line) => $ctx->callActivity('Pack', $line), $order['lines']))->await();
         } catch (TaskFailedException) {
-            yield $ctx->callActivity('Refund', $receipt);
+            $ctx->callActivity('Refund', $receipt)->await();
 
             return 'refunded';
         }
         try {
-            $approval = yield $ctx->waitForExternalEvent('approved', timeoutSeconds: 3600);
+            $approval = $ctx->waitForExternalEvent('approved', timeoutSeconds: 3600)->await();
         } catch (ExternalEventTimeoutException) {
             return 'not approved';
         }
@@ -315,8 +315,13 @@ $registry = new Registry()
 WorkflowWorker::inProcess($registry)->run(); // a long-running process: dapr run --app-id shop -- php worker.php
 ```
 
-Results arrive as decoded JSON. For an object with a known type, name its class and wait with `yield from`:
-`$receipt = yield from $ctx->callActivity('Charge', $order, as: Receipt::class)->await(); // Receipt|null`
+Results arrive as decoded JSON. For an object with a known type, name its class:
+`$receipt = $ctx->callActivity('Charge', $order, as: Receipt::class)->await(); // Receipt|null`
+
+Call `await()` only in the workflow function and the functions it calls, never inside `Concurrent::all()`, `Amp\async()` or a
+`Fiber`; run steps in parallel with `whenAll()`. A `finally` block may call activities, but PHP also runs it, unrecorded, whenever
+a turn ends inside the `try`: `await()` then returns `null`. So never use the result there without a check, and never wait there
+in a loop.
 
 In Symfony and Laravel the container builds workflow and activity classes, with their dependencies.
 

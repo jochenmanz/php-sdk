@@ -34,7 +34,7 @@ use Dapr\Workflow\Internal\Task\WhenAnyTask;
  *   timed `waitForExternalEvent()` calls, completions, and retry-chain transitions (each retry
  *   allocates one ID for its timer and one for the next attempt). `whenAll()` and `whenAny()`
  *   allocate none.
- * - When a task is yielded, the executor resolves every task in the yielded tree in ascending
+ * - When a workflow waits for a task, the executor resolves every task in its tree in ascending
  *   history position, never by array position, unordered iteration, wall-clock time, or randomness.
  *   Events are claimed in depth-first child order.
  * - All time inputs come from history. Whether an external event had already arrived when a timed
@@ -55,7 +55,7 @@ final class WorkflowContext
         private readonly OrchestrationExecutor $executor,
     ) {}
 
-    /** Read on every call, because the executor replaces it while it releases a function that waits. */
+    /** Read on every call, because the executor replaces it while it closes a function that waits. */
     private Replay $replay {
         get => $this->executor->replay;
     }
@@ -110,8 +110,8 @@ final class WorkflowContext
     /**
      * Check if the orchestrator is currently replaying past events.
      *
-     * During replay, all completed tasks are resolved inline and the generator
-     * advances past them. This flag is true while processing history events.
+     * During replay, all completed tasks are resolved inline and the function
+     * goes on. This flag is true while processing history events.
      */
     public function isReplaying(): bool
     {
@@ -124,7 +124,7 @@ final class WorkflowContext
      * Use it to change a workflow while instances are running:
      *
      *     if ($context->isPatched('fraud-check')) {
-     *         yield $context->callActivity('CheckFraud', $order);
+     *         $context->callActivity('CheckFraud', $order)->await();
      *     }
      *
      * An instance takes the patch if it gets here for the first time with the new code, and then keeps it. An instance
@@ -141,13 +141,12 @@ final class WorkflowContext
     /**
      * Call an activity by name and return its result.
      *
-     * Yield the returned task to get the activity's result. With {@see Task::await()} instead, static analysis knows its
-     * type. A failed activity throws TaskFailedException into the orchestrator.
+     * {@see Task::await()} of the returned task waits for the result. A failed activity throws TaskFailedException into the orchestrator.
      *
      * With a retry policy, a failed attempt is retried on a durable timer until an attempt succeeds
      * or the policy gives up, and the task then fails with the last attempt's TaskFailedException.
-     * Every attempt shares one task execution ID (ActivityContext::getTaskExecutionId()). Only a
-     * yielded task advances: a retrying task that is never awaited makes no further attempts.
+     * Every attempt shares one task execution ID (ActivityContext::getTaskExecutionId()). A
+     * retrying task that is never awaited makes no further attempts.
      *
      * @template T of object
      *
@@ -181,7 +180,7 @@ final class WorkflowContext
             $retryPolicy,
             self::checked('app', $appId),
             $propagateHistory,
-        )->as($as);
+        )->as($as)->in($this->executor->fiber);
     }
 
     /**
@@ -194,7 +193,7 @@ final class WorkflowContext
      * until an attempt succeeds or the policy gives up, and the task then fails with the last
      * attempt's TaskFailedException. Without an explicit instance ID every attempt gets its own
      * generated ID. An explicit instance ID is reused by every attempt. Attempts 2 and later link
-     * back to the first attempt's instance ID. Only a yielded task advances.
+     * back to the first attempt's instance ID. A child workflow that is never awaited is not retried.
      *
      * @template T of object
      *
@@ -228,14 +227,14 @@ final class WorkflowContext
             $retryPolicy,
             self::checked('app', $appId),
             $propagateHistory,
-        )->as($as);
+        )->as($as)->in($this->executor->fiber);
     }
 
     /**
      * Start another workflow without waiting for it, and return its instance ID.
      *
      * Unlike a child workflow, it is independent: its result or failure does not come back, and terminating this
-     * workflow does not end it. Nothing has to be yielded.
+     * workflow does not end it. There is nothing to wait for.
      *
      * Dapr may repeat a turn, so the workflow can start twice. If that matters, pass an `$instanceId` that is unique to the
      * purpose, and make the workflow idempotent. Dapr drops the start of an instance that is running already, and restarts
@@ -264,7 +263,7 @@ final class WorkflowContext
     }
 
     /**
-     * Create a timer. Yield it to wait.
+     * Create a timer. `await()` waits until it fires.
      *
      * @param int|float|\DateInterval|\DateTimeInterface $delay Delay in seconds (fractions allowed) or interval,
      *                                                       measured from {@see getCurrentDateTime()}, or an explicit
@@ -282,11 +281,11 @@ final class WorkflowContext
             default => TimerRange::after($now, $delay),
         };
 
-        return $this->replay->createTimer($fireAt);
+        return $this->replay->createTimer($fireAt)->in($this->executor->fiber);
     }
 
     /**
-     * Wait for every task. Yield the result to get an array mapping the input keys, in input order,
+     * Wait for every task. `await()` returns an array mapping the input keys, in input order,
      * to each task's result.
      *
      * Fails fast: when any task fails, the earliest failure in history order (not array order) is
@@ -305,11 +304,11 @@ final class WorkflowContext
      */
     public function whenAll(array $tasks): Task
     {
-        return new WhenAllTask($tasks);
+        return new WhenAllTask($tasks)->in($this->executor->fiber);
     }
 
     /**
-     * Wait for the first task to settle. Yield the result to get the winning `Task` instance, which
+     * Wait for the first task to settle. `await()` returns the winning `Task` instance, which
      * callers can compare with `===` and inspect via `getResult()`. A failed winner is not thrown
      * here; `getResult()` rethrows it. The remaining tasks stay pending and can be awaited later.
      *
@@ -323,7 +322,7 @@ final class WorkflowContext
      */
     public function whenAny(array $tasks): Task
     {
-        return new WhenAnyTask($tasks);
+        return new WhenAnyTask($tasks)->in($this->executor->fiber);
     }
 
     /**
@@ -337,7 +336,7 @@ final class WorkflowContext
      * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the event data. `null` stays `null`. Any
      *        other that does not fit throws an `InvalidArgumentException` into the orchestrator.
      *
-     * @return Task<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))> Yield it to get the event data
+     * @return Task<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))>
      *
      * @throws ExternalEventTimeoutException When the timeout expires before the event is raised.
      * @throws \InvalidArgumentException When the timeout is negative or the type unknown.
@@ -346,7 +345,7 @@ final class WorkflowContext
     {
         self::assertType($as);
 
-        return $this->replay->events->waitForEvent($eventName, $timeoutSeconds)->as($as);
+        return $this->replay->events->waitForEvent($eventName, $timeoutSeconds)->as($as)->in($this->executor->fiber);
     }
 
     /**

@@ -13,6 +13,7 @@ use Dapr\Tests\Fixtures\Laravel\RecordingAnyJobHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingBindingHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingJobHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Support\ServiceProvider;
 use Orchestra\Testbench\TestCase;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
@@ -79,6 +80,32 @@ class LaravelFoundationTest extends TestCase
     {
         $router->post('/app/form', AppFormController::class);
         $router->get('/{page}', AppPageController::class);
+    }
+
+    /** Sentry and other error trackers learn of an exception only there. */
+    public function testTheExceptionHandlerOfTheAppGetsWhatAHandlerThrows(): void
+    {
+        $reported = [];
+        $handler = $this->app->make(ExceptionHandler::class);
+        $handler->reportable(static function (\DomainException $failure) use (&$reported): false {
+            $reported[] = $failure->getMessage();
+
+            return false; // logged nowhere else
+        });
+        $this->app->bind(RecordingJobHandler::class, static fn(): never => throw new \DomainException('no such report'));
+
+        $response = $this->sidecarPost('/job/nightly', '{}', 'application/json');
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame(['no such report'], $reported);
+    }
+
+    public function testABrokenExceptionHandlerDoesNotChangeTheAnswer(): void
+    {
+        $this->app->make(ExceptionHandler::class)->reportable(static fn(\DomainException $_): never => throw new \RuntimeException('tracker is down'));
+        $this->app->bind(RecordingJobHandler::class, static fn(): never => throw new \DomainException('no such report'));
+
+        self::assertSame(500, $this->sidecarPost('/job/nightly', '{}', 'application/json')->getStatusCode());
     }
 
     public function testASidecarPostWithoutATokenReachesTheHandlerWhileTheWebRouteIsRefused(): void

@@ -23,6 +23,7 @@ use Dapr\Bridge\Laravel\Internal\Console\RunWorkflows;
 use Dapr\Bridge\Laravel\Internal\DaprRouteRegistrar;
 use Dapr\Bridge\Laravel\Internal\LaravelObjectFactory;
 use Dapr\Bridge\Laravel\Internal\ProviderSettings;
+use Dapr\Bridge\Laravel\Internal\ReportingLogger;
 use Dapr\Bridge\Laravel\Internal\TransportFactory;
 use Dapr\Bridge\Psr11\Internal\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
@@ -32,6 +33,7 @@ use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Contracts\Foundation\CachesRoutes;
 use Illuminate\Routing\Router;
@@ -117,6 +119,16 @@ final class DaprServiceProvider extends ServiceProvider
 
     private function registerSingletons(): void
     {
+        $this->app->bind(
+            ReportingLogger::class,
+            static fn(Container $app): ReportingLogger => new ReportingLogger(
+                $app->make(LoggerInterface::class),
+                $app->bound(ExceptionHandler::class)
+                    ? static fn(): ExceptionHandler => $app->make(ExceptionHandler::class)
+                    : null,
+            ),
+        );
+        $this->app->when(ActorRuntime::class)->needs(LoggerInterface::class)->give(ReportingLogger::class);
         foreach (self::PLAIN_SINGLETONS as $service) {
             $this->app->singleton($service);
         }
@@ -205,7 +217,7 @@ final class DaprServiceProvider extends ServiceProvider
                 $app->make(ActorRuntime::class),
                 $app->make(ActorConfig::class),
                 $app->make(HealthCheck::class),
-                $app->make(LoggerInterface::class),
+                $app->make(ReportingLogger::class),
                 $app->make(AppCallbacks::class),
                 $app->make(HandlerResolver::class),
                 $app->make(DaprClient::class),

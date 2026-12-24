@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * The same actor twice, with plain state and with today's ActorState, and one that calls them back.
+ * The same actor with plain state, with today's ActorState and with the alternative, and one that calls them back.
  */
 
 use Dapr\Actors\AbstractActor;
@@ -13,6 +13,7 @@ use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\Actors\PlainState;
 use Dapr\Actors\ReentrantConfig;
+use Dapr\Actors\TrackingState;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
@@ -48,6 +49,20 @@ final class Cart
 }
 
 final class CartToday extends ActorState
+{
+    public array $items = [];
+    public ?Address $address = null;
+    public ?DateTimeImmutable $created = null;
+    public float $total = 0.0;
+    public string $price = '0.00';
+    public int $count = 0;
+    public bool $paid = false;
+    public ?string $note = null;
+    public array $tags = [];
+    public mixed $extra = null;
+}
+
+final class CartTracking extends TrackingState
 {
     public array $items = [];
     public ?Address $address = null;
@@ -100,7 +115,7 @@ trait CartMethods
 {
     public static ?object $leaked = null;
 
-    abstract private function cart(): Cart|CartToday;
+    abstract private function cart(): Cart|CartToday|CartTracking;
 
     public function nothing(): void {}
 
@@ -249,6 +264,24 @@ final class TodayCartActor extends AbstractActor implements CartApi
     }
 }
 
+final class TrackingCartActor extends AbstractActor implements CartApi
+{
+    use CartMethods;
+
+    public function __construct(
+        string $id,
+        private readonly ActorHandler $actors,
+        private readonly CartTracking $state,
+    ) {
+        parent::__construct($id);
+    }
+
+    private function cart(): CartTracking
+    {
+        return $this->state;
+    }
+}
+
 final class RelayActor extends AbstractActor implements RelayApi
 {
     public function __construct(
@@ -271,8 +304,9 @@ final class RelayActor extends AbstractActor implements RelayApi
     public function writeIntoCart(): void
     {
         Concurrent::delay(0.3);
-        $cart = PlainCartActor::$leaked;
-        $cart->note = 'late';
+        // Inside a value, because today's version and the alternative refuse an assignment
+        $cart = PlainCartActor::$leaked ?? TrackingCartActor::$leaked;
+        $cart->tags[] = 'late';
     }
 }
 
@@ -328,7 +362,7 @@ return new TimedHandler(
         ->transport($transport)
         ->logger($logger)
         ->actorConfig(new ActorConfig(
-            ['Plain' => PlainCartActor::class, 'Today' => TodayCartActor::class, 'Relay' => RelayActor::class],
+            ['Plain' => PlainCartActor::class, 'Today' => TodayCartActor::class, 'Tracking' => TrackingCartActor::class, 'Relay' => RelayActor::class],
             reentrantConfig: new ReentrantConfig(),
             keepActive: getenv('KEEP_ACTIVE') === '1',
         ))

@@ -9,6 +9,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\ObjectFactory;
+use Dapr\Actors\TrackingState;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Exceptions\SaveStateFailure;
@@ -80,6 +81,15 @@ final readonly class ActorStateManager
             $plain = $states['plainStates'] ?? null;
             if ($plain instanceof PlainStates) {
                 $plain->reportLateWrites();
+            }
+            foreach ($states as $state) {
+                $late = $state instanceof TrackingState ? $state->dropLateWrites() : [];
+                if ($late !== []) {
+                    $this->logger->error('{class} was changed while it was saved. Not saved: {properties}', [
+                        'class' => $state::class,
+                        'properties' => implode(', ', $late),
+                    ]);
+                }
             }
 
             return $isClean;

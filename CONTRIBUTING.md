@@ -14,14 +14,16 @@ composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
 
 ## The public API
 
-`scripts/public-api.txt` lists everything that applications may rely on: classes, their members, and settings. CI fails when
-the code no longer matches it. Within 2.x a symbol can be added but not removed, so add one only when an application needs it.
-The list does not show types that stand only in PHPDoc, nor what a method does.
+Applications may rely on every public class, its members, and the settings. Within 2.x they can be added but not removed or changed,
+so add one only when an application needs it. This shows what your branch changes, and counts them:
 
 ```bash
-composer api             # shows the difference and counts the symbols
-composer api -- --update # accepts it
+composer api           # against the commit where the branch left origin/main
+composer api -- v2.0.0 # against another commit, branch or tag
 ```
+
+CI puts the same into the summary of a pull request's lint job. It does not show types that stand only in PHPDoc, nor what a method
+does. Once 2.0 is released, `--strict v2.0.0` can make CI fail when something public was removed or changed.
 
 Everything else belongs in an `Internal` namespace, or gets `@internal` if it must stay on a public class.
 

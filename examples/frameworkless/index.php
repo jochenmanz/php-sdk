@@ -5,7 +5,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Actors\Actor;
-use Dapr\Actors\ActorState;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DeliveryStatus;
@@ -20,7 +19,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
-class CounterState extends ActorState
+class CounterState
 {
     public int $count = 0;
 }
@@ -33,16 +32,9 @@ interface CounterApi
 
 class Counter extends Actor implements CounterApi
 {
-    public function __construct(
-        string $id,
-        private readonly CounterState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     public function increment(): int
     {
-        return ++$this->state->count;
+        return ++$this->state(CounterState::class)->count;
     }
 }
 

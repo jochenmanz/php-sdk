@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Testing;
 
 use Dapr\Actors\Actor;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\StateTransactionRequest;
@@ -26,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use stdClass;
 
-final class FakeTallyState extends ActorState
+final class FakeTallyState
 {
     /** @var list<string> */
     public array $names = [];
@@ -43,26 +42,19 @@ interface FakeTally
 
 final class FakeTallyActor extends Actor implements FakeTally
 {
-    public function __construct(
-        string $id,
-        private readonly FakeTallyState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     #[\Override]
     public function add(string $name): int
     {
-        $this->state->names = [...$this->state->names, $name];
-        $this->state->count = count($this->state->names);
+        $this->state(FakeTallyState::class)->names = [...$this->state(FakeTallyState::class)->names, $name];
+        $this->state(FakeTallyState::class)->count = count($this->state(FakeTallyState::class)->names);
 
-        return $name === '' ? throw new InvalidArgumentException('no name') : $this->state->count;
+        return $name === '' ? throw new InvalidArgumentException('no name') : $this->state(FakeTallyState::class)->count;
     }
 
     #[\Override]
     public function clear(): void
     {
-        unset($this->state->names, $this->state->count);
+        unset($this->state(FakeTallyState::class)->names, $this->state(FakeTallyState::class)->count);
     }
 }
 

@@ -25,6 +25,7 @@ final class Counter extends Actor
     public function name(): string
     {
         assertType('string', $this->getId());
+        assertType('Dapr\Tests\Types\Order', $this->state(Order::class));
 
         return $this->getId();
     }

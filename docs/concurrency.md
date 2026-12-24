@@ -94,7 +94,6 @@ These calls stop all closures of the group, and an event loop, until they are do
 | Your own I/O: a database, `file_get_contents()`, `sleep()` | PHP waits for it without the SDK. |
 | `binaryStore->getStream()`, `crypto->encryptStream()`, `crypto->decryptStream()` | The answer is a stream that you read yourself. These calls cannot be cancelled. |
 | `invoke` and `binaryStore->set()` with a stream as body | Your stream is read while the request is sent. |
-| Reading a property of an actor's state for the first time | PHP cannot suspend inside a property hook. |
 
 ## With Amp, ReactPHP or Swoole
 

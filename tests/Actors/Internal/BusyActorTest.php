@@ -6,7 +6,6 @@ namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Tests\Mocks\FileCache;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedScriptedLogger;
@@ -58,8 +57,6 @@ final class BusyActorTest extends HostedActorTestCase
             '[{"operation":"upsert","request":{"key":"value","value":"b"}}]',
             $stack->history[2]['request'],
         );
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Turn B committed and dropped the activation');
-        self::assertSame(['value' => 'other'], $this->cachedState('AliasB'), 'Other key should not be rejected');
 
         self::assertNotSame($actor, $this->put($runtime, $reference, 'c'), 'Retry should reactivate');
         self::assertSame(3, HostedAliasActor::$activations, 'AliasA twice, AliasB once');
@@ -106,7 +103,6 @@ final class BusyActorTest extends HostedActorTestCase
             '[{"operation":"upsert","request":{"key":"value","value":"c"}}]',
             $stack->history[2]['request'],
         );
-        self::assertSame(['value' => 'c'], $this->cachedState('AliasA'));
     }
 
     public function testDirectDeactivationDuringCommitIsRefusedBeforeItsHookRuns(): void
@@ -133,10 +129,8 @@ final class BusyActorTest extends HostedActorTestCase
         self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame($reference, $refusal->reference);
         self::assertSame(0, HostedAliasActor::$deactivations);
-        self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
         $runtime->deactivateActor($actor);
         self::assertSame(1, HostedAliasActor::$deactivations);
-        self::assertSame([], $this->cacheFiles('AliasA'));
     }
 
     public function testTheCallbackOfATurnThatArrivesWhileAnOutermostTurnCommitsAnswers503(): void
@@ -145,7 +139,7 @@ final class BusyActorTest extends HostedActorTestCase
             self::waitingSidecar(new Response(204)),
             new Response(204),
         ]);
-        $handler = $this->handler($stack, FileCache::class);
+        $handler = $this->handler($stack);
         $path = "/actors/AliasA/{$this->id}/method/put";
         $turnB = new Fiber(fn() => $this->call($handler, 'PUT', $path, '"b"'));
 
@@ -229,7 +223,6 @@ final class BusyActorTest extends HostedActorTestCase
             $this->put($runtime, $reference, 'b'),
             'Retry should run on the existing activation',
         );
-        self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
     }
 
     /** @return iterable<string, array{bool}> */
@@ -243,7 +236,6 @@ final class BusyActorTest extends HostedActorTestCase
     public function testADeactivationOfItselfThatOnActivationRequestsIsRefusedUnderItsKey(bool $callback): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
-        $this->writeCache(new ActorReference($this->id, 'HostedDeclared'), 'd');
         $reference = new ActorReference($this->id, 'AliasA');
         [$runtime, $handler] = $callback
             ? $this->recordingHost($stack, ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class])
@@ -269,10 +261,8 @@ final class BusyActorTest extends HostedActorTestCase
         }
 
         self::assertSame(0, HostedAliasActor::$deactivations, 'No hook should have run');
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
         self::assertCount(0, $stack->history);
         $this->put($runtime, $reference, 'a');
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
     }
 
     public function testADeactivationThatOnActivationRequestsOnAReusedInstanceAddressesTheKeyBeingActivated(): void
@@ -282,7 +272,6 @@ final class BusyActorTest extends HostedActorTestCase
         $a = new ActorReference($this->id, 'AliasA');
         $b = new ActorReference($this->id, 'AliasB');
         $actor = $runtime->resolveActor($b, fn($actor) => $actor);
-        $this->writeCache($b, 'b');
         $hookRan = false;
         HostedAliasActor::$whileActivating = static function () use (&$hookRan): void {
             HostedAliasActor::$whileActivating = null;
@@ -305,7 +294,6 @@ final class BusyActorTest extends HostedActorTestCase
             static fn(array $r): bool => $r['level'] === 'critical'
             && str_contains((string) ($r['context']['owner'] ?? ''), 'AliasB'),
         ));
-        self::assertSame(['value' => 'b'], $this->cachedState('AliasB'));
         self::assertSame($actor, $runtime->resolveActor($b, fn($actor) => $actor), 'AliasB stays active');
     }
 
@@ -315,7 +303,6 @@ final class BusyActorTest extends HostedActorTestCase
         $runtime = $this->runtime($stack, reuseInstances: true);
         $a = new ActorReference($this->id, 'AliasA');
         $b = new ActorReference($this->id, 'AliasB');
-        $this->writeCache(new ActorReference($this->id, 'HostedDeclared'), 'd');
         $instance = null;
         HostedAliasActor::$whileActivating = static function (Actor $self) use (&$instance): void {
             HostedAliasActor::$whileActivating = null;
@@ -342,9 +329,7 @@ final class BusyActorTest extends HostedActorTestCase
         self::assertSame($a, $refusal->reference);
         self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $duplicate);
         self::assertStringContainsString('AliasA', $duplicate->getMessage());
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'Turn should have run after activation');
         self::assertSame(0, HostedAliasActor::$deactivations, 'No hook should have run');
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
         self::assertSame($instance, $activation->getReturn(), 'Activation should have completed');
     }
 

@@ -37,7 +37,7 @@ server, build it once per process.
 | Method of `DaprAppBuilder` | Use |
 | --- | --- |
 | `fallback($psr15Handler)` | Serves every request that is not a callback: your own routes. Without it, they get a `404`. |
-| `service(Mailer::class, $mailer)` | Offers an object to the constructors of handler, actor and actor state classes. `DaprClient` and the PSR-3 logger are always there. |
+| `service(Mailer::class, $mailer)` | Offers an object to the constructors of handler and actor classes. `DaprClient` and the PSR-3 logger are always there. |
 | `daprClient($client)` | Uses your client instead of `DaprClient::create()`. |
 | `logger($psr3Logger)` | Receives failures. Without it, they go to PHP's error log. |
 | `objectFactory($factory)` | Builds actors and handlers with a [container](actors.md#dependencies). |
@@ -170,7 +170,7 @@ dapr:
 
 - **Handlers** are service IDs and may be private. A missing service, an unknown actor class or a duplicate actor type fails
   when the container is built.
-- **Actors and their states** get services through their constructors like other classes, but the SDK creates them. They need no
+- **Actors** get services through their constructors like other classes, but the SDK creates them. They need no
   service definition.
 - **Names and durations:** write a literal `%` as `%%`. A duration cannot come from `%env()%`, because it is checked when the
   container is built.

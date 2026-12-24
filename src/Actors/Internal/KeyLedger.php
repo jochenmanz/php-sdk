@@ -6,7 +6,6 @@ namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\Internal\ActorBusy;
 use JsonException;
@@ -32,9 +31,6 @@ final class KeyLedger
 
     /** @var WeakMap<Actor, ActivationTicket|EvictTicket|UnheldLiveCollision> what each instance is in use for */
     private WeakMap $holders;
-
-    /** @var array<string, true> keys whose cache may be stale */
-    private array $dirty = [];
 
     private int $nextTurnId = 1;
 
@@ -73,7 +69,7 @@ final class KeyLedger
         $slot = $this->slots[$key] ?? null;
 
         if ($slot === null) {
-            $ticket = new ActivationTicket($key, $reference, clearFirst: $this->isDirty($key), chain: $chain);
+            $ticket = new ActivationTicket($key, $reference, $chain);
             $this->slots[$key] = new Activating($ticket);
 
             return $ticket;
@@ -84,20 +80,6 @@ final class KeyLedger
         }
 
         throw new ActorBusy($reference);
-    }
-
-    /**
-     * @throws IllegalStateTransition When the ticket is stale or pre-activation clearing was not required/already done
-     */
-    public function markPreActivationCleared(ActivationTicket $ticket): void
-    {
-        $slot = $this->requireSlot($ticket, Activating::class, 'markPreActivationCleared');
-        if (!$slot->needsClearing()) {
-            throw $this->illegal($slot, 'markPreActivationCleared');
-        }
-
-        unset($this->dirty[$ticket->key]);
-        $this->slots[$ticket->key] = $slot->withPreActivationCleared();
     }
 
     /**
@@ -124,55 +106,20 @@ final class KeyLedger
     }
 
     /**
-     * @throws IllegalStateTransition When the ticket is stale
+     * @throws IllegalStateTransition When the ticket is stale, or `$actor` is not bound
      */
-    public function markStatesResolved(ActivationTicket $ticket): void
-    {
-        $slot = $this->requireSlot($ticket, Activating::class, 'markStatesResolved');
-        $this->slots[$ticket->key] = $slot->withStatesResolved();
-    }
-
-    /**
-     * @param array<string, ActorState> $states
-     *
-     * @throws IllegalStateTransition When the ticket is stale, `$actor` is not bound, or required clearing did not run
-     */
-    public function succeedActivation(ActivationTicket $ticket, Actor $actor, array $states): TurnTicket
+    public function succeedActivation(ActivationTicket $ticket, Actor $actor, ActorStates $states): TurnTicket
     {
         $slot = $this->requireSlot($ticket, Activating::class, 'succeedActivation');
-        if ($slot->actor() !== $actor || $slot->needsClearing()) {
+        if ($slot->actor() !== $actor) {
             throw $this->illegal($slot, 'succeedActivation');
         }
-
-        unset($this->dirty[$ticket->key]);
 
         return $this->openTurn(
             $ticket->key,
             new Active($ticket->reference, $actor, $states, $this->afterTurn),
             $ticket->chain,
-            warnDeferredCollision: $slot->deferredClear,
         );
-    }
-
-    /**
-     * @param array<string, ActorState> $states
-     *
-     * @throws IllegalStateTransition When the ticket is stale
-     */
-    public function failActivation(ActivationTicket $ticket, array $states = []): ?ClearTicket
-    {
-        $slot = $this->requireSlot($ticket, Activating::class, 'failActivation');
-        $mayHaveCached = $slot->deferredClear || $states !== [] && $slot->preActivationCleared;
-        if ($mayHaveCached && !$slot->needsClearing()) {
-            return $this->startClearing($ticket->key, $ticket->reference, $slot->actor());
-        }
-
-        if ($slot->needsClearing() || $slot->statesResolved || $states !== []) {
-            $this->dirty[$ticket->key] = true;
-        }
-        $this->vacate($ticket->key);
-
-        return null;
     }
 
     /**
@@ -181,7 +128,7 @@ final class KeyLedger
     public function claimDeactivationHook(TurnTicket $ticket): bool
     {
         $slot = $this->requireSlot($ticket, Slot::class, 'claimDeactivationHook');
-        if (!$slot instanceof Active || !$slot->retention->atLeast(Retention::Clear) || $slot->hookCalled) {
+        if (!$slot instanceof Active || $slot->hookCalled) {
             return false;
         }
 
@@ -225,92 +172,57 @@ final class KeyLedger
         }
 
         $this->slots[$key] = $left;
-        if ($left->retention === Retention::Poison) {
-            $this->dirty[$key] = true;
+
+        return $left->retention === Retention::Poison ? new PoisonedTurn() : new SharedTurn();
+    }
+
+    /** After a failed turn, there is nothing to roll back: the activation is forgotten together with its states. */
+    private function leaveOutermostTurn(string $key, Active $left, TurnExit $exit): SettleTicket|PoisonedTurn
+    {
+        if ($exit === TurnExit::Threw || $left->retention === Retention::Poison) {
+            $this->vacate($key);
 
             return new PoisonedTurn();
         }
 
-        return new SharedTurn();
-    }
+        $ticket = new SettleTicket($key, $left->states);
+        $this->slots[$key] = new Settling($ticket, $left);
 
-    private function leaveOutermostTurn(string $key, Active $left, TurnExit $exit): SettleTicket
-    {
-        return $exit === TurnExit::Returned && $left->retention !== Retention::Poison
-            ? $this->startSettling($key, $left, SettleOp::Commit)
-            : $this->startSettling($key, $left->withRetentionRaisedTo(Retention::Drop), SettleOp::RollBack);
+        return $ticket;
     }
 
     /**
      * @throws IllegalStateTransition When the ticket is stale
      */
     // @mago-expect lint:no-boolean-flag-parameter — outcome of the finished phase
-    public function finishNestedRollback(NestedRollbackTicket $ticket, bool $ok): ?SettleTicket
+    public function finishNestedRollback(NestedRollbackTicket $ticket, bool $ok): void
     {
         $active = $this->requireSlot($ticket, RollingBackNested::class, 'finishNestedRollback')->active;
-        if (!$ok) {
-            $this->dirty[$ticket->key] = true;
-            $active = $active->withRetentionRaisedTo(Retention::Poison);
-        }
-
         if ($active->isIdle()) {
-            // Every enclosing turn left during the rollback, so nobody else is there to settle.
-            $poisoned = $active->withRetentionRaisedTo(Retention::Poison);
-
-            return $this->startSettling($ticket->key, $poisoned, SettleOp::RollBack);
-        }
-
-        $this->slots[$ticket->key] = $active;
-
-        return null;
-    }
-
-    /**
-     * @return ?ClearTicket when the cache must be cleared before the key is vacant
-     *
-     * @throws IllegalStateTransition When the ticket is stale
-     */
-    // @mago-expect lint:no-boolean-flag-parameter — outcome of the finished phase
-    public function finishSettle(SettleTicket $ticket, bool $ok, bool $cacheClean = true): ?ClearTicket
-    {
-        $active = $this->requireSlot($ticket, Settling::class, 'finishSettle')->active;
-        if (!$ok || !$cacheClean) {
-            $this->dirty[$ticket->key] = true;
-        }
-
-        $rollbackFailed = !$ok && $ticket->op === SettleOp::RollBack;
-        if ($rollbackFailed || $active->retention->atLeast(Retention::Clear)) {
-            return $this->startClearing($ticket->key, $active->reference, $active->actor());
-        }
-
-        if ($ok && $active->retention === Retention::Keep) {
-            $this->slots[$ticket->key] = $active;
-
-            return null;
-        }
-
-        $this->vacate($ticket->key);
-
-        return null;
-    }
-
-    /**
-     * Ends the phases that clear the cache: `Clearing` and `Evicting`.
-     *
-     * @throws IllegalStateTransition When the ticket is stale
-     */
-    // @mago-expect lint:no-boolean-flag-parameter — outcome of the finished phase
-    public function finishClear(ClearTicket|EvictTicket $ticket, bool $ok): void
-    {
-        $this->requireSlot($ticket, Slot::class, 'finishClear');
-        $this->vacate($ticket->key);
-        if ($ok) {
-            unset($this->dirty[$ticket->key]);
+            // Every enclosing turn has left during the rollback, and failed.
+            $this->vacate($ticket->key);
 
             return;
         }
 
-        $this->dirty[$ticket->key] = true;
+        $this->slots[$ticket->key] = $ok ? $active : $active->withRetentionRaisedTo(Retention::Poison);
+    }
+
+    /**
+     * The states are committed. After a failed commit, {@see unwind()} forgets the activation instead.
+     *
+     * @throws IllegalStateTransition When the ticket is stale
+     */
+    public function finishSettle(SettleTicket $ticket): void
+    {
+        $active = $this->requireSlot($ticket, Settling::class, 'finishSettle')->active;
+        if ($active->retention === Retention::Keep) {
+            $this->slots[$ticket->key] = $active;
+
+            return;
+        }
+
+        $this->vacate($ticket->key);
     }
 
     /**
@@ -329,7 +241,7 @@ final class KeyLedger
 
         $slot = $this->slots[$holder->key] ?? null;
         if ($holder instanceof ActivationTicket && $slot instanceof Active) {
-            $retiring = $slot->withRetentionRaisedTo(Retention::Clear);
+            $retiring = $slot->withRetentionRaisedTo(Retention::Drop);
 
             return $this->openTurn($holder->key, $retiring, chain: null, isDeactivationTurn: true);
         }
@@ -349,12 +261,9 @@ final class KeyLedger
 
         $ticket = $slot === null
             ? new EvictTicket($key, $reference)
-            : new UnheldLiveCollision($key, $reference, $actor, deferredToActivation: $slot instanceof Activating);
+            : new UnheldLiveCollision($key, $reference, $actor);
         if ($ticket instanceof EvictTicket) {
             $this->slots[$key] = new Evicting($ticket, $actor);
-        }
-        if ($slot instanceof Activating) {
-            $this->slots[$key] = $slot->withDeferredClear();
         }
         $this->holders[$actor] = $ticket;
 
@@ -362,22 +271,11 @@ final class KeyLedger
     }
 
     /**
-     * @throws IllegalStateTransition When the collision reservation was already closed
+     * Ends an activation that failed or a deactivation without an activation, and gives up any other phase or turn that
+     * was not finished, for example because its Fiber was destroyed. Does nothing for a stale ticket, so callers can
+     * always unwind in a `finally` block.
      */
-    public function finishUnheldCollision(UnheldLiveCollision $collision): void
-    {
-        if ($this->holderOf($collision->actor) !== $collision) {
-            throw IllegalStateTransition::of($this, 'UnheldCollision', 'finishUnheldCollision');
-        }
-
-        unset($this->holders[$collision->actor]);
-    }
-
-    /**
-     * Gives up a phase or turn that was not finished, for example because its Fiber was destroyed. Does nothing for a
-     * stale ticket, so callers can always unwind in a `finally` block.
-     */
-    public function unwind(ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|ClearTicket|EvictTicket|UnheldLiveCollision $ticket): void
+    public function unwind(ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket|UnheldLiveCollision $ticket): void
     {
         if ($ticket instanceof UnheldLiveCollision) {
             if ($this->holderOf($ticket->actor) === $ticket) {
@@ -390,10 +288,6 @@ final class KeyLedger
         $slot = $this->slotHeldBy($ticket);
         if ($slot === null) {
             return;
-        }
-
-        if (!$slot instanceof Activating || $slot->mayLeaveStaleCache()) {
-            $this->dirty[$ticket->key] = true;
         }
 
         $remaining = $slot->unwound($ticket);
@@ -416,11 +310,6 @@ final class KeyLedger
         return $this->holders[$actor] ?? null;
     }
 
-    public function isDirty(string $key): bool
-    {
-        return array_key_exists($key, $this->dirty);
-    }
-
     /**
      * @return list<Actor> actors kept in memory that run no turn
      */
@@ -437,40 +326,12 @@ final class KeyLedger
         return $idle;
     }
 
-    private function openTurn(
-        string $key,
-        Active $active,
-        ?string $chain,
-        bool $isDeactivationTurn = false,
-        bool $warnDeferredCollision = false,
-    ): TurnTicket {
+    private function openTurn(string $key, Active $active, ?string $chain, bool $isDeactivationTurn = false): TurnTicket
+    {
         $turnId = $this->nextTurnId++;
         $this->slots[$key] = $active->withTurn($turnId, $chain);
 
-        return new TurnTicket(
-            $key,
-            $turnId,
-            $active->reference,
-            $active->actor(),
-            $isDeactivationTurn,
-            $warnDeferredCollision,
-        );
-    }
-
-    private function startSettling(string $key, Active $active, SettleOp $op): SettleTicket
-    {
-        $ticket = new SettleTicket($key, $op, $active->states);
-        $this->slots[$key] = new Settling($ticket, $active);
-
-        return $ticket;
-    }
-
-    private function startClearing(string $key, ActorReference $reference, ?Actor $actor): ClearTicket
-    {
-        $ticket = new ClearTicket($key, $reference);
-        $this->slots[$key] = new Clearing($ticket, $actor);
-
-        return $ticket;
+        return new TurnTicket($key, $turnId, $active->reference, $active->actor(), $isDeactivationTurn);
     }
 
     private function vacate(string $key): void
@@ -482,7 +343,7 @@ final class KeyLedger
         unset($this->slots[$key]);
     }
 
-    private function slotHeldBy(ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|ClearTicket|EvictTicket $ticket): ?Slot
+    private function slotHeldBy(ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket $ticket): ?Slot
     {
         $slot = $this->slot($ticket->key);
 
@@ -499,7 +360,7 @@ final class KeyLedger
      * @throws IllegalStateTransition When the ticket is stale
      */
     private function requireSlot(
-        ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|ClearTicket|EvictTicket $ticket,
+        ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket $ticket,
         string $expected,
         string $trigger,
     ): Slot {

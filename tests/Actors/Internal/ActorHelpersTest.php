@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
@@ -30,7 +29,7 @@ final class ActorHelpersTest extends HostedActorTestCase
         ]), $this->getNewActorHandler($custom->client));
 
         $response = $this->call(
-            $this->handler($host, MemoryCache::class, factory: $factory),
+            $this->handler($host, factory: $factory),
             'PUT',
             "/actors/AliasA/{$this->id}/method/put",
             '"x"',
@@ -226,7 +225,7 @@ final class ActorHelpersTest extends HostedActorTestCase
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
 
         $response = $this->call(
-            $this->handler($stack, MemoryCache::class),
+            $this->handler($stack),
             'PUT',
             "/actors/AliasA/{$this->id}/method/put",
             '"x"',

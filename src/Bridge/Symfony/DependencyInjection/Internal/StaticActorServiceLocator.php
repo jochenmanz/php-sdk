@@ -20,7 +20,7 @@ final class StaticActorServiceLocator
         $runtime = self::exactDefinition($container, new Reference(ActorRuntime::class), ActorRuntime::class);
         $factory = self::exactDefinition(
             $container,
-            self::argument($runtime, '$factory', 2),
+            self::argument($runtime, '$factory', 1),
             Psr11ObjectFactory::class,
         );
         $locator = self::exactDefinition($container, self::argument($factory, '$container', 0), ServiceLocator::class);

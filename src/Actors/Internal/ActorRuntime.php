@@ -33,30 +33,20 @@ class ActorRuntime
     private readonly Activation $activation;
 
     /**
-     * @param ActorHandler|null $actorHandler backs the timers and reminders of the actors when
-     *                                        the object factory did not bind them via `init()`. Bound helpers always
-     *                                        address the reference passed by the sidecar.
+     * @param ActorHandler $actorHandler backs the state of the actors, and their timers and reminders when the object factory
+     *                                   did not bind these via `init()`
      */
     public function __construct(
         ActorConfig $actorConfig,
-        private ActorStateManager $stateManager,
         ObjectFactory $factory,
         LoggerInterface $logger,
-        ?ActorHandler $actorHandler = null,
+        ActorHandler $actorHandler,
     ) {
         $this->ledger = new KeyLedger($actorConfig->keepsActive() ? Retention::Keep : Retention::Drop);
         $this->log = new RuntimeLog($logger);
         $this->classes = new RegisteredClasses($actorConfig, $this->log);
-        $this->settlement = new Settlement($this->ledger, $stateManager);
-        $this->activation = new Activation(
-            $this->ledger,
-            $this->classes,
-            $stateManager,
-            $factory,
-            $this->settlement,
-            $this->log,
-            $actorHandler,
-        );
+        $this->settlement = new Settlement($this->ledger, $this->log);
+        $this->activation = new Activation($this->ledger, $this->classes, $factory, $this->log, $actorHandler);
     }
 
     /**
@@ -68,9 +58,8 @@ class ActorRuntime
      *
      * @throws NotFound when lookup, registration, callback admission, or activation fails (a `NotFound` thrown by
      *                  `$loan` itself propagates unchanged)
-     * @throws TaskCancelled when cancelled while `onActivation()` awaits a call (the activation is cleaned up first)
-     * @throws ActorBusy while the actor is activating, rolling back a nested turn, committing, clearing cache, or
-     *                   evicting, or runs a turn of another call chain; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
+     * @throws TaskCancelled when cancelled while `onActivation()` awaits a call (the activation is dropped first)
+     * @throws ActorBusy while the actor is activating, rolling back a nested turn, committing, or evicting, or runs a turn of another call chain; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
      */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
@@ -123,10 +112,6 @@ class ActorRuntime
     private function executeTurn(TurnTicket $ticket, callable $loan): mixed
     {
         try {
-            if ($ticket->warnDeferredCollision) {
-                $this->log->keptWhileDeactivating($ticket->reference);
-            }
-
             try {
                 if ($ticket->isDeactivationTurn && $this->ledger->claimDeactivationHook($ticket)) {
                     $ticket->actor->onDeactivation();
@@ -145,35 +130,6 @@ class ActorRuntime
             return $result;
         } finally {
             $this->ledger->unwind($ticket);
-        }
-    }
-
-    private function evict(EvictTicket $ticket, Actor $actor): void
-    {
-        $hookError = null;
-        $clearError = null;
-        try {
-            try {
-                $actor->onDeactivation();
-            } catch (\Throwable $error) {
-                $hookError = $error;
-            }
-
-            try {
-                $this->stateManager->clearCache($ticket->reference);
-            } catch (\Throwable $error) {
-                $clearError = $error;
-            }
-
-            $this->ledger->finishClear($ticket, ok: $clearError === null);
-        } finally {
-            $this->ledger->unwind($ticket);
-        }
-
-        // Cancellation takes precedence over the hook failure.
-        $failure = $clearError instanceof TaskCancelled ? $clearError : $hookError ?? $clearError;
-        if ($failure !== null) {
-            throw $failure;
         }
     }
 
@@ -231,13 +187,12 @@ class ActorRuntime
     }
 
     /**
-     * Deactivates the actor: `onDeactivation()` runs (at most once per live activation) and its cache is
-     * cleared.
+     * Deactivates the actor: `onDeactivation()` runs (at most once per live activation).
      *
      * A held instance runs deactivation as a turn under its bound inbound reference so writes made by
-     * `onDeactivation()` commit before the cache is cleared. An unheld instance on a vacant key holds `Evicting` while
-     * `onDeactivation()` and cache clearing run; if another live activation owns the target key, the hook runs on the
-     * unheld instance while leaving the live activation and its cache untouched.
+     * `onDeactivation()` are committed. An unheld instance on a vacant key holds `Evicting` while `onDeactivation()`
+     * runs; if another live activation owns the target key, the hook runs on the unheld instance and that activation
+     * is kept.
      *
      * @throws ActorBusy While the instance's activation or the vacant target key is in an exclusive phase
      */
@@ -255,19 +210,12 @@ class ActorRuntime
             return;
         }
 
-        if ($decision instanceof EvictTicket) {
-            $this->evict($decision, $actor);
-
-            return;
-        }
-
         try {
             $actor->onDeactivation();
-            $this->ledger->finishUnheldCollision($decision);
         } finally {
             $this->ledger->unwind($decision);
         }
-        if (!$decision->deferredToActivation) {
+        if ($decision instanceof UnheldLiveCollision) {
             $this->log->keptWhileDeactivating($decision->reference);
         }
     }

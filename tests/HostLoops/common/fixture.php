@@ -12,6 +12,7 @@ declare(strict_types=1);
  *   GET /v1.0/state/{store}/slow*           responds after 2 s
  *   GET /v1.0/state/{store}/delay-{ms}-*    responds after {ms} ms (for argument-order checks)
  *   GET /v1.0/state/{store}/*               responds after 0.3 s
+ *   GET, POST /v1.0/actors/{type}/{id}/state the state of an actor, after 0.3 s
  *
  * Every response closes the connection, so no keep-alive reuse can distort a measurement.
  */
@@ -57,7 +58,7 @@ while (true) {
             continue;
         }
         $clients[$id]['buffer'] .= $chunk;
-        if ($clients[$id]['due'] === null && str_contains($clients[$id]['buffer'], "\r\n\r\n")) {
+        if ($clients[$id]['due'] === null && isComplete($clients[$id]['buffer'])) {
             [$delay, $clients[$id]['response']] = answer($clients[$id]['buffer']);
             $clients[$id]['due'] = microtime(true) + $delay;
         }
@@ -72,10 +73,37 @@ while (true) {
     }
 }
 
+function isComplete(string $request): bool
+{
+    [$head, $body] = [...explode("\r\n\r\n", $request, 2), null];
+
+    return $body !== null && (!preg_match('/^Content-Length: (\d+)/im', $head, $m) || strlen($body) >= (int) $m[1]);
+}
+
+/** @return array{0: float, 1: string} the latency and the raw HTTP response */
+function answerActor(string $actor, string $key, string $body): array
+{
+    /** @var array<string, array<string, mixed>> $states */
+    static $states = [];
+    if ($key !== '') {
+        $found = array_key_exists($key, $states[$actor] ?? []);
+
+        return [0.3, $found ? response(200, (string) json_encode($states[$actor][$key])) : response(204, '')];
+    }
+    foreach (json_decode($body, true) as ['request' => $request]) {
+        $states[$actor][$request['key']] = $request['value'];
+    }
+
+    return [0.3, response(204, '')];
+}
+
 /** @return array{0: float, 1: string} the latency and the raw HTTP response */
 function answer(string $request): array
 {
     $path = (string) parse_url(explode(' ', $request, 3)[1] ?? '/', PHP_URL_PATH);
+    if (preg_match('#^/v1\.0/actors/([^/]+/[^/]+)/state/?(.*)$#', $path, $m)) {
+        return answerActor($m[1], $m[2], explode("\r\n\r\n", $request, 2)[1]);
+    }
     if (!preg_match('#^/v1\.0/state/[^/]+/(.+)$#', $path, $m)) {
         return [0.0, response(404, '{}')];
     }

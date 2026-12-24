@@ -6,7 +6,6 @@ namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
 
 /**
  * An activation that runs turns, or waits for the next one.
@@ -16,7 +15,6 @@ use Dapr\Actors\ActorState;
 final readonly class Active implements Slot
 {
     /**
-     * @param array<string, ActorState> $states
      * @param array<int, true> $openTurns by turn ID
      * @param ?string $chain reentrancy token of the outermost turn; null when it did not come from the sidecar
      */
@@ -24,7 +22,7 @@ final readonly class Active implements Slot
     public function __construct(
         public ActorReference $reference,
         private Actor $actor,
-        public array $states,
+        public ActorStates $states,
         public Retention $retention,
         public bool $hookCalled = false,
         public array $openTurns = [],

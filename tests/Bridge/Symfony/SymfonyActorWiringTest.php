@@ -7,8 +7,6 @@ namespace Dapr\Tests\Bridge\Symfony;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\ActorState;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Timer;
@@ -41,27 +39,10 @@ final class SymfonyMailer
 
 final class SymfonyUnregisteredAuditLog {}
 
-final class SymfonyMailingState extends ActorState
+final class SymfonyTimerState
 {
-    public function __construct(
-        ActorHandler $actorHandler,
-        LoggerInterface $logger,
-        private readonly SymfonyMailer $mailer,
-        private readonly ?SymfonyUnregisteredAuditLog $auditLog = null,
-    ) {
-        parent::__construct($actorHandler, $logger);
-    }
-
-    // Public properties of a state are persisted state, so dependencies stay private.
-    public function mailer(): SymfonyMailer
-    {
-        return $this->mailer;
-    }
-
-    public function auditLog(): ?SymfonyUnregisteredAuditLog
-    {
-        return $this->auditLog;
-    }
+    /** @var list<string> */
+    public array $runs = [];
 }
 
 #[\Dapr\Actors\Attributes\ActorInterface]
@@ -86,6 +67,8 @@ final class SymfonyTimerActor extends Actor implements SymfonyTimerActorApi
 
     public function run(): string
     {
+        $this->state(SymfonyTimerState::class)->runs[] = 'ran';
+
         return 'ran';
     }
 }
@@ -108,7 +91,6 @@ final class SymfonyMailingActor extends Actor
 {
     public function __construct(
         string $id,
-        public readonly SymfonyMailingState $state,
         public readonly SymfonyMailer $mailer,
         public readonly ?SymfonyUnregisteredAuditLog $auditLog = null,
         SymfonyUnregisteredAuditLog ...$unused,
@@ -181,14 +163,7 @@ class SymfonyActorWiringTest extends TestCase
         // Private and referenced by no other service: only the actor locator can reach it.
         $builder->register(SymfonyMailer::class, SymfonyMailer::class)->addArgument('symfony-container');
 
-        $builder
-            ->register(SymfonyMailingState::class, SymfonyMailingState::class)
-            ->setAutowired(true)
-            ->setArgument('$mailer', new Definition(SymfonyMailer::class, ['application-service']))
-            ->setPublic(true);
-
         $builder->setAlias('test.object_factory', ObjectFactory::class)->setPublic(true);
-        $builder->setAlias('test.state_manager', ActorStateManager::class)->setPublic(true);
         $builder->compile();
 
         $class = 'DaprWiringTestContainer';
@@ -207,15 +182,7 @@ class SymfonyActorWiringTest extends TestCase
         $actor = $this->makeActor('actor-1');
 
         self::assertSame('symfony-container', $actor->mailer->origin);
-        self::assertSame('symfony-container', $actor->state->mailer()->origin);
-    }
-
-    public function testRuntimeArgumentsAndStatesAreInjectedIntoTheActor(): void
-    {
-        $actor = $this->makeActor('actor-2');
-
-        self::assertSame('actor-2', $actor->getId());
-        self::assertInstanceOf(SymfonyMailingState::class, $actor->state);
+        self::assertSame('actor-1', $actor->getId());
     }
 
     public function testOptionalDependencyMissingFromTheContainerFallsBackToItsDefault(): void
@@ -223,19 +190,6 @@ class SymfonyActorWiringTest extends TestCase
         $actor = $this->makeActor('actor-3');
 
         self::assertNull($actor->auditLog);
-        self::assertNull($actor->state->auditLog());
-    }
-
-    public function testActorStatesAreIsolatedFromEachOtherAndFromTheApplicationService(): void
-    {
-        $applicationState = self::$container->get(SymfonyMailingState::class);
-        $first = $this->makeActor('isolated-1')->state;
-        $second = $this->makeActor('isolated-2')->state;
-
-        self::assertSame($applicationState, self::$container->get(SymfonyMailingState::class));
-        self::assertNotSame($applicationState, $first);
-        self::assertNotSame($applicationState, $second);
-        self::assertNotSame($first, $second);
     }
 
     public function testMissingRequiredDependencyFailsAtContainerBuild(): void
@@ -390,7 +344,7 @@ class SymfonyActorWiringTest extends TestCase
         return $builder;
     }
 
-    public function testTheHostedRuntimeGivesOnActivationTimersTheRegisteredAliasAndId(): void
+    public function testAHostedActorCreatesTimersAndSavesStateUnderItsRegisteredAliasAndId(): void
     {
         SymfonyRecordingTransport::$requests = [];
 
@@ -400,19 +354,17 @@ class SymfonyActorWiringTest extends TestCase
 
         self::assertSame('"ran"', (string) $response->getBody());
         self::assertSame(
-            [['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/timers/tick']],
+            [
+                ['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/timers/tick'],
+                ['GET', '/v1.0/actors/SymfonyTimerAlias/sym-1/state/runs'],
+                ['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/state'],
+            ],
             SymfonyRecordingTransport::$requests,
         );
     }
 
     private function makeActor(string $id): SymfonyMailingActor
     {
-        $stateManager = self::$container->get('test.state_manager');
-        $states = $stateManager->resolveStates(SymfonyMailingActor::class, new ActorReference($id, 'MailingActor'));
-
-        return self::$container->get('test.object_factory')->make(SymfonyMailingActor::class, [
-            ...$states,
-            'id' => $id,
-        ]);
+        return self::$container->get('test.object_factory')->make(SymfonyMailingActor::class, ['id' => $id]);
     }
 }

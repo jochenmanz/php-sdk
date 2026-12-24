@@ -9,19 +9,17 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Tests\Mocks\ActorSchedule\ActorWorld;
 use Dapr\Tests\Mocks\ActorSchedule\BrokenGuardRuntime;
 use Dapr\Tests\Mocks\ActorSchedule\ScheduleSession;
 use Dapr\Tests\Mocks\ActorSchedule\SeamActor;
-use Dapr\Tests\Mocks\ActorSchedule\SeamActorState;
-use Dapr\Tests\Mocks\ActorSchedule\SeamCache;
 use Dapr\Tests\Mocks\ActorSchedule\SeamLogger;
 use Dapr\Tests\Mocks\ActorSchedule\SeamObjectFactory;
 use Dapr\Tests\Mocks\ActorSchedule\Seams;
 use Dapr\Tests\Mocks\ActorSchedule\SeamSidecarTransport;
+use Dapr\Tests\Mocks\ActorSchedule\SeamText;
 use Dapr\Tests\Mocks\ActorSchedule\TurnOutcome;
 use PHPUnit\Framework\Assert;
 use Throwable;
@@ -42,8 +40,6 @@ final class ActorScheduleHarness
 
     public readonly ActorConfig $config;
 
-    public readonly ActorStateManager $stateManager;
-
     public readonly ActorRuntime $runtime;
 
     private int $probeCounter = 0;
@@ -54,16 +50,15 @@ final class ActorScheduleHarness
     public function __construct(array $actors = ['SeamActor' => SeamActor::class], bool $brokenGuard = false)
     {
         $this->seams = new Seams();
+        SeamText::$seams = $this->seams;
         $this->world = new ActorWorld();
         $this->transport = new SeamSidecarTransport($this->world, $this->seams);
         $this->actorHandler = new ActorHandler($this->transport);
         $this->logger = new SeamLogger($this->world, $this->seams);
-        $this->factory = new SeamObjectFactory($this->world, $this->seams, $this->actorHandler, $this->logger);
-        $this->config = new ActorConfig($actors, keepActive: true)->cachedIn(SeamCache::class);
-        $this->stateManager = new ActorStateManager($this->config, $this->factory, $this->logger);
-
+        $this->factory = new SeamObjectFactory($this->world, $this->seams);
+        $this->config = new ActorConfig($actors, keepActive: true);
         $runtimeClass = $brokenGuard ? BrokenGuardRuntime::class : ActorRuntime::class;
-        $this->runtime = new $runtimeClass($this->config, $this->stateManager, $this->factory, $this->logger, $this->actorHandler);
+        $this->runtime = new $runtimeClass($this->config, $this->factory, $this->logger, $this->actorHandler);
     }
 
     public static function create(
@@ -129,48 +124,18 @@ final class ActorScheduleHarness
     {
         $fiber = ScheduleSession::currentFiberName();
         $beforeEffects = $this->world->snapshotFiberEffects($fiber);
-        $key = null;
-        $deactivationId = null;
-
-        if ($actor instanceof SeamActor) {
-            $type = $actorType ?? $actor->declaredType();
-            $key = ActorWorld::keyFor($type, $actor->rawId());
-            $deactivationId = $this->world->beginDeactivation($key, $actor->generation(), $fiber);
-        }
-
         try {
             $this->runtime->deactivateActor($actor, $actorType);
         } catch (ActorBusy $busy) {
-            $this->world->verifyRefusalPurityFor($fiber, 'deactivate(' . ($key ?? 'actor') . ')', $beforeEffects);
+            $this->world->verifyRefusalPurityFor($fiber, 'deactivate()', $beforeEffects);
 
             throw $busy;
-        } finally {
-            if ($deactivationId !== null) {
-                $this->world->endDeactivation($deactivationId);
-            }
         }
-    }
-
-    public function createUnheldActor(string $id, string $declaredType = 'SeamActor'): SeamActor
-    {
-        $state = new SeamActorState($this->actorHandler, $this->logger);
-
-        return new SeamActor($id, $state, $this->world, $this->seams, $declaredType, 0);
     }
 
     public function assertNoLostWrites(): void
     {
         $this->world->assertNoLostWrites();
-    }
-
-    public function assertSingleClearing(?ActorReference $reference = null): void
-    {
-        $this->world->assertSingleClearing($reference !== null ? ActorWorld::keyOf($reference) : null);
-    }
-
-    public function assertReplacementIntegrity(?ActorReference $reference = null): void
-    {
-        $this->world->assertReplacementIntegrity($reference !== null ? ActorWorld::keyOf($reference) : null);
     }
 
     public function assertRefusalPurity(): void

@@ -71,10 +71,11 @@ class LaravelObjectFactoryTest extends TestCase
         }
     }
 
-    public function testActorRuntimeBuildsActorAndStateThroughTheContainer(): void
+    public function testActorRuntimeBuildsActorsThroughTheContainerAndSavesTheirState(): void
     {
         $app = $this->registerActors();
         $http = new MockTransport([new Response(204)]);
+        $http->withoutActorState = true;
         $app->instance(
             ActorHandler::class,
             new ActorHandler(
@@ -91,7 +92,7 @@ class LaravelObjectFactoryTest extends TestCase
         );
 
         self::assertSame(['new value'], $result);
-        self::assertCount(0, $http, 'No state commit request should be sent');
+        self::assertCount(0, $http, 'the state should be saved');
     }
 
     private function registerActors(): Application

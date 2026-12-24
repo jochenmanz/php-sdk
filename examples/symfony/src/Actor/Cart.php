@@ -8,28 +8,21 @@ use Dapr\Actors\Actor;
 
 final class Cart extends Actor implements CartInterface
 {
-    public function __construct(
-        string $id,
-        private readonly CartState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     #[\Override]
     public function add(string $item): void
     {
-        $this->state->items = [...$this->state->items, $item]; // assign the whole list, or the change is not saved
+        $this->state(CartState::class)->items[] = $item; // saved when the call returns
     }
 
     #[\Override]
     public function items(): array
     {
-        return $this->state->items;
+        return $this->state(CartState::class)->items;
     }
 
     #[\Override]
     public function clear(): void
     {
-        $this->state->items = [];
+        $this->state(CartState::class)->items = [];
     }
 }

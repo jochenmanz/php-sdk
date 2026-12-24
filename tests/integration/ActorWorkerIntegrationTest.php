@@ -8,7 +8,6 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\ActorWorker;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\Actors\Reminder;
@@ -37,7 +36,7 @@ interface StreamedTally
 }
 
 #[StateStore('statestore', \Dapr\Consistency\Consistency::StrongFirstWrite)]
-final class StreamedTallyState extends ActorState
+final class StreamedTallyState
 {
     public int $total = 0;
 }
@@ -49,7 +48,7 @@ final class StreamedTallyActor extends Actor implements StreamedTally
 
     public function __construct(
         string $id,
-        private readonly StreamedTallyState $state,
+        
         private readonly ActorHandler $actors,
     ) {
         parent::__construct($id);
@@ -64,7 +63,7 @@ final class StreamedTallyActor extends Actor implements StreamedTally
     #[\Override]
     public function add(int $number): int
     {
-        return $this->state->total += $number;
+        return $this->state(StreamedTallyState::class)->total += $number;
     }
 
     #[\Override]

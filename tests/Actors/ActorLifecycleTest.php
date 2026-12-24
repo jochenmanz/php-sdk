@@ -8,17 +8,13 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\ActorState;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
-use Dapr\Tests\Mocks\FileCache;
-use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
 use Psr\Log\NullLogger;
 use RuntimeException;
 
-final class LifecycleState extends ActorState
+final class LifecycleState
 {
     public ?string $value = null;
 }
@@ -36,13 +32,6 @@ final class LifecycleActor extends Actor implements LifecycleActorApi
     public static bool $writeOnDeactivation = false;
     public static bool $throwOnDeactivation = false;
     public static int $activations = 0;
-
-    public function __construct(
-        string $id,
-        private LifecycleState $state,
-    ) {
-        parent::__construct($id);
-    }
 
     #[\Override]
     public function getType(): string
@@ -63,13 +52,13 @@ final class LifecycleActor extends Actor implements LifecycleActorApi
             throw new RuntimeException('onDeactivation failed');
         }
         if (self::$writeOnDeactivation) {
-            $this->state->value = 'goodbye';
+            $this->state(LifecycleState::class)->value = 'goodbye';
         }
     }
 
     public function put(string $value): void
     {
-        $this->state->value = $value;
+        $this->state(LifecycleState::class)->value = $value;
     }
 
     public function fail(): void
@@ -80,9 +69,6 @@ final class LifecycleActor extends Actor implements LifecycleActorApi
 
 class ActorLifecycleTest extends DaprTests
 {
-    /** @var list<string> */
-    private array $cacheDirectories = [];
-
     #[\Override]
     public function setUp(): void
     {
@@ -93,31 +79,17 @@ class ActorLifecycleTest extends DaprTests
     }
 
     #[\Override]
-    public function tearDown(): void
-    {
-        foreach ($this->cacheDirectories as $directory) {
-            foreach (glob($directory . '/*') ?: [] as $file) {
-                unlink($file);
-            }
-            if (is_dir($directory)) {
-                rmdir($directory);
-            }
-        }
-        parent::tearDown();
+    protected function getHttpClientStack(
+        array $responseQueue = [],
+        array|null &$history = null,
+    ): \Dapr\Tests\Mocks\MockedHttpClientContainer {
+        $stack = parent::getHttpClientStack($responseQueue, $history);
+        $stack->client->withoutActorState = true;
+
+        return $stack;
     }
 
-    public function testDeactivationLeavesNoCacheFileBehind(): void
-    {
-        [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
-        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
-        self::assertNotSame([], $this->cacheFiles($reference), 'First turn should flush its state to the cache');
-
-        $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
-
-        self::assertSame([], $this->cacheFiles($reference));
-    }
-
-    public function testWritesInOnDeactivationAreCommittedBeforeTheCacheIsCleared(): void
+    public function testWritesInOnDeactivationAreCommitted(): void
     {
         LifecycleActor::$writeOnDeactivation = true;
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -129,10 +101,9 @@ class ActorLifecycleTest extends DaprTests
             '[{"operation":"upsert","request":{"key":"value","value":"goodbye"}}]',
             $this->getLastRequest($stack),
         );
-        self::assertSame([], $this->cacheFiles($reference));
     }
 
-    public function testDeactivateOutsideATurnClearsImmediatelyAndTheNextTurnActivatesAgain(): void
+    public function testTheNextTurnAfterADeactivationActivatesAgain(): void
     {
         [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
         $actor = $runtime->resolveActor($reference, fn($actor) => $actor);
@@ -140,29 +111,8 @@ class ActorLifecycleTest extends DaprTests
 
         $runtime->deactivateActor($actor);
 
-        self::assertSame([], $this->cacheFiles($reference));
         $runtime->resolveActor($reference, fn($actor) => $actor);
         self::assertSame(2, LifecycleActor::$activations);
-    }
-
-    public function testFailedDeactivationTurnStillClearsTheCache(): void
-    {
-        [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
-        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
-
-        $thrown = null;
-        try {
-            $runtime->resolveActor($reference, static function ($actor) use ($runtime): void {
-                $runtime->deactivateActor($actor);
-
-                throw new RuntimeException('turn failed after deactivation');
-            });
-        } catch (RuntimeException $caught) {
-            $thrown = $caught;
-        }
-
-        self::assertNotNull($thrown, 'The turn failure must propagate');
-        self::assertSame([], $this->cacheFiles($reference));
     }
 
     public function testOuterTurnThatSurvivesAFailedNestedTurnCommitsWhatItWritesAfterwards(): void
@@ -250,27 +200,9 @@ class ActorLifecycleTest extends DaprTests
             '[{"operation":"upsert","request":{"key":"value","value":"written after the failure"}}]',
             $this->getLastRequest($stack),
         );
-        self::assertSame([], $this->cacheFiles($reference), 'Deactivation should clear the cache after commit');
     }
 
-    public function testThrowingOnDeactivationInsideATurnStillClearsTheCache(): void
-    {
-        [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
-        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
-        LifecycleActor::$throwOnDeactivation = true;
-
-        $thrown = null;
-        try {
-            $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
-        } catch (RuntimeException $caught) {
-            $thrown = $caught;
-        }
-
-        self::assertSame('onDeactivation failed', $thrown?->getMessage(), 'The hook failure must propagate');
-        self::assertSame([], $this->cacheFiles($reference));
-    }
-
-    public function testThrowingOnDeactivationOutsideATurnStillDropsTheActorAndClearsTheCache(): void
+    public function testAnActorWhoseOnDeactivationThrowsIsDropped(): void
     {
         [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
         $actor = $runtime->resolveActor($reference, fn($actor) => $actor);
@@ -285,7 +217,6 @@ class ActorLifecycleTest extends DaprTests
         }
 
         self::assertSame('onDeactivation failed', $thrown?->getMessage(), 'The hook failure must propagate');
-        self::assertSame([], $this->cacheFiles($reference));
         LifecycleActor::$throwOnDeactivation = false;
         $runtime->resolveActor($reference, fn($actor) => $actor);
         self::assertSame(2, LifecycleActor::$activations, 'Next turn should activate a fresh instance');
@@ -309,11 +240,10 @@ class ActorLifecycleTest extends DaprTests
         );
     }
 
-    public function testRejectedCommitDiscardsTheActivationAndClearsTheCacheOfARequestedDeactivation(): void
+    public function testRejectedCommitDiscardsTheActivation(): void
     {
         [$runtime, $reference] = $this->runtimeWith([new Response(204), new Response(500)]);
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
-        self::assertNotSame([], $this->cacheFiles($reference));
 
         $thrown = null;
         try {
@@ -326,28 +256,10 @@ class ActorLifecycleTest extends DaprTests
         }
 
         self::assertNotNull($thrown, 'The rejected commit must fail the turn');
-        self::assertSame([], $this->cacheFiles($reference));
         $runtime->resolveActor($reference, fn($actor) => $actor);
         self::assertSame(2, LifecycleActor::$activations, 'Failed activation should be dropped');
     }
 
-    public function testDeactivationThatArrivesInsideANestedTurnWaitsForTheOutermostTurn(): void
-    {
-        [$runtime, $reference] = $this->runtimeWith([new Response(204), new Response(204)]);
-        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
-
-        $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
-            $runtime->resolveActor($reference, fn($inner) => $runtime->deactivateActor($inner));
-            $runtime->doMethod($outer, 'put', 'after inner');
-        });
-
-        self::assertSame([], $this->cacheFiles($reference));
-    }
-
-    /**
-     * @param list<Response> $responses
-     * @return array{ActorRuntime, ActorReference}
-     */
     public function testACancelledActorTypeLookupIsNotReportedAsNotFound(): void
     {
         $logger = new NullLogger();
@@ -358,16 +270,17 @@ class ActorLifecycleTest extends DaprTests
                 throw new \Dapr\Exceptions\TaskCancelled();
             }
         };
-        $factory = new ConstructorObjectFactory([
-            ActorHandler::class => $this->getNewActorHandler($this->getHttpClientStack([])->client),
-            \Psr\Log\LoggerInterface::class => $logger,
-        ]);
-        $runtime = new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
+        $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
+        $runtime = new ActorRuntime($config, new ConstructorObjectFactory(), $logger, $handler);
 
         $this->expectException(\Dapr\Exceptions\TaskCancelled::class);
         $runtime->resolveActor(new ActorReference('cancelled-lookup', 'Lifecycle'), static fn($actor) => $actor);
     }
 
+    /**
+     * @param list<Response> $responses
+     * @return array{ActorRuntime, ActorReference}
+     */
     private function runtimeWith(array $responses = [], ?\Dapr\Tests\Mocks\MockedHttpClientContainer $stack = null): array
     {
         $stack ??= $this->getHttpClientStack($responses);
@@ -375,32 +288,11 @@ class ActorLifecycleTest extends DaprTests
         $config = new ActorConfig(
             ['Lifecycle' => LifecycleActor::class],
             keepActive: true,
-        )->cachedIn(FileCache::class);
-        $factory = new ConstructorObjectFactory([
-            ActorHandler::class => $this->getNewActorHandler($stack->client),
-            \Psr\Log\LoggerInterface::class => $logger,
-        ]);
-        $runtime = new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
+        );
+        $handler = $this->getNewActorHandler($stack->client);
+        $runtime = new ActorRuntime($config, new ConstructorObjectFactory(), $logger, $handler);
         $reference = new ActorReference('life-' . bin2hex(random_bytes(4)), 'Lifecycle');
-        $this->cacheDirectories[] = $this->cacheDirectory($reference);
 
         return [$runtime, $reference];
-    }
-
-    private function cacheDirectory(ActorReference $reference): string
-    {
-        return (
-            sys_get_temp_dir()
-            . '/actor-cache/'
-            . hash('sha256', $reference->actorType)
-            . '/'
-            . hash('sha256', $reference->id)
-        );
-    }
-
-    /** @return list<string> */
-    private function cacheFiles(ActorReference $reference): array
-    {
-        return glob($this->cacheDirectory($reference) . '/*.actor') ?: [];
     }
 }

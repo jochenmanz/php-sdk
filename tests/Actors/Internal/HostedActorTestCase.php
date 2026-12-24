@@ -9,11 +9,9 @@ use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Tests\Mocks\FileCache;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
@@ -22,14 +20,11 @@ use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedAliasState;
 use Dapr\Tests\Fixtures\HostedActors\HostedBindingFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedCollisionFactory;
-use Dapr\Tests\Fixtures\HostedActors\HostedFaultyFileCache;
 use Dapr\Tests\Fixtures\HostedActors\HostedNumericActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedRecordingRuntime;
 use Dapr\Tests\Fixtures\HostedActors\HostedReusingFactory;
-use Dapr\Tests\Fixtures\HostedActors\HostedSuspendingFileCache;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use Fiber;
 use GuzzleHttp\Psr7\Response;
@@ -40,9 +35,6 @@ use RuntimeException;
 
 abstract class HostedActorTestCase extends DaprTests
 {
-    /** @var list<string> */
-    protected array $cacheDirectories = [];
-
     protected string $id;
 
     protected string $paddedId;
@@ -63,62 +55,21 @@ abstract class HostedActorTestCase extends DaprTests
         HostedAliasActor::$whileDeactivating = null;
         HostedAliasActor::$betweenTimers = null;
         HostedAliasActor::$whileNaming = null;
-        HostedFaultyFileCache::$failNextClear = false;
-        HostedFaultyFileCache::$suspendNextReset = false;
-        HostedFaultyFileCache::$clearAttempts = 0;
-        HostedSuspendingFileCache::$clears = 0;
         HostedNumericActor::$inTurn = null;
-        // Every test owns its actor ids, so the file cache entries it creates and removes are its own. They are all
-        // registered for removal here, before any turn can fail.
         $this->id = 'hosted-' . bin2hex(random_bytes(6));
         $this->plainId = (string) random_int(100_000_000, 999_999_999);
         $this->paddedId = '00' . $this->plainId;
-        foreach (['AliasA', 'AliasB', 'HostedDeclared'] as $type) {
-            $this->cacheDirectories[] = $this->cacheDirectory($type, $this->id);
-        }
-        foreach ([$this->paddedId, $this->plainId] as $id) {
-            $this->cacheDirectories[] = $this->cacheDirectory('Numbered', $id);
-        }
     }
 
     #[\Override]
-    public function tearDown(): void
-    {
-        foreach ($this->cacheDirectories as $directory) {
-            foreach (glob($directory . '/*.actor') ?: [] as $file) {
-                unlink($file);
-            }
-            if (is_dir($directory)) {
-                rmdir($directory);
-            }
-        }
-        parent::tearDown();
-    }
+    protected function getHttpClientStack(
+        array $responseQueue = [],
+        array|null &$history = null,
+    ): MockedHttpClientContainer {
+        $stack = parent::getHttpClientStack($responseQueue, $history);
+        $stack->client->withoutActorState = true;
 
-    /**
-     * @return array{Fiber, Fiber} The deactivation and the activation, both waiting
-     */
-    protected function failingActivationWithUnheldDeactivation(ActorRuntime $runtime, ActorReference $reference): array
-    {
-        $stranger = $this->runtime($this->getHttpClientStack([]))->resolveActor($reference, fn($actor) => $actor);
-        $this->writeCache($reference, 'stale');
-        HostedAliasActor::$whileActivating = static function (): void {
-            HostedAliasActor::$whileActivating = null;
-            Fiber::suspend();
-            throw new RuntimeException('onActivation failed');
-        };
-        $activation = new Fiber(fn(): Actor => $this->put($runtime, $reference, 'r'));
-        $activation->start();
-        HostedAliasActor::$whileDeactivating = static function (): void {
-            HostedAliasActor::$whileDeactivating = null;
-            Fiber::suspend();
-        };
-        $deactivation = new Fiber(static fn() => $runtime->deactivateActor($stranger, 'AliasA'));
-        $deactivation->start();
-        self::assertFalse($deactivation->isTerminated());
-        self::assertFalse($activation->isTerminated());
-
-        return [$deactivation, $activation];
+        return $stack;
     }
 
     protected function refusal(Closure $call): ?\Dapr\Exceptions\Internal\ActorBusy
@@ -148,12 +99,10 @@ abstract class HostedActorTestCase extends DaprTests
     }
 
     /**
-     * @param class-string<\Dapr\Actors\Internal\Cache\CacheInterface> $cacheClass
      * @param array<string, class-string> $actors
      */
     protected function handler(
         MockedHttpClientContainer $stack,
-        string $cacheClass,
         ?array $actors = null,
         ?ObjectFactory $factory = null,
         ?LoggerInterface $logger = null,
@@ -161,7 +110,7 @@ abstract class HostedActorTestCase extends DaprTests
         $builder = new DaprAppBuilder()
             ->actors(
                 new ActorConfig(
-                    $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true)->cachedIn($cacheClass),
+                    $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true),
             )
             ->daprClient(DaprClient::over($stack->client));
         if ($logger !== null) {
@@ -173,19 +122,17 @@ abstract class HostedActorTestCase extends DaprTests
 
     /**
      * @param array<string, class-string>|null $actors
-     * @param class-string<\Dapr\Actors\Internal\Cache\CacheInterface> $cacheClass
      */
     protected function runtime(
         MockedHttpClientContainer $stack,
         ?array $actors = null,
         ?ActorHandler $boundHandler = null,
         bool $reuseInstances = false,
-        string $cacheClass = FileCache::class,
         LoggerInterface $logger = new NullLogger(),
         bool $cloneInstances = false,
     ): ActorRuntime {
         $config = new ActorConfig(
-            $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true)->cachedIn($cacheClass);
+            $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             LoggerInterface::class => $logger,
@@ -197,7 +144,7 @@ abstract class HostedActorTestCase extends DaprTests
             $factory = new HostedReusingFactory($factory, $cloneInstances);
         }
 
-        return new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
+        return new ActorRuntime($config, $factory, $logger, $this->getNewActorHandler($stack->client));
     }
 
     /**
@@ -213,7 +160,7 @@ abstract class HostedActorTestCase extends DaprTests
         LoggerInterface $logger = new NullLogger(),
         bool $collisionInstances = false,
     ): array {
-        $config = new ActorConfig($actors, keepActive: true)->cachedIn(FileCache::class);
+        $config = new ActorConfig($actors, keepActive: true);
         $actorHandler = $this->getNewActorHandler($stack->client);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $actorHandler,
@@ -227,7 +174,6 @@ abstract class HostedActorTestCase extends DaprTests
         }
         $runtime = new HostedRecordingRuntime(
             $config,
-            new ActorStateManager($config, $factory, $logger),
             $factory,
             $logger,
             $actorHandler,
@@ -263,35 +209,5 @@ abstract class HostedActorTestCase extends DaprTests
         string $body = '',
     ): \Psr\Http\Message\ResponseInterface {
         return $handler->handle(new ServerRequest($method, $path, ['Content-Type' => 'application/json'], $body));
-    }
-
-    protected function cacheDirectory(string $actorType, string $id): string
-    {
-        return sys_get_temp_dir() . '/actor-cache/' . hash('sha256', $actorType) . '/' . hash('sha256', $id);
-    }
-
-    /** @return list<string> */
-    protected function cacheFiles(string $actorType, ?string $id = null): array
-    {
-        $directory = $this->cacheDirectory($actorType, $id ?? $this->id);
-        self::assertContains($directory, $this->cacheDirectories, 'tearDown() removes this cache directory');
-
-        return glob($directory . '/*.actor') ?: [];
-    }
-
-    protected function writeCache(ActorReference $reference, string $value): void
-    {
-        $cache = new FileCache($reference, HostedAliasState::class);
-        $cache->setKey('value', $value);
-        $cache->flushCache();
-        self::assertSame(['value' => $value], $this->cachedState($reference->actorType, $reference->id));
-    }
-
-    protected function cachedState(string $actorType, ?string $id = null): mixed
-    {
-        $files = $this->cacheFiles($actorType, $id);
-        self::assertCount(1, $files);
-
-        return json_decode((string) file_get_contents($files[0]), true);
     }
 }

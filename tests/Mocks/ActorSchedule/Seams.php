@@ -11,13 +11,6 @@ use Throwable;
 final class Seams
 {
     public const string FACTORY_MAKE = 'factory.make';
-    public const string CACHE_CONSTRUCT = 'cache.construct';
-    public const string CACHE_GET = 'cache.get';
-    public const string CACHE_SET = 'cache.set';
-    public const string CACHE_EVICT = 'cache.evict';
-    public const string CACHE_RESET = 'cache.reset';
-    public const string CACHE_FLUSH = 'cache.flush';
-    public const string CACHE_CLEAR_ACTOR = 'cache.clearActor';
     public const string ACTOR_ON_ACTIVATION = 'actor.onActivation';
     public const string ACTOR_ON_DEACTIVATION = 'actor.onDeactivation';
     public const string ACTOR_GET_ID = 'actor.getId';
@@ -27,6 +20,9 @@ final class Seams
     public const string TRANSPORT_REQUEST = 'transport.request';
     public const string LOGGER_LOG = 'logger.log';
     public const string LOAN = 'loan';
+
+    /** A stored value is read into its class, on load and on rollback. */
+    public const string STATE_HYDRATE = 'state.hydrate';
 
     private bool $suspendAll = false;
 

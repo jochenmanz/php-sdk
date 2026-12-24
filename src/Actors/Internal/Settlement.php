@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
-use Dapr\Actors\ActorState;
+use Dapr\Actors\ActorReference;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
+use Psr\Log\LogLevel;
 use Throwable;
 
 /**
- * Ends turns: commits or rolls back the states and clears the cache, as {@see KeyLedger} decides.
+ * Ends turns: commits or rolls back the states, as {@see KeyLedger} decides.
  *
  * Each step runs under the ticket of its exclusive phase. The `finally` block unwinds the phase when the Fiber is
  * destroyed or the step is cancelled.
@@ -21,19 +22,21 @@ final readonly class Settlement
 {
     public function __construct(
         private KeyLedger $ledger,
-        private ActorStateManager $stateManager,
+        private RuntimeLog $log,
     ) {}
 
-    /** Rolls back. The caller throws the turn's own failure, so any further one is dropped, except a cancellation. */
+    /** The caller throws the turn's own failure, so a failed rollback only fails the enclosing turns. */
     public function leaveFailedTurn(TurnTicket $ticket): void
     {
         $decision = $this->ledger->leaveTurn($ticket, TurnExit::Threw);
-        if ($decision instanceof NestedRollbackTicket) {
-            $decision = $this->rollBackNestedTurn($decision);
+        if (!$decision instanceof NestedRollbackTicket) {
+            return;
         }
 
-        if ($decision instanceof SettleTicket) {
-            $this->settle($decision);
+        try {
+            $this->ledger->finishNestedRollback($decision, $this->rollBack($decision->states));
+        } finally {
+            $this->ledger->unwind($decision);
         }
     }
 
@@ -41,7 +44,7 @@ final readonly class Settlement
      * Commits when this was the outermost turn.
      *
      * @throws IllegalStateTransition when a nested turn unwound or could not be rolled back
-     * @throws Throwable when the commit, or clearing the cache, fails
+     * @throws Throwable when the commit fails
      */
     public function leaveReturnedTurn(TurnTicket $ticket): void
     {
@@ -56,85 +59,52 @@ final readonly class Settlement
             return;
         }
 
-        $error = $this->settle($decision);
-        if ($error !== null) {
-            throw $error;
-        }
-
-        if ($decision->op === SettleOp::RollBack) {
-            throw new IllegalStateTransition(
-                'Actor turn cannot commit because a nested turn unwound or failed rollback',
-            );
-        }
-    }
-
-    /**
-     * Returns the clearing error instead of throwing it: the caller decides whether a primary failure takes precedence.
-     *
-     * @throws TaskCancelled which takes precedence over the failure that led to clearing
-     */
-    public function clear(ClearTicket $ticket): ?Throwable
-    {
-        $error = null;
         try {
-            try {
-                $this->stateManager->clearCache($ticket->reference);
-            } catch (Throwable $clearError) {
-                $error = $clearError;
+            $decision->states->save();
+            if ($this->undoLateWrites($decision->states, $ticket->reference)) {
+                $this->ledger->finishSettle($decision);
             }
-            $this->ledger->finishClear($ticket, ok: $error === null);
         } finally {
-            $this->ledger->unwind($ticket);
-        }
-
-        return $error instanceof TaskCancelled ? throw $error : $error;
-    }
-
-    private function rollBackNestedTurn(NestedRollbackTicket $ticket): ?SettleTicket
-    {
-        try {
-            return $this->ledger->finishNestedRollback($ticket, $this->stateManager->rollBack($ticket->states));
-        } finally {
-            $this->ledger->unwind($ticket);
+            $this->ledger->unwind($decision);
         }
     }
 
-    /**
-     * @return ?Throwable the failure of the commit, or else of clearing the cache
-     */
-    private function settle(SettleTicket $ticket): ?Throwable
+    /** What was written during the last save is not in the store, and no later save would belong to the same call. */
+    private function undoLateWrites(ActorStates $states, ActorReference $reference): bool
     {
-        try {
-            $isCommit = $ticket->op === SettleOp::Commit;
-            $committed = $isCommit ? $this->commit($ticket->states) : true;
-            $commitError = $committed instanceof Throwable ? $committed : null;
-            $clearTicket = $this->ledger->finishSettle(
-                $ticket,
-                ok: $isCommit ? $commitError === null : $this->stateManager->rollBack($ticket->states),
-                cacheClean: $committed === true,
+        $late = $states->unsaved();
+        if ($late === []) {
+            return true;
+        }
+
+        $undone = $this->rollBack($states);
+        foreach ($late as $class => $properties) {
+            $this->log->log(
+                LogLevel::ERROR,
+                '{class} of actor {type}/{id} was changed while the call was being saved. Not saved: {properties}',
+                [
+                    'class' => $class,
+                    'type' => $reference->actorType,
+                    'id' => $reference->id,
+                    'properties' => implode(', ', $properties),
+                ],
             );
-        } finally {
-            $this->ledger->unwind($ticket);
         }
 
-        $clearError = $clearTicket !== null ? $this->clear($clearTicket) : null;
-
-        return $commitError ?? $clearError;
+        return $undone;
     }
 
-    /**
-     * @param array<string, ActorState> $states
-     *
-     * @return bool|Throwable whether every cache was flushed, or the failure of the commit
-     */
-    private function commit(array $states): bool|Throwable
+    /** @throws TaskCancelled */
+    private function rollBack(ActorStates $states): bool
     {
         try {
-            return $this->stateManager->commit($states);
-        } catch (Throwable $error) {
-            $this->stateManager->rollBack($states);
+            $states->rollBack();
 
-            return $error;
+            return true;
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (Throwable) {
+            return false;
         }
     }
 }

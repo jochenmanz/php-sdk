@@ -16,4 +16,4 @@ mi_formula = 2
 path = "src/Actors/Internal/KeyLedger.php"
 qualified = "KeyLedger"
 metric = "wmc"
-value = 92.0
+value = 63.0

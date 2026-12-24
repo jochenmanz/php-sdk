@@ -12,7 +12,6 @@ final class SeamActor extends Actor
 
     public function __construct(
         string $id,
-        public readonly SeamActorState $state,
         private readonly ?ActorWorld $world = null,
         private readonly ?Seams $seams = null,
         private readonly string $declaredType = 'SeamActor',
@@ -99,21 +98,23 @@ final class SeamActor extends Actor
 
     public function writeValue(string $value): void
     {
-        $this->state->value = $value;
+        $this->recordWrite('value', ['text' => $value]);
+        $this->state(SeamState::class)->value = new SeamText($value);
     }
 
     public function writeSecondary(string $value): void
     {
-        $this->state->secondary = $value;
+        $this->recordWrite('secondary', $value);
+        $this->state(SeamState::class)->secondary = $value;
     }
 
     public function readValue(): ?string
     {
-        return $this->state->value;
+        return $this->state(SeamState::class)->value?->text;
     }
 
-    public function readSecondary(): ?string
+    private function recordWrite(string $property, mixed $value): void
     {
-        return $this->state->secondary;
+        $this->world?->recordStateWrite($this->actorKey, $property, $value, ScheduleSession::currentFiberName());
     }
 }

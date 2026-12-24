@@ -47,11 +47,11 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   is kept in a `FiberLocal` (as in `ReentrancyTokenContext`). Wait inside a
   handler with `Concurrent::delay()`, never `usleep()`; a `catch` around a suspending call should name `DaprException`,
   never `\Throwable` or `DaprThrowable`, so `TaskCancelled` propagates. A class that checks state, suspends on a call,
-  and then acts (the lock store, the cache pool, `TransactionalState`, `ActorState`) must treat the suspension as an
+  and then acts (the lock store, the cache pool, `TransactionalState`, `ActorStates`) must treat the suspension as an
   interleaving point. Caller code (hydration into `$as`, callbacks) runs in the calling task, never inside a promise
   callback. Entry points that pass a stream to or from the caller (`getStream()`, `encryptStream()`,
-  PSR-7 bodies) wait synchronously instead, and a PHP property hook (`ActorState::__get()`) never suspends because PHP
-  holds its recursion guard while suspended—it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
+  PSR-7 bodies) wait synchronously instead. A PHP property hook must not wait: PHP holds its recursion guard while the
+  fiber is suspended.
 - **Public API.** `CONTRIBUTING.md` says what it is, and 2.x may add to it but not remove or change it.
   Classes in an `Internal` namespace may change, and so may members marked `@internal`; nothing public
   may take or return them. `@experimental` marks what depends on an alpha API of Dapr or on the scheduler; it may change too. Everything else is public API: put a new class into `Internal` unless applications need
@@ -70,7 +70,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
    objects through `Internal\StateObjects`, which remembers their ETags
 2. **Actors** (`src/Actors/`): the base class `Actor`, ActorProxy, ActorConfig.
    Behind `Internal\ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
-   does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits, rolls back and clears the cache.
+   does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits and rolls back.
+   `Actor::state()` hands out plain objects. `Internal\ActorStates` loads and saves those of one activation, and finds changes by
+   comparing the JSON of each property (`Internal\TrackedProperty`) with what was saved last.
    Whoever holds a ticket finishes it, and unwinds it in a `finally` block.
    `ActorWorker` hosts actors over a gRPC stream: `Internal\ActorStream` turns each call into the HTTP callback
    (`Internal\StreamedCall`) that `DaprAppHandler` or the app's web server serves.
@@ -116,7 +118,7 @@ between, and lists known deviations: read it before you change one, and update i
 
 `Dapr\Bridge\Internal` holds the rules that the Symfony bundle and the Laravel provider share: `CallbackSettings` registers the configured callbacks in `AppCallbacks`, and `ActorSettings` reads durations and default actor types. Change a rule there, not in one bridge.
 
-The core needs no container. `DaprAppBuilder` wires the handler directly, and handlers, workflows, actors and their states are built through `Dapr\Actors\ObjectFactory` (default `Internal\ConstructorObjectFactory`). The bridges register handlers by service ID instead, through the internal `HandlerResolver`. Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\Internal\LaravelObjectFactory`.
+The core needs no container. `DaprAppBuilder` wires the handler directly, and handlers, workflows and actors are built through `Dapr\Actors\ObjectFactory` (default `Internal\ConstructorObjectFactory`). The bridges register handlers by service ID instead, through the internal `HandlerResolver`. Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\Internal\LaravelObjectFactory`.
 
 `php-di/php-di` is used only by `Dapr\Bridge\PhpDi` and by `tests/config.php`, which builds the client and its handlers for the tests.
 

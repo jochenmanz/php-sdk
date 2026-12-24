@@ -13,7 +13,6 @@ An actor has an interface for its callers, a class, and a state class:
 
 ```php
 use Dapr\Actors\Actor;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
 
 #[ActorInterface]
@@ -24,28 +23,21 @@ interface ICounter
     public function get(): int;
 }
 
-class CountState extends ActorState
+class CountState
 {
     public int $count = 0; // public, with a default
 }
 
 class Counter extends Actor implements ICounter
 {
-    public function __construct(
-        string $id,
-        private CountState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     public function increment(int $amount): void
     {
-        $this->state->count += $amount; // saved when the call returns
+        $this->state(CountState::class)->count += $amount; // saved when the call returns
     }
 
     public function get(): int
     {
-        return $this->state->count;
+        return $this->state(CountState::class)->count;
     }
 }
 ```
@@ -102,17 +94,69 @@ $client->actor->invoke(new \Dapr\Actors\ActorReference(id: 'customer-7', actorTy
 
 ## State
 
-Each constructor parameter whose type extends `ActorState` receives that part of the actor's state. Its public properties are
-the keys.
+The state is an object of an ordinary class. Its public properties are the keys. `$this->state(CartState::class)` loads it, and
+returns the same object for the rest of the call:
 
-- **Saved together:** the changes of a call are written in one transaction when it returns. If the call throws, nothing is
-  written.
-- **Assign whole values.** A change inside an array or an object is not noticed: `$this->state->items[] = $item` is lost. Write
-  `$this->state->items = [...$this->state->items, $item]`.
-- **Defaults** belong on the property, not in the constructor. `unset($this->state->count)` deletes the key, and the property
+```php
+class CartState
+{
+    /** @var list<string> */
+    public array $items = [];
+    public ?DateTimeImmutable $orderedAt = null;
+    public string $total = '0.00'; // a decimal as a string, see below
+}
+
+class Cart extends Actor implements ICart
+{
+    public function add(string $item): void
+    {
+        $cart = $this->state(CartState::class);
+        $cart->items[] = $item;
+        $cart->orderedAt = null;
+    }
+
+    // ...
+}
+```
+
+- **Saved together:** when the call returns, all changes are written in one transaction, also those inside arrays and objects.
+  If the call throws, nothing is written. A property that has the same value as before is not written.
+- **Every change counts.** `$cart->due->modify('+30 days')` changes the stored date, even if you only wanted to compute one. Use
+  `DateTimeImmutable`, or `clone` first.
+- **Defaults** belong on the property, not in the constructor. Give every property one, because reading a property without a value
+  throws. Defaults are not stored.
+- **Deleting:** `unset($cart->total)` deletes the key. Reading the property in the same call then throws; from the next save on, it
   has its default again.
+- **Properties:** they are public, not `readonly`, and have no hooks. Properties that only compute a value from others are fine.
+  Private ones are not saved, and neither is a property that the class does not declare, for example because of a typing error.
+- **Types** must fit the stored data. If one value does not, every call that loads the class fails with an error that names the property.
+- **Decimals:** store amounts as strings, such as `'19.90'`. Dapr shortens long fractions: `0.1234567890123` comes back as
+  `0.123457`.
 
 The state belongs to the actor. You cannot read it with `$client->state`.
+
+### Large state
+
+A class is loaded as a whole, with one read per property. If most calls need only a part, split the state into several classes:
+
+```php
+$cart = $this->state(CartState::class);       // small, needed by every call
+$history = $this->state(HistoryState::class); // loaded only by the calls that ask for it
+```
+
+The changes of all classes are still saved together. The keys are only the names of the properties, so you can move a property to another
+class without touching the stored data. Two classes of an actor cannot declare the same property.
+
+### Saving early and undoing changes
+
+`$this->saveState()` saves the changes now. They stay, even if the call throws later. `$this->rollBack()` gives the objects the values
+that were saved last. The same happens when a [nested call](#an-actor-that-calls-itself-through-others) of the actor fails.
+
+After that, take nested objects from the state again: `$address = $cart->address` from before is no longer a part of it.
+
+With [concurrent tasks](concurrency.md), a task can write while the call is already being saved at its end. This write comes too late:
+it is undone, and the log has an error that names the property. The call still succeeds. So wait for all tasks before the
+method returns, as `Concurrent::all()` does.
 
 ## Timers and reminders
 
@@ -163,7 +207,7 @@ class Cart extends Actor implements ICart
 ## Life of an actor
 
 An actor always exists; there is nothing to create or delete. By default its object lives for **one call**: the SDK builds it,
-loads the state that the call uses, saves the changes and drops it again. This way any number of PHP processes can serve the
+loads the state that the call asks for, saves the changes and drops it again. This way any number of PHP processes can serve the
 same actors.
 
 - `onActivation()` therefore runs before every call. Do not create timers there, because that would restart them each time.
@@ -198,8 +242,9 @@ When actor A calls B, and B calls A again, A is still busy, and both wait until 
 in. It is off unless you pass a `ReentrantConfig`.
 
 The inner call sees the changes of the outer one only when both run in the same PHP process. In another process it reads what
-was saved last, and the outer call then overwrites its changes. So before a call that may come back, either touch no state, or
-save it early with `$this->state->saveState()`. What you save early stays, even if the call throws later.
+was saved last, so save your changes with `$this->saveState()` before a call that may come back. The outer call does not see
+what the inner one has changed there. It keeps the values that it has loaded, and overwrites only the properties that it
+changes itself. So load a state that both change only after the call that may come back.
 
 ### Busy actors
 
@@ -247,7 +292,7 @@ Actor streams are an alpha API of Dapr.
 
 ## Dependencies
 
-The constructors of actors and states can ask for services as well. In Symfony and Laravel they come from the container. In
+The constructors of actors can ask for services as well. State classes cannot, because they only hold data. In Symfony and Laravel they come from the container. In
 plain PHP, register them:
 
 ```php
@@ -258,8 +303,7 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 ```
 
 To use a container of your own, pass an adapter to `objectFactory()`: `Dapr\Bridge\PhpDi\PhpDiObjectFactory` for php-di, or
-`Dapr\Bridge\Psr11\Psr11ObjectFactory` for any PSR-11 container. With php-di, state objects need the definition
-`ActorHandler::class => fn(DaprClient $client) => $client->actor`.
+`Dapr\Bridge\Psr11\Psr11ObjectFactory` for any PSR-11 container.
 
 ## Generated proxy classes
 

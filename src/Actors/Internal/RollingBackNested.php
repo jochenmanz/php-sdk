@@ -10,7 +10,7 @@ use Dapr\Actors\Actor;
  * Exclusive slot while a failed nested turn rolls back the shared states of `$active`, which holds the enclosing turns.
  *
  * Refuses new turns and deactivations with `ActorBusy`. Any already-running enclosing turn that exits while this
- * rollback is in flight poisons the activation and leaves settlement to the rollback owner once no turn is open.
+ * rollback is in flight poisons the activation.
  *
  * @internal
  */

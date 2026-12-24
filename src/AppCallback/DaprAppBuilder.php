@@ -9,7 +9,6 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\Internal\AppCallbacks;
@@ -70,7 +69,7 @@ final class DaprAppBuilder
     }
 
     /**
-     * Replaces the default factory, which creates handlers, actors and their states. Services added with
+     * Replaces the default factory, which creates handlers and actors. Services added with
      * {@see self::service()} are then ignored.
      */
     public function objectFactory(ObjectFactory $factory): static
@@ -81,7 +80,7 @@ final class DaprAppBuilder
     }
 
     /**
-     * Offers an object to the constructors of handler, actor and actor state classes that name its type. The
+     * Offers an object to the constructors of handler and actor classes that name its type. The
      * {@see DaprClient}, its `ActorHandler` and the logger need no registration.
      *
      * @param class-string $type
@@ -251,7 +250,6 @@ final class DaprAppBuilder
         /** @var ActorRuntime $runtime */
         $runtime = new \ReflectionClass(ActorRuntime::class)->newLazyGhost(static fn(ActorRuntime $new) => $new->__construct(
             $actorConfig,
-            new ActorStateManager($actorConfig, $objectFactory, $logger),
             $objectFactory,
             $logger,
             $client->actor,

@@ -22,7 +22,6 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
             return;
         }
 
-        // ActorStateManager has its own factory for states and caches, outside this actor constructor check.
         $services = StaticActorServiceLocator::entries($container);
         if ($services === null) {
             return;
@@ -30,17 +29,16 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
 
         /** @var array<string, class-string<Actor>> $actors */
         $actors = $container->getDefinition(ActorConfig::class)->getArgument(0);
-        $config = new ActorConfig($actors);
+        new ActorConfig($actors); // rejects classes that Dapr could not call
         foreach ($actors as $class) {
-            $this->validateConstructor(new ReflectionClass($class), $config->getStateTypes($class), $services);
+            $this->validateConstructor(new ReflectionClass($class), $services);
         }
     }
 
     /**
-     * @param array<string, class-string> $states
      * @param array<array-key, mixed> $services
      */
-    private function validateConstructor(ReflectionClass $actor, array $states, array $services): void
+    private function validateConstructor(ReflectionClass $actor, array $services): void
     {
         if (!$actor->isInstantiable()) {
             throw new ObjectCreationFailed("Cannot create '{$actor->name}': class is not instantiable");
@@ -48,7 +46,7 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
 
         foreach ($actor->getConstructor()?->getParameters() ?? [] as $parameter) {
             $name = $parameter->getName();
-            if ($parameter->isOptional() || $name === 'id' || array_key_exists($name, $states)) {
+            if ($parameter->isOptional() || $name === 'id') {
                 continue;
             }
 

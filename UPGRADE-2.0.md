@@ -18,6 +18,7 @@ Most changes make PHP or the SDK report an error. These do not, so read them fir
 | Methods of yours that override `on_activation()`, `on_deactivation()` or `do_health_check()` are no longer called until you rename them. | [2](#2-rename-methods-with-rector) |
 | `onActivation()` runs before every call to an actor, not once. A timer that you create there starts again with every call, and a reminder that you deleted comes back. | [8](#8-actors) |
 | Methods that returned `true` on success return nothing and throw on failure. A check such as `if (!$this->create_timer(...))` now always takes the failure branch. | [4](#4-client), [8](#8-actors) |
+| An actor that still gets its state in the constructor may work, but nothing is saved: a container can create the class by itself now. | [8](#state-of-actors) |
 | `array` properties, parameters and return values hold decoded JSON. `#[ArrayOf]` no longer turns the elements into objects. | [5](#5-serialization) |
 | Reminders that 1.x created are still stored in Dapr. Their data arrives as JSON text. | [8](#8-actors) |
 | A call to the sidecar fails after 60 seconds. 1.x waited without a limit. | [4](#4-client) |
@@ -59,7 +60,6 @@ $methods = [
         'create_timer' => 'createTimer',
         'delete_timer' => 'deleteTimer',
     ],
-    'Dapr\Actors\ActorState' => ['save_state' => 'saveState', 'roll_back' => 'rollBack'],
     'Dapr\Actors\HealthCheck' => ['do_health_check' => 'doHealthCheck'],
     'Dapr\State\IManageState' => [
         'save_object' => 'saveObject',
@@ -81,7 +81,8 @@ return RectorConfig::configure()
 ```
 
 Rector misses calls on variables without a known type. This finds what is left; name your folders at the end. For `load_state()`,
-`save_state()` and `delete_keys()` of a `StateManager`, see [step 6](#6-state):
+`save_state()` and `delete_keys()` of a `StateManager`, see [step 6](#6-state). For `save_state()` and `roll_back()` of an actor's state,
+see [step 8](#state-of-actors):
 
 ```bash
 grep -rnE '(->|function )(get_id|on_(de)?activation|(create|get|delete)_(reminder|timer)|save_state|roll_back|load_state|delete_keys|(save|load)_object|do_health_check|get_actor_(id|type)|get_dapr_error_code)\(' src public tests
@@ -443,21 +444,18 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
 (new \Dapr\AppCallback\SapiEmitter())->emit($handler->handle(\GuzzleHttp\Psr7\ServerRequest::fromGlobals()));
 ```
 
-The container no longer comes with definitions. These are the ones the SDK needs. `ActorHandler` is required if your
-actors have state:
+The container no longer comes with definitions. These are the ones the SDK needs:
 
 ```php
 // 2.0, config.php
 use Dapr\Actors\ActorProxy;
 use Dapr\Client\DaprClient;
-use Dapr\Client\Handlers\ActorHandler;
 use Dapr\State\StateManager;
 use Psr\Log\LoggerInterface;
 
 return [
     LoggerInterface::class => fn() => new \Monolog\Logger('app', [new \Monolog\Handler\ErrorLogHandler(level: \Monolog\Level::Warning)]),
     DaprClient::class => fn(LoggerInterface $logger) => DaprClient::create(logger: $logger),
-    ActorHandler::class => fn(DaprClient $client) => $client->actor,
     ActorProxy::class => fn(DaprClient $client) => new ActorProxy($client->actor),
     StateManager::class => fn(DaprClient $client) => new StateManager($client->state),
 ];
@@ -615,11 +613,78 @@ new \Dapr\Actors\ActorProxy($client->actor)->get(ICounter::class, $id)->incremen
    JSON text, while 2.0 delivers the value itself. Until the old ones are gone:
    `$data = is_string($reminder->data) ? json_decode($reminder->data, true) : $reminder->data;`
 
-**State objects.** Remove constructors that set properties and use defaults: such an actor cannot be activated and answers
-404. A constructor of your own must pass an `ActorHandler` and a logger to the parent. Each parameter of an actor's
-constructor needs its own state class. As in all of 2.0, an `array` property holds decoded JSON after loading.
+### State of actors
 
-**Failures.** If an actor method throws, all its changes are rolled back, including those of nested calls.
+`ActorState` is gone. A state is an object of an ordinary class, which the actor asks for:
+
+```php
+// 1.x
+class CartState extends \Dapr\Actors\ActorState
+{
+    public array $items = [];
+    public ?string $coupon = null;
+}
+
+class Cart extends \Dapr\Actors\Actor implements ICart
+{
+    public function __construct(string $id, private CartState $state)
+    {
+        parent::__construct($id);
+    }
+
+    public function add(string $item): void
+    {
+        $this->state->items = [...$this->state->items, $item];
+        $this->state->save_state();
+    }
+}
+```
+
+```php
+// 2.0
+class CartState
+{
+    public array $items = [];
+    public ?string $coupon = null;
+}
+
+class Cart extends \Dapr\Actors\Actor implements ICart
+{
+    public function add(string $item): void
+    {
+        $this->state(CartState::class)->items[] = $item;
+        $this->saveState(); // only to save before the call returns
+    }
+}
+```
+
+The stored data stays as it is: the keys and their JSON are the same. In your code:
+
+1. **Remove `extends ActorState`** and the constructor of the state class. Give every property its default, for example
+   `public ?string $coupon = null;`. Without one, 1.x returned `null`, and 2.0 throws until the property has a value.
+2. **Remove the state from the constructor of the actor**, and replace `$this->state->` by `$this->state(CartState::class)->`. An actor
+   can use several classes, but no two with the same property.
+3. **Replace** `$this->state->save_state()` by `$this->saveState()`, and `$this->state->roll_back()` by `$this->rollBack()`.
+4. **Rename** methods of your actors that are called `state()`, `saveState()` or `rollBack()`: these names belong to the SDK now.
+5. **Check the types of the properties** against real data. 1.x did not check them, so an `int` property may have stored `"many"`. Now
+   every call that loads this class fails, and the log names the property.
+
+What behaves differently:
+
+| 1.x | 2.0 |
+| --- | --- |
+| A change inside an array or object, such as `$state->items[] = $item`, was lost. | It is saved. So is one that was not meant for the store, such as `$state->due->modify('+30 days')`. |
+| Each property was read when it was used. | All properties of a class are read at once. If a state is large and most calls need little of it, [split it into several classes](docs/actors.md#large-state). The keys stay the same. |
+| Every assignment was written. | Only values that have changed are written. |
+| After `unset($state->count)`, reading the property gave the value that was still stored. | It throws until the deletion is saved. After that, the property has its default. |
+| Assigning a property that the class does not declare, for example because of a typing error, threw an exception. | PHP only reports a deprecation, and the value is not saved. |
+
+Properties that are `readonly` or have hooks are refused. As in all of 2.0, an `array` property holds decoded JSON after loading.
+Dapr shortens long fractions, so store decimals as strings.
+
+If an actor method throws, all its unsaved changes are rolled back, including those of nested calls in the same PHP process.
+
+### Proxies and other parts
 
 **Proxies.** The four proxy modes, their classes in `Dapr\Actors\Generators` and scripts that compile proxies are gone. The SDK writes
 each proxy class to a file once. See [Generated proxy classes](docs/actors.md#generated-proxy-classes) for the folder.
@@ -693,27 +758,26 @@ $sidecar->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x']);
 self::assertCount(1, $sidecar->published('orders'));
 ```
 
-To test an actor on its own, create it as before. If the test reaches timers or reminders, connect it first:
+To test an actor on its own, create it and connect it to the fake sidecar, which keeps its state. For timers and reminders, set the
+answers:
 
 ```php
 // 2.0
-$cart = new Cart('1', $state);
+$cart = new Cart('1');
 $cart->init($sidecar->client()->actor, new \Dapr\Actors\ActorReference('1', 'Cart'));
 
 $sidecar->respond('GET', '/v1.0/actors/Cart/1/timers/autosave', new \GuzzleHttp\Psr7\Response(204)); // there is no such timer
 $sidecar->respond('POST', '/v1.0/actors/Cart/1/timers/autosave', new \GuzzleHttp\Psr7\Response(204)); // it can be created
 ```
 
-A state object needs two arguments, `new CartState($sidecar->client()->actor, new \Psr\Log\NullLogger())`. See
-[Testing](docs/testing.md).
+See [Testing](docs/testing.md#actors), also for how to check what an actor saves.
 
 ## 11. Other classes
 
 Value objects such as `StateItem`, `Subscription`, `Reminder` and `Timer` are final and
 read-only: create a new object instead of changing one. The parts of the client and `ActorProxy` are final: use `FakeSidecar` instead
 of mocks in your tests, see [step 10](#10-tests). Most exceptions are final too, so wrap
-them instead of extending them. You can still extend `Actor`, `ActorState`, `TransactionalState` and
-`HealthCheck`.
+them instead of extending them. You can still extend `Actor`, `TransactionalState` and `HealthCheck`.
 
 Not everything that you can call is covered by semantic versioning: see [API stability](docs/client.md#api-stability).
 

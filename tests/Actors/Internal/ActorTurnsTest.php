@@ -9,9 +9,6 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\ActorState;
-use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Tests\Mocks\FileCache;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
@@ -25,7 +22,7 @@ use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
-final class TurnState extends ActorState
+final class TurnState
 {
     public int $writes = 0;
 }
@@ -39,13 +36,6 @@ interface TurnActorApi
 final class TurnActor extends Actor implements TurnActorApi
 {
     public static int $activations = 0;
-
-    public function __construct(
-        string $id,
-        private TurnState $state,
-    ) {
-        parent::__construct($id);
-    }
 
     #[\Override]
     public function getType(): string
@@ -61,14 +51,13 @@ final class TurnActor extends Actor implements TurnActorApi
 
     public function write(): int
     {
-        return ++$this->state->writes;
+        return ++$this->state(TurnState::class)->writes;
     }
 }
 
 final class ActorTurnsTest extends TestCase
 {
     private ?VirtualSidecar $sidecar = null;
-    private ?string $cacheDirectory = null;
 
     #[\Override]
     protected function setUp(): void
@@ -79,9 +68,6 @@ final class ActorTurnsTest extends TestCase
     #[\Override]
     protected function tearDown(): void
     {
-        foreach (glob(($this->cacheDirectory ?? '/nonexistent') . '/*') ?: [] as $file) {
-            unlink($file);
-        }
         self::assertSame(0, Scheduler::get()->liveTasks());
     }
 
@@ -160,20 +146,10 @@ final class ActorTurnsTest extends TestCase
 
         $http = new MockTransport(array_fill(0, 8, new Response(204)));
         $logger = new NullLogger();
-        $config = new ActorConfig(['Turn' => TurnActor::class])->cachedIn(FileCache::class);
-        $factory = new ConstructorObjectFactory([
-            ActorHandler::class => new ActorHandler($http, new ReentrancyTokenContext()),
-            \Psr\Log\LoggerInterface::class => $logger,
-        ]);
-        $runtime = new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
-        $reference = new ActorReference('turn-' . bin2hex(random_bytes(4)), 'Turn');
-        $this->cacheDirectory =
-            sys_get_temp_dir()
-            . '/actor-cache/'
-            . hash('sha256', $reference->actorType)
-            . '/'
-            . hash('sha256', $reference->id);
-
+        $config = new ActorConfig(['Turn' => TurnActor::class]);
+        $handler = new ActorHandler($http, new ReentrancyTokenContext());
+        $runtime = new ActorRuntime($config, new ConstructorObjectFactory(), $logger, $handler);
+        $reference = new ActorReference('1', 'Turn');
         return [$runtime, $reference, new StateHandler($this->sidecar)];
     }
 }

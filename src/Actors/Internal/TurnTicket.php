@@ -12,13 +12,11 @@ use Dapr\Actors\ActorReference;
  */
 final readonly class TurnTicket
 {
-    // @mago-expect lint:excessive-parameter-list — ticket carries turn identity, actor, reference, and turn flags
     public function __construct(
         public string $key,
         public int $turnId,
         public ActorReference $reference,
         public Actor $actor,
         public bool $isDeactivationTurn,
-        public bool $warnDeferredCollision,
     ) {}
 }

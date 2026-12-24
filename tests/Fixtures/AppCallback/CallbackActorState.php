@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\AppCallback;
 
-use Dapr\Actors\ActorState;
 
-class CallbackActorState extends ActorState
+class CallbackActorState
 {
     public int $count = 0;
 }

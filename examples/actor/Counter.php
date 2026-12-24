@@ -6,22 +6,15 @@ use Dapr\Actors\Actor;
 
 final class Counter extends Actor implements CounterInterface
 {
-    public function __construct(
-        string $id,
-        private readonly CounterState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     #[\Override]
     public function increment(int $amount): int
     {
-        return $this->state->count += $amount;
+        return $this->state(CounterState::class)->count += $amount;
     }
 
     #[\Override]
     public function get(): int
     {
-        return $this->state->count;
+        return $this->state(CounterState::class)->count;
     }
 }

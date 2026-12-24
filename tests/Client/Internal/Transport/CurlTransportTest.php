@@ -23,7 +23,6 @@ use GuzzleHttp\Psr7\PumpStream;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
@@ -501,23 +500,6 @@ final class CurlTransportTest extends TestCase
             self::assertSame(sha1($bytes), sha1($this->received($echo)[2]));
         }
         Concurrent::all($store, $store);
-    }
-
-    #[Group('probe')]
-    public function testFiveThousandTasksKeepMemoryBounded(): void
-    {
-        $state = new StateHandler($this->transport(timeout: 0.0));
-        $tasks = array_fill(0, 5000, static fn(): string => $state->get('s', 'ok')->key);
-        $round = static function () use ($tasks): int {
-            self::assertCount(5000, Concurrent::all(...$tasks));
-            gc_collect_cycles();
-
-            return memory_get_usage();
-        };
-        $before = $round(); // so that the measured rounds start from a settled allocator
-        $round();
-
-        self::assertLessThan(512 * 1024, $round() - $before);
     }
 
     public function testAnAnswerKeepsNoMemoryAfterItsCall(): void

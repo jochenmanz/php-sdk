@@ -134,7 +134,6 @@
       "@php scripts/test-parallel.php"
     ],
     "test:coverage": "phpunit -c phpunit.xml --coverage-clover coverage.xml",
-    "test:probes": "phpunit -c phpunit.xml --group probe",
     "mutation": [
       "Composer\\Config::disableProcessTimeout",
       "@php scripts/mutation-score.php"

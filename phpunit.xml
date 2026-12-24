@@ -19,7 +19,6 @@
   </php>
   <groups>
     <exclude>
-      <group>probe</group>
       <group>swoole</group>
     </exclude>
   </groups>

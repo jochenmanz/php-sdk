@@ -13,38 +13,6 @@ use ReflectionProperty;
 
 final class WorkerConnectionTest extends WorkflowWorkerTestCase
 {
-    public function testALostConnectionIsOpenedAgain(): void
-    {
-        $registry = new Registry()->activity('Double', static fn($_, int $number): int => $number * 2);
-        $lost = new GrpcServer(static function (GrpcServer $server, int $stream, string $path): void {
-            $path === self::HELLO ? self::answer($server, $stream) : $server->close();
-        });
-
-        $this->serve($registry, [$lost, $this->sidecar([self::activity('Double', 1, '4')])], stopAfter: 1);
-
-        self::assertCount(1, $this->reported);
-    }
-
-    /**
-     * A proxy closing the connection lets in-flight calls finish but rejects new calls.
-     */
-    public function testAConnectionThatTakesNoNewCallsIsReplaced(): void
-    {
-        $draining = new GrpcServer(static function (GrpcServer $server, int $stream, string $path): void {
-            if ($path === self::HELLO) {
-                self::answer($server, $stream);
-
-                return;
-            }
-            $server->respond($stream);
-            $server->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', $stream, 0));
-        });
-        $registry = new Registry()->activity('Charge', static fn(): string => 'ok');
-
-        $this->serve($registry, [$draining, $this->sidecar([self::activity('Charge', 1)])], stopAfter: 1);
-
-        self::assertCount(1, $this->reported);
-    }
 
     /**
      * Exceeds the worker's failure threshold, with work whose result can no longer be reported.

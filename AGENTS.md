@@ -186,12 +186,13 @@ A test that fails under Infection for another reason than the mutant raises the 
 
 ### Test Structure
 
-- `tests/` mirrors `src/`: the tests of `Dapr\Actors\Internal\KeyLedger` are in `tests/Actors/Internal/`, in the namespace
-  `Dapr\Tests\Actors\Internal`. Tests of the client handlers are in `tests/Client/Handlers/`.
+- `tests/` mirrors the folders of `src/`: the tests of `Dapr\Actors` are in `tests/Actors/`, in the namespace
+  `Dapr\Tests\Actors`. Tests of the client handlers are in `tests/Client/Handlers/`. A class does not need a test file of its
+  own: classes behind a seam are tested through it, as `KeyLedger` through actor callbacks in `TurnScheduleTest`.
 - `DaprTests.php`: Base test class that builds a php-di container from `tests/config.php` and offers HTTP mocking
   helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
 - Tests queue HTTP answers in a `Mocks\MockTransport`, which also keeps the requests
-- A long test class is split by topic (`WhenAllTest`, `EarlyEventTest`, ...); what several of them need is in an abstract
+- A long test class is split by topic (`RetryTest`, `ExternalEventTest`, ...); what several of them need is in an abstract
   `...TestCase` next to them. Classes that only one test file uses may stay in that file, above the test class.
 - Shared fixtures are in `tests/Fixtures/`, stand-ins and harnesses in `tests/Mocks/`, one class per file (PSR-4).
 - The group `swoole` needs the Swoole extension and runs in its own workflow; `phpunit.xml` leaves it out.

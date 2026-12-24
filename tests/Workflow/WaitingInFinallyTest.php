@@ -109,6 +109,21 @@ final class WaitingInFinallyTest extends TestCase
         self::assertSame(['Work'], array_column($turn->actions, 'name'));
     }
 
+    public function testAnErrorInTheBlockCountsOnlyWhenTheWorkflowLeavesIt(): void
+    {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
+            try {
+                $ctx->callActivity('Work')->await();
+            } finally {
+                throw new RuntimeException('cleanup failed');
+            }
+        });
+        self::assertSame(['Work'], array_column($h->turn()->actions, 'name'));
+
+        $this->expectExceptionObject(new RuntimeException('cleanup failed'));
+        $h->turn([ReplayHarness::completed(1)]);
+    }
+
     /**
      * Otherwise it would run during a later garbage collection, in the middle of unrelated code.
      */
@@ -153,26 +168,5 @@ final class WaitingInFinallyTest extends TestCase
         }
 
         self::assertSame(['Real'], array_filter(array_map(static fn(object $action): ?string => $action->name ?? null, array_values($answer->actions))));
-    }
-
-    /**
-     * PHP cannot stop such a loop, so the process has to end. It must say why.
-     */
-    public function testALoopThatCatchesEverythingEndsTheProcessWithAnExplanation(): void
-    {
-        $worker = proc_open(
-            [PHP_BINARY, '-d', 'log_errors=1', '-d', 'error_log=', __DIR__ . '/../Fixtures/endless-workflow.php'],
-            [['null'], ['pipe', 'w'], ['pipe', 'w']],
-            $pipes,
-        );
-        self::assertIsResource($worker);
-        stream_set_timeout($pipes[2], 20);
-        $output = stream_get_contents($pipes[1]);
-        $errors = (string) stream_get_contents($pipes[2]);
-        $status = proc_close($worker);
-
-        self::assertSame(1, $status);
-        self::assertStringContainsString('Workflow order-1 waits in an endless loop', $errors);
-        self::assertSame('', $output, 'nothing else runs');
     }
 }

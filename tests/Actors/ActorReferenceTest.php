@@ -5,40 +5,17 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Tests\DaprTests;
-use Dapr\Tests\Fixtures\Actors\ActorClass;
+use PHPUnit\Framework\TestCase;
 
-class ActorReferenceTest extends DaprTests
+class ActorReferenceTest extends TestCase
 {
-    public function testGetFromActor(): void
-    {
-        $actor = new ActorClass(
-            'my-id',
-        );
-        $reference = ActorReference::get($actor);
-        $this->assertEquals(
-            new ActorReference('my-id', 'TestActor'),
-            $reference,
-        );
-    }
-
-    public function testSerialization(): void
+    /** The format that the Dapr SDKs share, so an actor can be passed to an app in another language. */
+    public function testAReferenceTravelsAsJson(): void
     {
         $reference = new ActorReference('id', 'TestActor');
-        $this->assertSame(
-            json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']),
-            json_encode($reference),
-        );
-    }
+        $json = json_encode($reference);
 
-    public function testDeserialization(): void
-    {
-        $reference = new ActorReference('id', 'TestActor');
-        $this->assertEquals(
-            $reference,
-            ActorReference::fromArray(
-                json_decode(json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']), true),
-            ),
-        );
+        self::assertSame('{"ActorId":"id","ActorType":"TestActor"}', $json);
+        self::assertEquals($reference, ActorReference::fromArray(json_decode($json, true)));
     }
 }

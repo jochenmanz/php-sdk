@@ -67,12 +67,10 @@ final class ReplayHarness
     public function __construct(
         callable $orchestrator,
         private readonly mixed $input = null,
-        private readonly string $instanceId = 'replay-1',
-        string $startTime = '2026-01-01T00:00:00+00:00',
         private readonly string $executionId = 'execution-1',
     ) {
         $this->orchestrator = $orchestrator;
-        $this->startTime = new \DateTimeImmutable($startTime);
+        $this->startTime = new \DateTimeImmutable('2026-01-01T00:00:00Z');
     }
 
     /**
@@ -250,7 +248,7 @@ final class ReplayHarness
         $observed = new \ArrayObject();
         $orchestrator = $this->orchestrator;
 
-        $result = new \Dapr\Tests\Mocks\ArrayHistoryExecutor($this->instanceId, $this->executionId)->execute(
+        $result = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('replay-1', $this->executionId)->execute(
             static fn(WorkflowContext $ctx, mixed $input): mixed => $orchestrator($ctx, $input, $observed),
             $this->input,
             $pastEvents,

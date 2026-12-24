@@ -176,8 +176,8 @@ class SubscriberTest extends TestCase
         );
         try {
             $kernel->boot();
-            self::assertSame(['100%' => '/dapr/pubsub/bus/100%25', 'orders' => '/a'], self::routes($laravel->make(DaprAppHandler::class)));
-            self::assertSame(['orders' => '/a', '100%' => '/b'], self::routes($kernel->getContainer()->get('test.handler')));
+            self::assertSame(['100% on /dapr/pubsub/bus/100%25', 'orders on /a'], self::routes($laravel->make(DaprAppHandler::class)));
+            self::assertSame(['orders on /a', '100% on /b'], self::routes($kernel->getContainer()->get('test.handler')));
         } finally {
             unset($_ENV['SUBSCRIBER_TEST_BUS']);
             $kernel->cleanUp();
@@ -191,15 +191,18 @@ class SubscriberTest extends TestCase
             ->topic(new Subscription('bus', 'orders', '/a'), new DeclaredTopicsHandler())
             ->build();
 
-        self::assertSame(['100%' => '/dapr/pubsub/bus/100%25', 'orders' => '/a'], self::routes($handler));
+        self::assertSame(['100% on /dapr/pubsub/bus/100%25', 'orders on /a'], self::routes($handler));
     }
 
-    /** @return array<string, string> topic => the route that Dapr is told */
+    /** @return list<string> the topics and routes that Dapr is told */
     private static function routes(DaprAppHandler $handler): array
     {
         $discovery = $handler->handle(new ServerRequest('GET', '/dapr/subscribe'));
 
-        return array_column(json_decode((string) $discovery->getBody(), true), 'route', 'topic');
+        return array_map(
+            static fn(array $topic): string => $topic['topic'] . ' on ' . ($topic['route'] ?? $topic['routes']['default']),
+            json_decode((string) $discovery->getBody(), true),
+        );
     }
 
     public function testFrameworksServeInvokedMethodsBehindTheAppToken(): void

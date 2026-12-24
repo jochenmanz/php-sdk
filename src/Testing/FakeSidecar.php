@@ -9,6 +9,7 @@ use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\Transport\RpcTransport;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
+use Dapr\Testing\Internal\FakeActorStates;
 use Dapr\Testing\Internal\FakeAnswers;
 use Dapr\Testing\Internal\FakeBroker;
 use Dapr\Testing\Internal\FakeRpcs;
@@ -25,8 +26,9 @@ use Throwable;
 /**
  * In-memory sidecar for unit tests: `$client = new FakeSidecar()->client()` requires no Dapr process or network.
  *
- * Simulates state stores (with ETags and transactions) and records published events. Other endpoints return responses
- * configured via {@see self::respond()}; unconfigured calls throw a `LogicException` so tests cannot pass silently.
+ * Simulates state stores (with ETags and transactions) and the state of actors, and records published events. Other
+ * endpoints return responses configured via {@see self::respond()}; unconfigured calls throw a `LogicException` so tests
+ * cannot pass silently.
  * Component behavior such as TTLs, state queries, and subscriber delivery is not simulated.
  */
 final class FakeSidecar implements SidecarTransport, RpcTransport
@@ -44,11 +46,14 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
     /** @var array<string, FakeStateStore> */
     private array $stores = [];
 
+    private readonly FakeActorStates $actorStates;
+
     private readonly FakeAnswers $answers;
 
     public function __construct()
     {
         $this->answers = new FakeAnswers();
+        $this->actorStates = new FakeActorStates();
         $this->broker = new FakeBroker();
         $this->fakeRpcs = new FakeRpcs();
     }
@@ -172,6 +177,9 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
             $this->stores[$segments[3]] ??= new FakeStateStore();
 
             return $this->stores[$segments[3]]->answer($request, $segments[4] ?? null);
+        }
+        if ($segments[2] === 'actors') {
+            return $this->actorStates->answer($request, array_slice($segments, 3));
         }
         if ($segments[2] === 'publish' && $request->method === 'POST') {
             $this->broker->publish($request, array_slice($segments, 3));

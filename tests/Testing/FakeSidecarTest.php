@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Testing;
 
+use Dapr\Actors\Actor;
+use Dapr\Actors\ActorState;
+use Dapr\Actors\Attributes\ActorInterface;
+use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\StateTransactionRequest;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Consistency\Consistency;
@@ -15,10 +19,52 @@ use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\PublishedEvent;
 use Dapr\Testing\RecordedRequest;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use stdClass;
+
+final class FakeTallyState extends ActorState
+{
+    /** @var list<string> */
+    public array $names = [];
+    public int $count = 0;
+}
+
+#[ActorInterface]
+interface FakeTally
+{
+    public function add(string $name): int;
+
+    public function clear(): void;
+}
+
+final class FakeTallyActor extends Actor implements FakeTally
+{
+    public function __construct(
+        string $id,
+        private readonly FakeTallyState $state,
+    ) {
+        parent::__construct($id);
+    }
+
+    #[\Override]
+    public function add(string $name): int
+    {
+        $this->state->names = [...$this->state->names, $name];
+        $this->state->count = count($this->state->names);
+
+        return $name === '' ? throw new InvalidArgumentException('no name') : $this->state->count;
+    }
+
+    #[\Override]
+    public function clear(): void
+    {
+        unset($this->state->names, $this->state->count);
+    }
+}
 
 class FakeSidecarTest extends TestCase
 {
@@ -92,6 +138,26 @@ class FakeSidecarTest extends TestCase
             StateTransactionRequest::upsert('new', 3, etag: $etag),
         ]);
         self::assertSame(3, $state->get('store', 'new', as: 'int')->value);
+    }
+
+    public function testAHostedActorKeepsItsStateBetweenCalls(): void
+    {
+        $app = new DaprAppBuilder()
+            ->actors(['Tally' => FakeTallyActor::class])
+            ->daprClient(new FakeSidecar()->client())
+            ->logger(new NullLogger())
+            ->build();
+        $call = static fn(string $id, string $method, ?string $name = null): string => (string) $app->handle(
+            new ServerRequest('PUT', "/actors/Tally/{$id}/method/{$method}", body: json_encode($name)),
+        )->getBody();
+
+        self::assertSame('1', $call('a', 'add', 'x'));
+        self::assertSame('2', $call('a', 'add', 'y'));
+        self::assertSame('1', $call('b', 'add', 'x'), 'each actor has its own state');
+        $call('a', 'add', '');
+        self::assertSame('3', $call('a', 'add', 'z'), 'a failed call saves nothing');
+        $call('a', 'clear');
+        self::assertSame('1', $call('a', 'add', 'x'));
     }
 
     public function testPublishedEventsAreRecorded(): void

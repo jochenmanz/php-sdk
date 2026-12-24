@@ -31,7 +31,7 @@ See [Creating a Dapr client](docs/client.md).
 - Exceptions tell failures apart: `SidecarUnavailable` when the sidecar does not answer, `EtagConflict` for an outdated ETag,
   `MalformedResponse` for an unexpected answer. All exceptions of the SDK implement `DaprThrowable`. `DaprException` has the
   HTTP status and Dapr's error code.
-- `FakeSidecar` replaces the sidecar in unit tests. See
+- `FakeSidecar` replaces the sidecar in unit tests. It keeps state, also that of actors, and records published events. See
   [Testing](docs/testing.md).
 
 **Changed**

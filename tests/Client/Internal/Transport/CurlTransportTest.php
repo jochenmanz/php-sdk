@@ -66,7 +66,7 @@ final class CurlTransportTest extends TestCase
             'Content-Length' => ['7'],
         ]];
         yield 'no content' => ['empty', 204, '', []];
-        yield 'HTTP/1.0' => ['http10', 200, 'old', ['Connection' => ['close']]];
+        yield 'HTTP/1.0' => ['http10', 200, 'old', []];
         yield 'compressed unasked' => ['gzip', 200, '{"packed":true}', [
             'x-encoded-content-encoding' => ['gzip'],
             'x-encoded-content-length' => ['35'],
@@ -86,7 +86,8 @@ final class CurlTransportTest extends TestCase
             $answer = $this->transport()->request('GET', "/v1.0/{$name}", ['stream' => $stream])->wait();
 
             self::assertSame($status, $answer->getStatusCode());
-            self::assertSame($headers, $answer->getHeaders());
+            self::assertSame(['close'], $answer->getHeader('Connection'));
+            self::assertSame($headers, $answer->withoutHeader('Connection')->getHeaders());
             self::assertSame($body, $answer->getBody()->getContents());
             self::assertTrue($answer->getBody()->eof());
         }

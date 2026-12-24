@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Symfony;
 
+use Closure;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\DaprBundle;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Testing\FakeSidecar;
 use Psr\Log\NullLogger;
+use Symfony\Component\Config\Loader\LoaderInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Kernel;
 
@@ -20,9 +23,11 @@ final class SymfonyFrameworkKernel extends Kernel
 
     /**
      * @param array<string, mixed> $daprConfig
+     * @param null|Closure(ContainerBuilder): void $services
      */
     public function __construct(
         private readonly array $daprConfig,
+        private readonly ?Closure $services = null,
     ) {
         parent::__construct('framework' . ++self::$instances, true);
     }
@@ -33,8 +38,12 @@ final class SymfonyFrameworkKernel extends Kernel
         return [new \Symfony\Bundle\FrameworkBundle\FrameworkBundle(), new DaprBundle()];
     }
 
-    protected function configureContainer(\Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator $container): void
-    {
+    protected function configureContainer(
+        \Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator $container,
+        LoaderInterface $loader,
+        ContainerBuilder $builder,
+    ): void {
+        ($this->services)?->__invoke($builder);
         $container->extension('framework', [
             'secret' => 'test',
             'test' => true,

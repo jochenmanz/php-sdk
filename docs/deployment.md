@@ -104,6 +104,9 @@ no port of its own and needs no gRPC extension.
 - **Restarts:** a worker reconnects by itself. After five failures in a row `run()` throws, so let systemd, Supervisor or
   Kubernetes start it again. Restart it with every deployment, unless it is a workflow worker that dispatches to the web server.
 - **Time to stop:** give it at least as long as its longest activity, event or actor call takes.
+- **Fresh services:** after each event, actor call and workflow step, the commands of Symfony reset the services of your app, such as
+  Doctrine's entity manager, and those of Laravel forget its `scoped()` bindings, as the queue workers of both do. While several run at the
+  same time (`--concurrency`), they share these services, and the reset waits until none is running. In plain PHP, clean up in your handler.
 
 A worker does the work itself (`inProcess()`) or passes it to your web server (`dispatchingTo()`, or `--dispatch=URL`). The
 second kind needs little memory and can run next to the web server, for example as a second container in the same pod.

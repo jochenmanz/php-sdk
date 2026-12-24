@@ -65,7 +65,7 @@ final class ConfigurationHandler
      *
      * @throws DaprException when the sidecar rejects the request (e.g., `ERR_APP_CHANNEL_NIL`) or omits the ID
      */
-    public function register(string $storeName, array $keys = [], array $metadata = []): ConfigurationSubscription
+    public function subscribe(string $storeName, array $keys = [], array $metadata = []): ConfigurationSubscription
     {
         $request = TracedCall::send(
             $this->transport,

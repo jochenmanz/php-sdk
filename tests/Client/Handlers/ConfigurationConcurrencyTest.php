@@ -30,7 +30,7 @@ final class ConfigurationConcurrencyTest extends TestCase
                 &$thrown,
             ): void {
                 try {
-                    $handler->register('config', ['key']);
+                    $handler->subscribe('config', ['key']);
                 } catch (TaskCancelled $cancelled) {
                     $thrown = $cancelled;
 
@@ -63,7 +63,7 @@ final class ConfigurationConcurrencyTest extends TestCase
                 &$thrown,
             ): void {
                 try {
-                    $handler->register('config', ['key']);
+                    $handler->subscribe('config', ['key']);
                 } catch (TaskCancelled $cancelled) {
                     $thrown = $cancelled;
 
@@ -96,7 +96,7 @@ final class ConfigurationConcurrencyTest extends TestCase
                 &$thrown,
             ): void {
                 try {
-                    $handler->register('config', ['key']);
+                    $handler->subscribe('config', ['key']);
                 } catch (TaskCancelled $cancelled) {
                     $thrown = $cancelled;
 

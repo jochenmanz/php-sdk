@@ -232,7 +232,7 @@ final class HandlerSuspensionTest extends TestCase
         yield 'configuration register' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new ConfigurationHandler(
                 $sidecar,
-            )->register('config', ['key']),
+            )->subscribe('config', ['key']),
         ];
         yield 'configuration unsubscribe' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new ConfigurationHandler(

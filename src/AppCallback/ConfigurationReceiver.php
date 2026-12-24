@@ -21,7 +21,7 @@ use Throwable;
 
 /**
  * Handles configuration change callbacks POSTed by the sidecar for one store after
- * {@see \Dapr\Client\Handlers\ConfigurationHandler::register()}, invoking `$onUpdate(ConfigurationUpdate)`.
+ * {@see \Dapr\Client\Handlers\ConfigurationHandler::subscribe()}, invoking `$onUpdate(ConfigurationUpdate)`.
  *
  * Matches any `POST /configuration/{store}/...` path because Dapr 1.19 appends raw keys without escaping `/`, `?`,
  * or `#`; keys are read from the JSON body instead. Mount as {@see DaprAppHandler}'s fallback or as a framework route.

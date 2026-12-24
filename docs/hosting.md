@@ -302,7 +302,7 @@ process and Dapr does not repeat a failed callback.
 Ask for the changes, and keep the ID to end the subscription later. It also ends when the sidecar restarts:
 
 ```php
-$subscription = $client->configuration->register(storeName: 'configstore', keys: ['beta']); // all keys without `keys`
+$subscription = $client->configuration->subscribe(storeName: 'configstore', keys: ['beta']); // all keys without `keys`
 $current = $client->configuration->get(storeName: 'configstore', keys: ['beta']); // read once what is there already
 // ...
 $client->configuration->unsubscribe($subscription->storeName, $subscription->id);

@@ -8,6 +8,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\Internal\ActorSchedules;
+use Dapr\Client\Handlers\Internal\AllOrNone;
 use Dapr\Client\Handlers\Internal\ReminderMessage;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ReentrancyTokenContext;
@@ -18,10 +19,10 @@ use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\Internal\KeyNotFound;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\State\Internal\Transaction;
+use Dapr\Tracing\Internal\TracedCall;
 
 // @mago-expect lint:too-many-methods — one method per actor operation
 // @mago-expect lint:cyclomatic-complexity — one small method per actor operation
@@ -88,29 +89,41 @@ final class ActorHandler
     }
 
     /**
-     * @internal the actor runtime loads and commits states here
+     * @internal the actor runtime loads states here
      *
-     * Reads one key of an actor's state.
+     * Reads several keys of an actor's state at the same time.
      *
-     * @template T of object
+     * @param list<string> $keys
      *
-     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the value; a stored `null` stays `null`
+     * @return array<string, mixed> without the keys that have no value
      *
-     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))
-     *
-     * @throws \InvalidArgumentException when the value does not fit `$as`
-     * @throws KeyNotFound when the actor has no value for `$key`
-     * @throws DaprException on any other error
+     * @throws DaprException the first error; the other reads are then cancelled
      */
-    public function getState(ActorReference $actor, string $key, string $as = 'mixed'): mixed
+    public function getStates(ActorReference $actor, array $keys): array
     {
-        $response = Await::response($this->transport, 'GET', self::path($actor, 'state', $key));
+        $reads = [];
+        try {
+            foreach ($keys as $key) {
+                $reads[] = TracedCall::send($this->transport, 'GET', self::path($actor, 'state', $key));
+            }
+        } catch (\Throwable $failure) {
+            AllOrNone::cancelAll($reads);
+            throw $failure;
+        }
+        Await::on(AllOrNone::settle($reads), $this->transport);
+        $values = [];
+        foreach ($reads as $index => $read) {
+            $response = $read->wait();
+            if ($response->getStatusCode() === 204) {
+                continue;
+            }
+            // @mago-expect analysis:mixed-assignment — states have any type
+            $values[$keys[$index]] = $response->getStatusCode() === 200
+                ? ResponseJson::value($response, 'a JSON value')
+                : throw DaprException::fromResponse($response);
+        }
 
-        return match ($response->getStatusCode()) {
-            200 => Hydrator::hydrate($as, ResponseJson::value($response, 'a JSON value')),
-            204 => throw new KeyNotFound(),
-            default => throw DaprException::fromResponse($response),
-        };
+        return $values;
     }
 
     /**

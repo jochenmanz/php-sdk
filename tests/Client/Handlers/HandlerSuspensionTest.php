@@ -150,9 +150,9 @@ final class HandlerSuspensionTest extends TestCase
             ),
         ];
         yield 'actor get state' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->getState(
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->getStates(
                 new ActorReference('id', 'Type'),
-                'key',
+                ['key'],
             ),
         ];
         yield 'actor create reminder' => [

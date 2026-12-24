@@ -134,7 +134,7 @@ class MalformedResponseTest extends DaprTests
             static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
                 $client,
                 new \Dapr\Client\Internal\ReentrancyTokenContext(),
-            )->getState(new ActorReference('1', 'Type'), 'key'),
+            )->getStates(new ActorReference('1', 'Type'), ['key']),
             'not json at all',
         ];
         yield 'actor method, not JSON' => [

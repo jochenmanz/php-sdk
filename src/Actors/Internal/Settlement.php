@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
+use Dapr\Actors\ActorReference;
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\TaskCancelled;
+use Psr\Log\LogLevel;
 use Throwable;
 
 /**
@@ -19,7 +22,7 @@ final readonly class Settlement
 {
     public function __construct(
         private KeyLedger $ledger,
-        private ActorStateManager $stateManager,
+        private RuntimeLog $log,
     ) {}
 
     /** The caller throws the turn's own failure, so a failed rollback only fails the enclosing turns. */
@@ -31,7 +34,7 @@ final readonly class Settlement
         }
 
         try {
-            $this->ledger->finishNestedRollback($decision, $this->stateManager->rollBack($decision->states));
+            $this->ledger->finishNestedRollback($decision, $this->rollBack($decision->states));
         } finally {
             $this->ledger->unwind($decision);
         }
@@ -57,10 +60,51 @@ final readonly class Settlement
         }
 
         try {
-            $this->stateManager->commit($decision->states);
-            $this->ledger->finishSettle($decision);
+            $decision->states->save();
+            if ($this->undoLateWrites($decision->states, $ticket->reference)) {
+                $this->ledger->finishSettle($decision);
+            }
         } finally {
             $this->ledger->unwind($decision);
+        }
+    }
+
+    /** What was written during the last save is not in the store, and no later save would belong to the same call. */
+    private function undoLateWrites(ActorStates $states, ActorReference $reference): bool
+    {
+        $late = $states->unsaved();
+        if ($late === []) {
+            return true;
+        }
+
+        $undone = $this->rollBack($states);
+        foreach ($late as $class => $properties) {
+            $this->log->log(
+                LogLevel::ERROR,
+                '{class} of actor {type}/{id} was changed while the call was being saved. Not saved: {properties}',
+                [
+                    'class' => $class,
+                    'type' => $reference->actorType,
+                    'id' => $reference->id,
+                    'properties' => implode(', ', $properties),
+                ],
+            );
+        }
+
+        return $undone;
+    }
+
+    /** @throws TaskCancelled */
+    private function rollBack(ActorStates $states): bool
+    {
+        try {
+            $states->rollBack();
+
+            return true;
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (Throwable) {
+            return false;
         }
     }
 }

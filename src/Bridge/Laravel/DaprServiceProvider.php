@@ -8,7 +8,6 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\AppCallbacks;
@@ -82,7 +81,6 @@ final class DaprServiceProvider extends ServiceProvider
      * @var list<class-string>
      */
     private const array PLAIN_SINGLETONS = [
-        ActorStateManager::class,
         ActorRuntime::class,
         HealthCheck::class,
         StateManager::class,
@@ -209,7 +207,7 @@ final class DaprServiceProvider extends ServiceProvider
                 keepActive: ProviderSettings::nullableBool($app, 'dapr.actors_config.keep_active') ?? false,
             );
         });
-        // The Laravel container autowires actors and states, so they can type-hint any bound service.
+        // The Laravel container autowires actors, so they can type-hint any bound service.
         $this->app->singleton(
             ObjectFactory::class,
             static fn(Container $app): ObjectFactory => new LaravelObjectFactory($app),

@@ -6,7 +6,6 @@ namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\Internal\ActorBusy;
 use JsonException;
@@ -107,11 +106,9 @@ final class KeyLedger
     }
 
     /**
-     * @param array<string, ActorState> $states
-     *
      * @throws IllegalStateTransition When the ticket is stale, or `$actor` is not bound
      */
-    public function succeedActivation(ActivationTicket $ticket, Actor $actor, array $states): TurnTicket
+    public function succeedActivation(ActivationTicket $ticket, Actor $actor, ActorStates $states): TurnTicket
     {
         $slot = $this->requireSlot($ticket, Activating::class, 'succeedActivation');
         if ($slot->actor() !== $actor) {

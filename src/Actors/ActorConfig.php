@@ -14,11 +14,9 @@ use InvalidArgumentException;
  *
  * @final
  */
-// @mago-expect lint:cyclomatic-complexity,kan-defect — configuration fields map independently to optional Dapr JSON keys; registration checks run in order
+// @mago-expect lint:cyclomatic-complexity — configuration fields map independently to optional Dapr JSON keys; registration checks run in order
 class ActorConfig implements \JsonSerializable
 {
-    /** @var array<string, array<string, class-string<ActorState>>> */
-    private array $stateTypesCache = [];
     /** @var array<string, class-string<Actor>> */
     private array $actors;
 
@@ -87,8 +85,6 @@ class ActorConfig implements \JsonSerializable
             }
             self::assertActorClass($class);
 
-            $this->cacheStateTypes($class);
-
             RemoteApi::forClass($class); // rejects remote interfaces that no call could serve
             $validatedActors[$daprType] = $class;
         }
@@ -100,56 +96,6 @@ class ActorConfig implements \JsonSerializable
         }
 
         return $validatedActors;
-    }
-
-    /** @param class-string $className */
-    private function cacheStateTypes(string $className): void
-    {
-        if (array_key_exists($className, $this->stateTypesCache)) {
-            return;
-        }
-        $reflection = new \ReflectionClass($className);
-        if (!$reflection->isInstantiable()) {
-            return;
-        }
-
-        if (!$reflection->hasMethod('__construct')) {
-            return;
-        }
-
-        $constructor = $reflection->getMethod('__construct');
-        $stateTypes = [];
-        foreach ($constructor->getParameters() as $parameter) {
-            $type = $parameter->getType();
-            if (!$type instanceof \ReflectionNamedType) {
-                continue;
-            }
-
-            $typeName = $type->getName();
-            if (!class_exists($typeName)) {
-                continue;
-            }
-
-            if (is_subclass_of($typeName, ActorState::class)) {
-                if (in_array($typeName, $stateTypes, true)) {
-                    throw new InvalidArgumentException(
-                        "Actor '{$className}' injects state type '{$typeName}' more than once; use distinct state classes",
-                    );
-                }
-                $stateTypes[$parameter->name] = $typeName;
-            }
-        }
-        $this->stateTypesCache[$className] = $stateTypes;
-    }
-
-    /**
-     * @internal
-     *
-     * @return array<string, class-string<ActorState>> paramName → stateClass
-     */
-    public function getStateTypes(string $className): array
-    {
-        return $this->stateTypesCache[$className] ?? [];
     }
 
     /** @internal */

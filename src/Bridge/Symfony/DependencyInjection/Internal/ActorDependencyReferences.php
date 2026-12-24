@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection\Internal;
 
-use Dapr\Actors\ActorState;
 use ReflectionClass;
 use ReflectionNamedType;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -13,15 +12,15 @@ use Symfony\Component\DependencyInjection\Reference;
 /**
  * Finds the services that the classes built by the actor runtime type-hint in their constructors.
  *
- * The runtime builds actors, state objects and caches itself, so Symfony never autowires them. Their service
- * dependencies are exposed through a locator instead.
+ * The runtime builds actors itself, so Symfony never autowires them. Their service dependencies are exposed through a
+ * locator instead.
  *
  * @internal
  */
 final class ActorDependencyReferences
 {
     /**
-     * @param list<mixed> $classes actor or state classes built by the actor runtime, from untyped config
+     * @param list<mixed> $classes actor classes built by the actor runtime, from untyped config
      *
      * @return array<string, Reference> optional references by the class or interface they satisfy
      */
@@ -29,10 +28,7 @@ final class ActorDependencyReferences
     {
         $types = [];
         foreach (array_filter($classes, is_string(...)) as $class) {
-            foreach (self::constructorTypes($class) as $type) {
-                // A state is built by the runtime too, so its own dependencies are the ones to expose.
-                $types[] = is_subclass_of($type, ActorState::class) ? self::constructorTypes($type) : [$type];
-            }
+            $types[] = self::constructorTypes($class);
         }
 
         $references = [];

@@ -6,7 +6,6 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\AppCallbacks;
@@ -114,7 +113,6 @@ return static function (ContainerConfigurator $configurator): void {
 
     $services->alias(ObjectFactory::class, Psr11ObjectFactory::class);
     $services->set(Psr11ObjectFactory::class);
-    $services->set(ActorStateManager::class);
     $services->set(ActorRuntime::class);
     $services->set(ActorProxy::class);
 

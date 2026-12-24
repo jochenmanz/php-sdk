@@ -33,29 +33,20 @@ class ActorRuntime
     private readonly Activation $activation;
 
     /**
-     * @param ActorHandler|null $actorHandler backs the timers and reminders of the actors when
-     *                                        the object factory did not bind them via `init()`. Bound helpers always
-     *                                        address the reference passed by the sidecar.
+     * @param ActorHandler $actorHandler backs the state, timers and reminders of the actors when the object factory did not
+     *                                   bind them via `init()`. They always address the reference passed by the sidecar.
      */
     public function __construct(
         ActorConfig $actorConfig,
-        ActorStateManager $stateManager,
         ObjectFactory $factory,
         LoggerInterface $logger,
-        ?ActorHandler $actorHandler = null,
+        ActorHandler $actorHandler,
     ) {
         $this->ledger = new KeyLedger($actorConfig->keepsActive() ? Retention::Keep : Retention::Drop);
         $this->log = new RuntimeLog($logger);
         $this->classes = new RegisteredClasses($actorConfig, $this->log);
-        $this->settlement = new Settlement($this->ledger, $stateManager);
-        $this->activation = new Activation(
-            $this->ledger,
-            $this->classes,
-            $stateManager,
-            $factory,
-            $this->log,
-            $actorHandler,
-        );
+        $this->settlement = new Settlement($this->ledger, $this->log);
+        $this->activation = new Activation($this->ledger, $this->classes, $factory, $this->log, $actorHandler);
     }
 
     /**

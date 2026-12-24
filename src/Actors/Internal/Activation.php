@@ -6,7 +6,6 @@ namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Internal\NotFound;
@@ -15,20 +14,18 @@ use Psr\Log\LogLevel;
 use Throwable;
 
 /**
- * Creates an actor with its states and runs `onActivation()`.
+ * Creates an actor and runs `onActivation()`.
  *
  * @internal
  */
 final readonly class Activation
 {
-    // @mago-expect lint:excessive-parameter-list — collaborators of the runtime
     public function __construct(
         private KeyLedger $ledger,
         private RegisteredClasses $classes,
-        private ActorStateManager $stateManager,
         private ObjectFactory $factory,
         private RuntimeLog $log,
-        private ?ActorHandler $actorHandler,
+        private ActorHandler $actorHandler,
     ) {}
 
     /**
@@ -44,8 +41,7 @@ final readonly class Activation
         $actor = null;
         $owner = null;
         try {
-            $states = $this->stateManager->resolveStates($class, $ticket->reference);
-            $actor = $this->makeActor($class, $ticket->reference, $states);
+            $actor = $this->makeActor($class, $ticket->reference);
             $owner = $this->ledger->bindInstance($ticket, $actor);
             if ($owner !== null) {
                 throw new NotFound(sprintf(
@@ -58,7 +54,7 @@ final readonly class Activation
             }
 
             $this->classes->bind($actor, $class);
-            ActorBinding::bind($actor, $this->actorHandler, $ticket->reference);
+            $states = ActorBinding::bind($actor, $this->actorHandler, $ticket->reference);
             $actor->onActivation();
 
             return $this->ledger->succeedActivation($ticket, $actor, $states);
@@ -92,13 +88,12 @@ final readonly class Activation
 
     /**
      * @param class-string<Actor> $class
-     * @param array<string, ActorState> $states
      *
      * @throws NotFound when the factory returns an instance of another class
      */
-    private function makeActor(string $class, ActorReference $reference, array $states): Actor
+    private function makeActor(string $class, ActorReference $reference): Actor
     {
-        $actor = $this->factory->make($class, [...$states, 'id' => $reference->id]);
+        $actor = $this->factory->make($class, ['id' => $reference->id]);
 
         return $actor instanceof $class
             ? $actor

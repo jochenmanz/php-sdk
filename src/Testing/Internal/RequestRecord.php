@@ -24,7 +24,7 @@ final class RequestRecord
      *     headers?: array<array-key, mixed>,
      *     stream?: bool,
      *     forwarded?: bool,
-     * } $options transport options from {@see \Dapr\Client\Transport\SidecarTransport::request()}
+     * } $options transport options from {@see \Dapr\Client\Internal\Transport\SidecarTransport::request()}
      */
     public static function of(string $method, string $path, array $options): RecordedRequest
     {

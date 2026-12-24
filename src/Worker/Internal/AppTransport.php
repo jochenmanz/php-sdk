@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Worker\Internal;
 
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\CurlTransport;
 use Dapr\Helpers\Internal\Environment;
 
 /**

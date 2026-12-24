@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Tracing\Internal\TracedCall;
 use Psr\Http\Message\StreamInterface;
@@ -13,6 +13,9 @@ use Psr\Http\Message\StreamInterface;
 /** Dapr 1.19 binary store API (alpha1). File bodies are raw bytes. */
 class BinaryStoreHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
     ) {}

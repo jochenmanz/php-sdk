@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tracing\Internal;
 
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 use Psr\Http\Message\ResponseInterface;

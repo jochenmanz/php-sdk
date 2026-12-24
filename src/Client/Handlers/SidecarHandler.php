@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
@@ -14,6 +14,9 @@ use Psr\Log\NullLogger;
 
 class SidecarHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
         private LoggerInterface $logger = new NullLogger(),

@@ -6,15 +6,18 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\MetadataResponse;
 use Dapr\Client\RegisteredActor;
 use Dapr\Client\RegisteredComponent;
-use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 
 class MetadataHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
     ) {}

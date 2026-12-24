@@ -28,14 +28,12 @@ final readonly class SidecarConfig implements \JsonSerializable
     }
 
     /**
-     * @param string|int|null $httpPort port of the sidecar on localhost; `null` or empty takes it from the environment too
+     * Reads `DAPR_HTTP_ENDPOINT` or `DAPR_HTTP_PORT`, `DAPR_GRPC_ENDPOINT` or `DAPR_GRPC_PORT`, and `DAPR_API_TOKEN`.
      */
-    public static function fromEnvironment(string|int|null $httpPort = null): self
+    public static function fromEnvironment(): self
     {
         return new self(
-            httpEndpoint: $httpPort === null || $httpPort === ''
-                ? self::httpEndpoint()
-                : "http://localhost:{$httpPort}",
+            httpEndpoint: self::httpEndpoint(),
             apiToken: Environment::get('DAPR_API_TOKEN'),
             grpcEndpoint: Environment::get('DAPR_GRPC_ENDPOINT')
             ?? 'localhost:' . (Environment::get('DAPR_GRPC_PORT') ?? '50001'),

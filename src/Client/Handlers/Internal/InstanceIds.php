@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers\Internal;
 
-use Dapr\Client\Transport\RpcTransport;
+use Dapr\Client\Internal\Transport\RpcTransport;
 use Dapr\Exceptions\MalformedResponse;
 
 /**

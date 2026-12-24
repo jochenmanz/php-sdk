@@ -6,8 +6,8 @@ namespace Dapr\Testing;
 
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Transport\RpcTransport;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\RpcTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
 use Dapr\Testing\Internal\FakeAnswers;
 use Dapr\Testing\Internal\FakeBroker;
@@ -55,7 +55,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
 
     public function client(): DaprClient
     {
-        return DaprClient::create(transport: $this, rpc: $this);
+        return DaprClient::over($this, $this);
     }
 
     /**

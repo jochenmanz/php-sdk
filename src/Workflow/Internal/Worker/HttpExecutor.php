@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Worker;
 
 use Closure;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;

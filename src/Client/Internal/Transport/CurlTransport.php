@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Client\Transport;
+namespace Dapr\Client\Internal\Transport;
 
 use Dapr\Client\Internal\CallPolicy;
 use Dapr\Client\Internal\CurlCalls;
@@ -23,6 +23,8 @@ use Psr\Log\LoggerInterface;
 /**
  * Default {@see SidecarTransport}: talks HTTP to the sidecar with `ext-curl`. It keeps connections open for the next
  * calls, sends several at the same time and never follows a redirect, which could take the API token elsewhere.
+ *
+ * @internal
  */
 final readonly class CurlTransport implements PollableTransport
 {

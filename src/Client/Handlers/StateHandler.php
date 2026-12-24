@@ -11,10 +11,10 @@ use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Handlers\Internal\OutboxEvents;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
-use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Consistency\Consistency;
@@ -31,6 +31,9 @@ use Dapr\Tracing\Internal\TracedCall;
 // @mago-expect lint:too-many-methods — one method per state operation, and the helpers they share
 class StateHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
     ) {}

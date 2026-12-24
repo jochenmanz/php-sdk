@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Client\Transport;
+namespace Dapr\Client\Internal\Transport;
 
 use Dapr\Exceptions\DaprThrowable;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -17,6 +17,8 @@ use Psr\Http\Message\StreamInterface;
  *     stream?: bool,
  *     forwarded?: bool,
  * }
+ *
+ * @internal
  */
 interface SidecarTransport
 {

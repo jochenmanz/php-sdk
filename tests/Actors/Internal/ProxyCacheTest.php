@@ -59,7 +59,7 @@ final class ProxyCacheTest extends TestCase
     {
         yield 'file that others can write' => [static function (string $directory): string {
             [$file] = ProxyClass::warm([IFullActor::class], $directory);
-            chmod($file, 0o666);
+            chmod($file, 0o646);
 
             return $directory;
         }];

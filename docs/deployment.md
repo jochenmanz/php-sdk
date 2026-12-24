@@ -186,6 +186,42 @@ env:
 
 Only `GET /healthz` works without a token, because health probes send none.
 
+If the sidecar sends an app token but the app has none, the SDK logs an error for each callback. Often php-fpm
+[removes the variable](#web-servers).
+
+The sidecar adds the app token to everything that it passes on, also to calls from other apps through service invocation. If not
+every app in the namespace may call yours, restrict them with
+[Dapr's access control](https://docs.dapr.io/operations/configuration/invoke-allowlist/).
+
+### Routes of your own
+
+The SDK checks the token for the callbacks that it serves, and for the fallback of the app handler. If Dapr calls an ordinary route
+of your Symfony or Laravel app, for example for a subscription without a handler, check it there:
+
+```php
+use Symfony\Component\HttpFoundation\Request; // Laravel's request extends it
+
+final readonly class AppTokenCheck
+{
+    public function __construct(
+        #[\SensitiveParameter]
+        private string $token,
+    ) {
+        if ($token === '') {
+            throw new \LogicException('APP_API_TOKEN is not set.');
+        }
+    }
+
+    public function accepts(Request $request): bool
+    {
+        return hash_equals($this->token, (string) $request->headers->get('dapr-api-token'));
+    }
+}
+```
+
+In Symfony, pass it `'%env(APP_API_TOKEN)%'`, and in Laravel `getenv('APP_API_TOKEN') ?: config('dapr.environment.APP_API_TOKEN')`.
+Answer with a `401` if it returns `false`. A [handler](hosting.md#handlers) needs none of this.
+
 ## Failures
 
 - Between your app and the sidecar, the client's [`timeout` and `retries`](client.md#timeouts-retries-and-logging) apply. Keep the

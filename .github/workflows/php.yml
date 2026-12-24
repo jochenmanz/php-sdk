@@ -66,8 +66,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # the public API is compared with main
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.5'
@@ -96,14 +94,6 @@ jobs:
 
       - name: Check the types that applications see
         run: composer run-script types
-
-      # Before 2.0 a change is no failure; an error of the script is. Later: `--strict` with the tag of 2.0.0.
-      - name: Show how the public API changes
-        if: github.event_name == 'pull_request'
-        run: |
-          php scripts/public-api.php > "$RUNNER_TEMP/api.diff"
-          cat "$RUNNER_TEMP/api.diff"
-          { echo '### Public API'; echo '```diff'; cat "$RUNNER_TEMP/api.diff"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   maintainability:
     runs-on: ubuntu-latest

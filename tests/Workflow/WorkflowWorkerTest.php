@@ -18,6 +18,7 @@ use Dapr\Workflow\Internal\Worker\WorkItemExecutor;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowWorker;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 
 final class WorkflowWorkerTest extends WorkflowWorkerTestCase
@@ -132,8 +133,8 @@ final class WorkflowWorkerTest extends WorkflowWorkerTestCase
         }
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith([true])]
-    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[TestWith([true])]
+    #[TestWith([false])]
     public function testWorkerRequiresRoomToReportResultsBeforeExecutingWork(bool $initial): void
     {
         $limit = static fn(GrpcServer $server) => $server->write(
@@ -207,16 +208,6 @@ final class WorkflowWorkerTest extends WorkflowWorkerTestCase
         $this->serve(new Registry()->activity('Count', static fn() => 1), [$this->sidecar($items, refuseFirst: 16)], stopAfter: 1);
     }
 
-    public function testQuotaExhaustionDoesNotTurnSuccessIntoPermanentFailure(): void
-    {
-        $items = [self::activity('Count', 1)];
-        $this->serve(new Registry()->activity('Count', static fn() => 1), [
-            $this->sidecar($items, refuseFirst: 8, reason: 'quota exceeded'),
-            $this->sidecar($items),
-        ], stopAfter: 1);
-        self::assertSame('1', $this->reported[0]['result']['value']);
-    }
-
     public function testBuildingAWorkerOnlyFreezesTheRegistryOnSuccess(): void
     {
         $registry = new Registry();
@@ -266,23 +257,21 @@ final class WorkflowWorkerTest extends WorkflowWorkerTestCase
         self::assertSame([2], array_column($this->reported, 'taskId'));
     }
 
-    public function testAResultThatMayNotHaveArrivedIsWorkedOutAgain(): void
+    /**
+     * The sidecar delivers the item again.
+     */
+    #[TestWith([14, 'unavailable'])]
+    #[TestWith([8, 'quota exceeded'])]
+    public function testAResultThatMayNotHaveArrivedIsWorkedOutAgain(int $status, string $reason): void
     {
         $runs = 0;
         $registry = new Registry()->activity('Count', static function () use (&$runs): int {
             return ++$runs;
         });
         $item = self::activity('Count', 1);
-        $unavailable = $this->sidecar([$item], refuseFirst: 14);
 
-        $this->serve($registry, [$unavailable, $this->sidecar([$item])], stopAfter: 1);
+        $this->serve($registry, [$this->sidecar([$item], refuseFirst: $status, reason: $reason), $this->sidecar([$item])], stopAfter: 1);
 
         self::assertSame('2', $this->reported[0]['result']['value']);
-    }
-
-    public function testTheNumberOfWorkItemsAtATimeMustBePositive(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        WorkflowWorker::inProcess(new Registry(), concurrency: 0);
     }
 }

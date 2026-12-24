@@ -131,7 +131,7 @@ final readonly class Charge
 | The work runs in | the worker | your web server, one request per step |
 | At the same time | `concurrency` steps (1 by default), and only while they wait for the SDK | `concurrency` steps (8 by default), each in a PHP worker of its own |
 | New code after | a restart of the worker | the next request |
-| Good for | short activities, a container of its own | activities that block or compute, php-fpm |
+| Good for | activities that wait for the SDK or are short, a container of its own | activities that block or compute, php-fpm |
 
 For `dispatchingTo()`, register the same workflows in the web app:
 
@@ -605,6 +605,8 @@ worker first: Dapr looks at the instance again only after every worker of the si
   set `--max-body-size`. A larger result fails with the error type `ResultRefused`. Store large data elsewhere and pass a
   reference.
 - **Schedules:** Dapr 1.19 cannot start workflows on a schedule. Start them from a [job](building-blocks.md#jobs).
+- **Blocking activities:** in-process, an activity may block for as long as it needs, for example in a database query. Nothing else runs
+  in that worker meanwhile, so give long ones to several workers or to your web server.
 - **Lost connections:** results can only be reported over the connection that delivered the work. When it closes, the worker
   cancels the running activities, `TaskCancelled` is thrown at their next SDK call, and Dapr delivers them again.
 - **Proxies:** a proxy between worker and sidecar must allow at least two concurrent HTTP/2 streams per connection.

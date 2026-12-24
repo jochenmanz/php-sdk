@@ -104,6 +104,10 @@ no port of its own and needs no gRPC extension.
 - **Restarts:** a worker reconnects by itself. After five failures in a row `run()` throws, so let systemd, Supervisor or
   Kubernetes start it again. Restart it with every deployment, unless it is a workflow worker that dispatches to the web server.
 - **Time to stop:** give it at least as long as its longest activity, event or actor call takes.
+- **A second PHP process:** a worker that does the work itself starts a small one, `relay-to-sidecar.php`. It holds the connection and
+  answers the sidecar, which checks every ten seconds whether the worker is alive, also while your code blocks. It ends with the
+  worker. Without it, Dapr would close the connection and deliver the same work again, over and over. So do not switch off
+  `proc_open()`. On Windows it does not run, and work must not block for more than about ten seconds.
 - **Fresh services:** after each event, actor call and workflow step, the commands of Symfony reset the services of your app, such as
   Doctrine's entity manager, and those of Laravel forget its `scoped()` bindings, as the queue workers of both do. In plain PHP, clean up in your handler.
 - **Shared services:** work that runs at the same time shares these services, for example with several topics or `--concurrency`. The

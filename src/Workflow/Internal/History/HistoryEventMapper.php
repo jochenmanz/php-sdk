@@ -26,21 +26,21 @@ final class HistoryEventMapper
 {
     /** The fields of the message that hold the event itself; at most one of them is set. */
     private const array TYPES = [
-        'workflowStarted',
-        'executionStarted',
-        'executionTerminated',
-        'executionSuspended',
-        'executionResumed',
-        'taskScheduled',
-        'taskCompleted',
-        'taskFailed',
-        'timerCreated',
-        'timerFired',
-        'childWorkflowInstanceCreated',
-        'childWorkflowInstanceCompleted',
-        'childWorkflowInstanceFailed',
-        'detachedWorkflowInstanceCreated',
-        'eventRaised',
+        'workflowStarted' => true,
+        'executionStarted' => true,
+        'executionTerminated' => true,
+        'executionSuspended' => true,
+        'executionResumed' => true,
+        'taskScheduled' => true,
+        'taskCompleted' => true,
+        'taskFailed' => true,
+        'timerCreated' => true,
+        'timerFired' => true,
+        'childWorkflowInstanceCreated' => true,
+        'childWorkflowInstanceCompleted' => true,
+        'childWorkflowInstanceFailed' => true,
+        'detachedWorkflowInstanceCreated' => true,
+        'eventRaised' => true,
     ];
 
     /** @param array<string, mixed> $event */
@@ -69,7 +69,7 @@ final class HistoryEventMapper
         $eventId = $message['eventId'];
         /** @var Time|null $timestamp */
         $timestamp = $message['timestamp'] ?? null;
-        $type = array_find(self::TYPES, static fn(string $type): bool => array_key_exists($type, $message)) ?? '';
+        $type = (string) array_key_first(array_intersect_key($message, self::TYPES));
         /** @var array<string, mixed> $event */
         $event = $message[$type] ?? [];
 

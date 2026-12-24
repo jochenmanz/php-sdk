@@ -354,6 +354,8 @@ stamps of Messenger are not sent. Dapr cannot delay an event, so a message with 
 schedule a [job](building-blocks.md#jobs) that sends it instead. When Dapr does not accept an event, the transport throws Messenger's
 `TransportException`.
 
+`messenger:consume --all` leaves the transport out. If its DSN comes from an environment variable, add `--exclude-receivers=orders`.
+
 **Cache** (`cache: true`) registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`, which keeps its values in a state store, by default
 `statestore` with the key prefix `cache:`. Inject it, or put pools of your own on top, also with tags:
 
@@ -376,11 +378,11 @@ framework:
 - Scalars and arrays work at once. To cache objects, pass a `$serializationKey`, which signs them.
 - `save()` returns `false` for a value that contains more than 100,000 arrays and objects, or that nests them deeper than 128
   levels.
-- `clear()` and `cache:pool:clear cache.prices` empty the pool for all requests that follow, together with every other pool on the same
-  `DaprCachePool`. The old entries
-  stay in the store until they expire, because Dapr cannot list keys. To clear one pool alone, invalidate a tag, or give it a
-  `DaprCachePool` with a `$prefix` of its own.
-- The first access in each request reads one key more: the version, which `clear()` changes.
+- `clear()` and `cache:pool:clear cache.prices` empty the pool, together with every other pool on the same `DaprCachePool`. Each
+  process notices with its next request or message. To clear one pool alone, invalidate a tag, or give it a `DaprCachePool` with a
+  `$prefix` of its own.
+- Dapr cannot list keys, so a cleared entry is only hidden. It stays in the store until it expires, and without a lifetime for ever.
+- Each request reads one key more than you ask for, which tells whether the pool was cleared.
 
 **Lock** (`lock_store: true`) registers `Dapr\Bridge\Symfony\Lock\DaprLockStore`; pass it to a `LockFactory`.
 

@@ -179,7 +179,7 @@ class LaravelProviderTest extends TestCase
                     'pubsub_name' => 'orders-bus',
                     'topic' => 'orders',
                     'route' => '/orders',
-                    'handler' => \Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler::class,
+                    'handler' => \Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler::class,
                     'metadata' => ['rawPayload' => true, 'disabled' => false, 'ttl' => 30, 'label' => 'orders'],
                     'dead_letter_topic' => 'orders-dead',
                     'bulk' => ['enabled' => true, 'max_messages_count' => 10, 'max_await_duration_ms' => 500],

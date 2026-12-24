@@ -10,11 +10,11 @@ use Dapr\AppCallback\JobHandler;
 final class RecordingAnyJobHandler implements JobHandler
 {
     /** @var list<JobEvent> */
-    public array $received = [];
+    public array $events = [];
 
     #[\Override]
     public function handle(JobEvent $event): void
     {
-        $this->received[] = $event;
+        $this->events[] = $event;
     }
 }

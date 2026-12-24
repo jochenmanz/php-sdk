@@ -19,14 +19,7 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
         exit(1);
     }
 
-    $cases = [];
-    foreach (explode("\n", trim($listOut)) as $line) {
-        if (!str_contains($line, "\t")) {
-            continue;
-        }
-        [$name, $kind] = explode("\t", $line);
-        $cases[$name] = $kind === 'gate';
-    }
+    $cases = array_filter(explode("\n", trim($listOut)));
     if ($cases === []) {
         fwrite(STDERR, "no cases found: cases.php --list returned an empty table\n");
         exit(1);
@@ -106,7 +99,7 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
         }
         fwrite(STDERR, sprintf("fixture pid %d on %s, php %s, %s\n", $fixturePid, $base, PHP_VERSION, $runtimeSummary));
 
-        foreach ($cases as $name => $gate) {
+        foreach ($cases as $name) {
             if ($only !== null && !in_array($name, $only, true)) {
                 continue;
             }
@@ -137,17 +130,16 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
             $all[$name] = $result;
             $skipped = isset($result['skipped']);
             $ok = ($result['ok'] ?? null) === true && $exit === 0;
-            if ($gate && !$ok || $exit !== 0) {
+            if (!$ok) {
                 $failed = true;
             }
             $detail = $result;
             unset($detail['ok'], $detail['wall'], $detail['leaked']);
             $rows[] = [
                 $name,
-                $skipped ? 'SKIP' : ($ok ? 'ok' : ($gate || $exit !== 0 ? 'FAIL' : 'differs')),
+                $skipped ? 'SKIP' : ($ok ? 'ok' : 'FAIL'),
                 isset($result['wall']) ? sprintf('%.3f', $result['wall']) : '-',
                 $result['leaked'] ?? '-',
-                $gate ? 'gate' : 'info',
                 json_encode($detail, JSON_UNESCAPED_SLASHES),
             ];
         }
@@ -161,7 +153,7 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
     }
 
     foreach ($rows as $row) {
-        printf("%-38s %-7s wall=%-6s leaked=%-3s %-5s %s\n", ...$row);
+        printf("%-38s %-7s wall=%-6s leaked=%-3s %s\n", ...$row);
     }
     if (isset($options['json'])) {
         file_put_contents((string) $options['json'], json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));

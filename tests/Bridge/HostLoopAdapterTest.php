@@ -34,10 +34,6 @@ final class HostLoopAdapterTest extends TestCase
 
     public function testAmpHostLoopPumpsTheSchedulerFromARevoltTimer(): void
     {
-        if (!function_exists('Amp\async')) {
-            self::markTestSkipped('amphp/amp is not installed');
-        }
-
         [$state, $sidecar] = $this->sidecar();
         $loop = new AmpHostLoop();
         $loop->install();
@@ -61,10 +57,6 @@ final class HostLoopAdapterTest extends TestCase
 
     public function testReactHostLoopPumpsTheSchedulerFromAPeriodicTimer(): void
     {
-        if (!function_exists('React\Async\async') || !class_exists(\React\EventLoop\Loop::class)) {
-            self::markTestSkipped('react/async and react/event-loop are not installed');
-        }
-
         [$state, $sidecar] = $this->sidecar();
         $loop = new ReactHostLoop();
         $loop->install();

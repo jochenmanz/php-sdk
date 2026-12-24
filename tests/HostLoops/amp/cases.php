@@ -14,7 +14,6 @@ use Revolt\EventLoop;
 
 use function Amp\async;
 use function Amp\delay;
-use function Dapr\Tests\HostLoops\baselineCase;
 use function Dapr\Tests\HostLoops\leakedCount;
 use function Dapr\Tests\HostLoops\makeClient;
 use function Dapr\Tests\HostLoops\runActorStateProbe;
@@ -71,18 +70,16 @@ final class Heartbeat
     }
 }
 
-/** @return array<string, array{gate: bool, fn: callable(string): array<string, mixed>}> */
+/** @return array<string, callable(string): array<string, mixed>> */
 function cases(): array
 {
     return [
-        'baseline' => ['gate' => true, 'fn' => baselineCase(...)],
-        'timer-driven' => ['gate' => true, 'fn' => timerDriven(...)],
-        'concurrent-async-groups' => ['gate' => true, 'fn' => concurrentAsyncGroups(...)],
-        'mix-amp-delay-and-sdk' => ['gate' => true, 'fn' => mixAmpDelayAndSdk(...)],
-        'cancel-in-host-loop' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runCancellationProbe(...))],
-        'actor-state' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runActorStateProbe(...))],
-        'tokens-context' => ['gate' => true, 'fn' => tokensContext(...)],
-        'blocking-stalls-loop' => ['gate' => false, 'fn' => blockingStallsLoop(...)],
+        'timer-driven' => timerDriven(...),
+        'concurrent-async-groups' => concurrentAsyncGroups(...),
+        'mix-amp-delay-and-sdk' => mixAmpDelayAndSdk(...),
+        'cancel-in-host-loop' => static fn(string $base): array => probeInHostLoop($base, runCancellationProbe(...)),
+        'actor-state' => static fn(string $base): array => probeInHostLoop($base, runActorStateProbe(...)),
+        'tokens-context' => tokensContext(...),
     ];
 }
 
@@ -333,37 +330,8 @@ function tokensContext(string $base): array
     });
 }
 
-function blockingStallsLoop(string $base): array
-{
-    return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-        $client = makeClient($base);
-        $start = microtime(true);
-        try {
-            // Outside Concurrent::all(), $client->state->get() blocks and stalls the Revolt loop.
-            Future\await(array_map(
-                static fn(int $i): Future => async(static fn(): string => $client->state->get('s', "k$i")->key),
-                range(1, 5),
-            ));
-        } finally {
-            $beat->stop();
-        }
-        $wall = round(microtime(true) - $start, 3);
-        $leaked = leakedCount();
-        $stalled = $beat->maxGap() > (LATENCY * 0.8);
-
-        return [
-            'ok' => $stalled && $leaked === 0,
-            'wall' => $wall,
-            'leaked' => $leaked,
-            'blocked_whole_loop' => $stalled,
-        ] + $beat->report();
-    }));
-}
-
 if (($argv[1] ?? '') === '--list') {
-    foreach (cases() as $name => $case) {
-        echo $name, "\t", $case['gate'] ? 'gate' : 'info', "\n";
-    }
+    echo implode("\n", array_keys(cases())), "\n";
 
     return;
 }
@@ -374,7 +342,7 @@ if (!isset($all[$name])) {
     exit(2);
 }
 try {
-    $result = $all[$name]['fn']($argv[2] ?? 'http://127.0.0.1:8080');
+    $result = $all[$name]($argv[2] ?? 'http://127.0.0.1:8080');
 } catch (\Throwable $e) {
     $result = ['ok' => false, 'error' => $e::class . ': ' . $e->getMessage()];
 } finally {

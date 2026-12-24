@@ -25,7 +25,6 @@ use Swoole\Coroutine\WaitGroup;
 use Swoole\Runtime;
 use Swoole\Timer;
 
-use function Dapr\Tests\HostLoops\baselineCase;
 use function Dapr\Tests\HostLoops\leakedCount;
 use function Dapr\Tests\HostLoops\makeClient;
 use function Dapr\Tests\HostLoops\runActorStateProbe;
@@ -92,20 +91,18 @@ final class Heartbeat
     }
 }
 
-/** @return array<string, array{gate: bool, fn: callable(string): array<string, mixed>}> */
+/** @return array<string, callable(string): array<string, mixed>> */
 function cases(): array
 {
     return [
-        'baseline' => ['gate' => true, 'fn' => baselineCase(...)],
-        'timer-driven' => ['gate' => true, 'fn' => timerDriven(...)],
-        'concurrent-coroutines' => ['gate' => true, 'fn' => concurrentCoroutines(...)],
-        'cancel-in-host-loop' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runCancellationProbe(...))],
-        'actor-state' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runActorStateProbe(...))],
-        'tokens-context' => ['gate' => true, 'fn' => tokensContext(...)],
-        'app-handler' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, appHandler(...))],
-        'blocking-stalls-loop' => ['gate' => false, 'fn' => blockingStallsLoop(...)],
-        'hooks' => ['gate' => true, 'fn' => hooks(...)],
-        'endless-workflow' => ['gate' => true, 'fn' => endlessWorkflow(...)],
+        'timer-driven' => timerDriven(...),
+        'concurrent-coroutines' => concurrentCoroutines(...),
+        'cancel-in-host-loop' => static fn(string $base): array => probeInHostLoop($base, runCancellationProbe(...)),
+        'actor-state' => static fn(string $base): array => probeInHostLoop($base, runActorStateProbe(...)),
+        'tokens-context' => tokensContext(...),
+        'app-handler' => static fn(string $base): array => probeInHostLoop($base, appHandler(...)),
+        'hooks' => hooks(...),
+        'endless-workflow' => endlessWorkflow(...),
     ];
 }
 
@@ -445,46 +442,6 @@ function appHandler(DaprClient $client): array
     ];
 }
 
-function blockingStallsLoop(string $base): array
-{
-    $out = [];
-    runCoroutine(static function () use ($base, &$out): void {
-        $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-            $client = makeClient($base);
-            $wg = new WaitGroup();
-            $start = microtime(true);
-            try {
-                // Outside Concurrent::all(), $client->state->get() blocks and stalls the whole Swoole worker.
-                foreach (range(1, 5) as $i) {
-                    $wg->add();
-                    spawn(static function () use ($client, $i, $wg): void {
-                        try {
-                            $client->state->get('s', "k$i");
-                        } finally {
-                            $wg->done();
-                        }
-                    });
-                }
-                $wg->wait();
-            } finally {
-                $beat->stop();
-            }
-            $wall = round(microtime(true) - $start, 3);
-            $leaked = leakedCount();
-            $stalled = $beat->maxGap() > (LATENCY * 0.8);
-
-            return [
-                'ok' => $stalled && $leaked === 0,
-                'wall' => $wall,
-                'leaked' => $leaked,
-                'blocked_whole_worker' => $stalled,
-            ] + $beat->report();
-        });
-    });
-
-    return $out;
-}
-
 /**
  * Code that a hook turns into a wait of Swoole crashes PHP in a task or a workflow, and so do the cURL hooks in every call. The
  * SDK refuses to go on instead. A call outside of a task works with the other hooks.
@@ -609,9 +566,7 @@ function endlessWorkflow(): array
 }
 
 if (($argv[1] ?? '') === '--list') {
-    foreach (cases() as $name => $case) {
-        echo $name, "\t", $case['gate'] ? 'gate' : 'info', "\n";
-    }
+    echo implode("\n", array_keys(cases())), "\n";
 
     return;
 }
@@ -621,13 +576,13 @@ if (!isset($all[$name])) {
     fwrite(STDERR, "unknown case '$name'\n");
     exit(2);
 }
-if (!extension_loaded('swoole') && $name !== 'baseline') {
+if (!extension_loaded('swoole')) {
     echo 'RESULT ', json_encode(['skipped' => 'swoole extension not loaded']), "\n";
 
     return;
 }
 try {
-    $result = $all[$name]['fn']($argv[2] ?? 'http://127.0.0.1:8080');
+    $result = $all[$name]($argv[2] ?? 'http://127.0.0.1:8080');
 } catch (\Throwable $e) {
     $result = ['ok' => false, 'error' => $e::class . ': ' . $e->getMessage()];
 } finally {

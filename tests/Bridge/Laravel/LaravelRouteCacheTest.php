@@ -164,9 +164,9 @@ class LaravelRouteCacheTest extends TestCase
                 return [
                     'actors' => [['class' => Dapr\Tests\Fixtures\Laravel\Counter::class, 'type' => 'Foo']],
                     'subscriptions' => [
-                        ['pubsub_name' => 'bus', 'topic' => 'orders', 'handler' => Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler::class],
+                        ['pubsub_name' => 'bus', 'topic' => 'orders', 'handler' => Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler::class],
                     ],
-                    'bindings' => [['name' => 'cron', 'handler' => Dapr\Tests\Fixtures\Laravel\RecordingBindingHandler::class]],
+                    'bindings' => [['name' => 'cron', 'handler' => Dapr\Tests\Fixtures\AppCallback\RecordingBindingHandler::class]],
                     'jobs' => [['name' => '*', 'handler' => Dapr\Tests\Fixtures\Laravel\FileLoggingJobHandler::class]],
                 ];
                 PHP,

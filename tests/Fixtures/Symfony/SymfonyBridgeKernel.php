@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Symfony;
 
+use Dapr\Tests\Fixtures\AppCallback\RecordingBindingHandler;
+use Dapr\Tests\Fixtures\AppCallback\RecordingJobHandler;
+use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
 use Closure;
 use Dapr\Bridge\Symfony\DaprBundle;
 use Psr\Log\LoggerInterface;
@@ -46,10 +49,10 @@ final class SymfonyBridgeKernel extends Kernel
         $loader->load(function (ContainerBuilder $container): void {
             $container->loadFromExtension('dapr', $this->daprConfig);
             $container->register(LoggerInterface::class, NullLogger::class);
-            $container->register('app.topic_handler', SymfonyRecordingTopicHandler::class);
-            $container->register('app.binding_handler', SymfonyRecordingBindingHandler::class);
-            $container->register('app.job_handler', SymfonyRecordingJobHandler::class);
-            $container->register('app.any_job_handler', SymfonyRecordingJobHandler::class);
+            $container->register('app.topic_handler', RecordingTopicHandler::class);
+            $container->register('app.binding_handler', RecordingBindingHandler::class);
+            $container->register('app.job_handler', RecordingJobHandler::class);
+            $container->register('app.any_job_handler', RecordingJobHandler::class);
             ($this->services)?->__invoke($container);
         });
     }

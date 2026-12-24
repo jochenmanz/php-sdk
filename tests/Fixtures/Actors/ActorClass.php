@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Fixtures\Actors;
 
 use Dapr\Actors\Actor;
-use JetBrains\PhpStorm\Pure;
 
 class ActorClass extends Actor implements ITestActor
 {
@@ -19,12 +18,6 @@ class ActorClass extends Actor implements ITestActor
         $this->state(TestActorState::class)->value = $value;
 
         return [$value];
-    }
-
-    #[\Override]
-    function getId(): string
-    {
-        return $this->id;
     }
 
     public function emptyFunc()

@@ -7,7 +7,7 @@ namespace Dapr\Tests\Bridge\Laravel;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use Dapr\Tests\Fixtures\Laravel\MarkResponse;
-use Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler;
+use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -48,7 +48,7 @@ class LaravelRoutesTest extends TestCase
         $response = $app->send('POST', $path . rawurlencode($topic), self::EVENT, 'application/cloudevents+json');
 
         self::assertSame('{"status":"SUCCESS"}', $response->getContent());
-        [$event] = $app->make('app.named-handler')->received;
+        [$event] = $app->make('app.named-handler')->events;
         self::assertSame([$pubsub, $topic], [$event->pubsubName, $event->topic]);
         $this->expectException(NotFoundHttpException::class);
         $app->send('POST', $path . 'different', self::EVENT);

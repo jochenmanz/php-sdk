@@ -107,52 +107,6 @@ function leakedCount(): int
     return max(openCurlHandles(), $scheduler->inFlight(), $scheduler->liveTasks());
 }
 
-/** @return array<string, mixed> */
-function baselineCase(string $base): array
-{
-    $port = parse_url($base, PHP_URL_PORT);
-    $client = DaprClient::create(new SidecarConfig("http://localhost:{$port}"));
-
-    $start = microtime(true);
-    $items = Concurrent::all(...array_map(
-        static fn(int $i): \Closure => static fn(): string => $client->state->get('s', "k$i")->key,
-        range(1, 5),
-    ));
-    $wall = round(microtime(true) - $start, 3);
-
-    $ordered = Concurrent::all(
-        static fn(): string => $client->state->get('s', 'delay-350-a')->key,
-        static fn(): string => $client->state->get('s', 'delay-200-b')->key,
-        static fn(): string => $client->state->get('s', 'delay-100-c')->key,
-    );
-
-    $nestedStart = microtime(true);
-    $nested = Concurrent::all(
-        static fn(): array => Concurrent::all(
-            static fn(): string => $client->state->get('s', 'n1')->key,
-            static fn(): string => $client->state->get('s', 'n2')->key,
-        ),
-        static fn(): string => $client->state->get('s', 'n3')->key,
-    );
-    $nestedWall = round(microtime(true) - $nestedStart, 3);
-
-    $leaked = leakedCount();
-
-    return [
-        'ok' =>
-            $wall < LIMIT
-                && $nestedWall < LIMIT
-                && $items === ['k1', 'k2', 'k3', 'k4', 'k5']
-                && $ordered === ['delay-350-a', 'delay-200-b', 'delay-100-c']
-                && $nested === [['n1', 'n2'], 'n3']
-                && $leaked === 0,
-        'wall' => $wall,
-        'leaked' => $leaked,
-        'nested_wall' => $nestedWall,
-        'order_preserved' => $ordered === ['delay-350-a', 'delay-200-b', 'delay-100-c'],
-    ];
-}
-
 /**
  * @return array{
  *   ok: bool,

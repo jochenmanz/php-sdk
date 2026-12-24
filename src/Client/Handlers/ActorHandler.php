@@ -55,12 +55,8 @@ final class ActorHandler
      * @throws \InvalidArgumentException when the result does not fit `$as`
      * @throws DaprException when the sidecar or actor returns an error status
      */
-    public function invoke(
-        ActorReference $actor,
-        string $method,
-        mixed $parameter = null,
-        string $as = 'mixed',
-    ): mixed {
+    public function invoke(ActorReference $actor, string $method, mixed $parameter = null, string $as = 'mixed'): mixed
+    {
         $options = [];
         if ($this->reentrancy->hasToken()) {
             /** @var non-empty-array<string> $token */

@@ -19,13 +19,13 @@ interface TraitTestCalendar
     public function getTimer(): int;
 }
 
-class ActorTraitTest extends DaprTests
+class ActorHelpersTest extends DaprTests
 {
     public function testCreateReminderDelegatesToHandler(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
-        $actor = new TraitTestActor('test-id');
+        $actor = new HelpersTestActor('test-id');
         $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
         $reminder = new Reminder('my-reminder', new DateInterval('PT1S'), ['key' => 'val']);
 
@@ -45,7 +45,7 @@ class ActorTraitTest extends DaprTests
             new Response(200, body: '{"reminders":[{"name":"r","dueTime":"0h5m0s","period":"@every 5m0s","data":"x"}]}'),
             new Response(200, body: '{"reminders":[]}'),
         ]);
-        $actor = new TraitTestActor('i');
+        $actor = new HelpersTestActor('i');
         $actor->init($this->getNewActorHandler($stack->client), new ActorReference('i', 'T'));
 
         $tick = new Timer('7', new DateInterval('PT1S'), new DateInterval('PT1M'), 'tick', '123');
@@ -130,7 +130,7 @@ class ActorTraitTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
-        $actor = new TraitTestActor('test-id');
+        $actor = new HelpersTestActor('test-id');
         $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
 
         $actor->deleteReminder('my-reminder');
@@ -144,7 +144,7 @@ class ActorTraitTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
-        $actor = new TraitTestActor('test-id');
+        $actor = new HelpersTestActor('test-id');
         $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
         $timer = new Timer('my-timer', new DateInterval('PT1S'), new DateInterval('PT2S'), 'callback');
 
@@ -159,7 +159,7 @@ class ActorTraitTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
-        $actor = new TraitTestActor('test-id');
+        $actor = new HelpersTestActor('test-id');
         $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
 
         $actor->deleteTimer('my-timer');
@@ -168,9 +168,18 @@ class ActorTraitTest extends DaprTests
         $this->assertRequestMethod('DELETE', $request);
         $this->assertRequestUri('/v1.0/actors/TraitTest/test-id/timers/my-timer', $request);
     }
+
+    public function testAnActorHasTheTypeItIsRegisteredUnder(): void
+    {
+        $actor = new HelpersTestActor('7');
+        $actor->init($this->getNewActorHandler($this->getHttpClientStack()->client), new ActorReference('7', 'ShoppingCart'));
+
+        $this->assertSame('ShoppingCart', $actor->getType());
+        $this->assertEquals(new ActorReference('7', 'ShoppingCart'), ActorReference::get($actor));
+    }
 }
 
-class TraitTestActor extends Actor
+class HelpersTestActor extends Actor
 {
     public function getReference(): ActorReference
     {

@@ -88,7 +88,7 @@ final class ProxyCacheTest extends DaprTests
         mkdir($directory);
         $script = <<<'PHP'
             require $argv[1];
-            interface DefaultCacheActor extends \Dapr\Actors\Actor {}
+            interface DefaultCacheActor { public function get(): int; }
             $directory = \Dapr\Actors\Internal\ProxyCache::defaultDirectory();
             $alias = dirname($directory) . '/./' . basename($directory);
             [$aliased] = \Dapr\Actors\Internal\ProxyClass::warm([DefaultCacheActor::class], $alias);

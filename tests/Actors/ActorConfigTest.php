@@ -51,10 +51,10 @@ class ActorConfigTest extends DaprTests
         new ActorConfig(['Ghost' => GhostActorApi::class]);
     }
 
-    public function testClassThatDoesNotImplementActorIsRejected(): void
+    public function testAClassThatIsNoActorIsRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Actor class '" . PlainNotAnActor::class . "' must implement Dapr\\Actors\\Actor");
+        $this->expectExceptionMessage("Actor class '" . PlainNotAnActor::class . "' must extend Dapr\\Actors\\Actor");
         new ActorConfig(['Plain' => PlainNotAnActor::class]);
     }
 

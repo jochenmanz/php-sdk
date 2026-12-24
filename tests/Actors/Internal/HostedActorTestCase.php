@@ -27,8 +27,6 @@ use Dapr\Tests\Fixtures\HostedActors\HostedBindingFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedCollisionFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedFaultyFileCache;
 use Dapr\Tests\Fixtures\HostedActors\HostedNumericActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedOverriddenInitActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedOwnInitActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedRecordingRuntime;
 use Dapr\Tests\Fixtures\HostedActors\HostedReusingFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedSuspendingFileCache;
@@ -61,8 +59,6 @@ abstract class HostedActorTestCase extends DaprTests
         HostedAliasActor::$deactivations = 0;
         HostedNumericActor::$activatedIds = [];
         HostedNumericActor::$deactivatedIds = [];
-        HostedOwnInitActor::$inits = 0;
-        HostedOverriddenInitActor::$inits = 0;
         HostedAliasActor::$whileActivating = null;
         HostedAliasActor::$whileDeactivating = null;
         HostedAliasActor::$betweenTimers = null;

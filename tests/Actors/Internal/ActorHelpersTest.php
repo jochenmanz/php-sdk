@@ -4,19 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors\Internal;
 
-use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorTrait;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedBindingFactory;
-use Dapr\Tests\Fixtures\HostedActors\HostedOverriddenInitActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedOwnInitActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedPropertyNameActor;
 use DateInterval;
 use Fiber;
 use GuzzleHttp\Psr7\Response;

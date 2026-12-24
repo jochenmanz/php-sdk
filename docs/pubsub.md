@@ -90,7 +90,7 @@ $builder->topic(
 `$event->event` is the `CloudEvent` with `data`, `id`, `type`, `source` and `dataContentType`. `$event->pubsubName`,
 `$event->topic` and `$event->metadata` (the request headers) tell where it came from.
 
-A payload that does not fit the class throws `Dapr\Exceptions\Http\MalformedPayload`, so the event counts as failed and comes
+A payload that does not fit the class throws `Dapr\Exceptions\MalformedPayload`, so the event counts as failed and comes
 again. A repetition cannot repair it, so catch the exception and return `DeliveryStatus::Drop`.
 
 ### What the handler returns

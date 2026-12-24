@@ -12,7 +12,7 @@ that is only read and written, use [state](building-blocks.md#state).
 An actor has an interface for its callers, a class, and a state class:
 
 ```php
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
 
@@ -29,7 +29,7 @@ class CountState extends ActorState
     public int $count = 0; // public, with a default
 }
 
-class Counter extends AbstractActor implements ICounter
+class Counter extends Actor implements ICounter
 {
     public function __construct(
         string $id,
@@ -128,7 +128,7 @@ Both call the actor later or regularly:
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 
-class Cart extends AbstractActor implements ICart
+class Cart extends Actor implements ICart
 {
     public function open(): void
     {

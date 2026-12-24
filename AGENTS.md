@@ -58,8 +58,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   it. When other parts of the SDK need more of a public class than applications do, move that into an internal class and hand
   it out through one `@internal` method (`Registry::handlers()`, `StateManager::objects()`). Value
   objects are `final`, and `readonly` unless callers change them after construction. A class stays open only as an extension
-  point; tests use `FakeSidecar` instead of mocks. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
-  public because `ActorHandler` uses them.
+  point; tests use `FakeSidecar` instead of mocks.
 - **Actor proxies.** `ActorProxy::get()` returns an instance of a class that `Actors\Internal\ProxyClass` generates
   once per interface (methods by `ProxyMethod`) and `ProxyCache` writes to a PHP file and `require`s, so opcache keeps
   it; never `eval()`. The file name carries a version of the interface files and `GENERATOR_VERSION` (bump it when the
@@ -69,13 +68,13 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState. Both load and save
    objects through `Internal\StateObjects`, which remembers their ETags
-2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorConfig.
+2. **Actors** (`src/Actors/`): the base class `Actor`, ActorProxy, ActorConfig.
    Behind `Internal\ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
    does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits, rolls back and clears the cache.
    Whoever holds a ticket finishes it, and unwinds it in a `finally` block.
    `ActorWorker` hosts actors over a gRPC stream: `Internal\ActorStream` turns each call into the HTTP callback
    (`Internal\StreamedCall`) that `DaprAppHandler` or the app's web server serves.
-3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent. `TopicWorker` receives events over gRPC streams:
+3. **Pub/Sub** (`src/PubSub/`): Subscription, CloudEvent. `TopicWorker` receives events over gRPC streams:
    `Internal\TopicStreams` turns each one into the HTTP delivery that `DaprAppHandler` (or the app's web server) serves,
    so there is one implementation of topic handling.
 4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
@@ -117,7 +116,7 @@ between, and lists known deviations: read it before you change one, and update i
 
 `Dapr\Bridge\Internal` holds the rules that the Symfony bundle and the Laravel provider share: `CallbackSettings` registers the configured callbacks in `AppCallbacks`, and `ActorSettings` reads durations and default actor types. Change a rule there, not in one bridge.
 
-The core needs no container. `DaprAppBuilder` wires the handler directly, and actors, their states and the state cache are built through `Dapr\Actors\ObjectFactory` (default `ConstructorObjectFactory`; handler classes registered by string go through `HandlerResolver`). Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\LaravelObjectFactory`.
+The core needs no container. `DaprAppBuilder` wires the handler directly, and handlers, workflows, actors and their states are built through `Dapr\Actors\ObjectFactory` (default `Internal\ConstructorObjectFactory`). The bridges register handlers by service ID instead, through the internal `HandlerResolver`. Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\Internal\LaravelObjectFactory`.
 
 `php-di/php-di` is used only by `Dapr\Bridge\PhpDi` and by `tests/config.php`, which builds the client and its handlers for the tests.
 
@@ -283,8 +282,7 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
 
 ### Actor Definition
 1. Define an interface for callers
-2. Extend the `AbstractActor` base class (or implement the `Actor` interface with `ActorTrait`) and implement the
-   interface
+2. Extend the base class `Actor` and implement the interface
 3. Register the type with `DaprAppBuilder::actors(['Type' => MyActor::class])` (or the bridge's `actors` config)
 4. Call it with `new ActorProxy($client->actor)->get(IMyActor::class, $id, 'Type')`
 

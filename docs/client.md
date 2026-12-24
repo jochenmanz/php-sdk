@@ -130,7 +130,8 @@ try {
 ```
 
 `getStatusCode()` returns the HTTP status, `getDaprErrorCode()` the sidecar's code, such as `ERR_STATE_STORE_NOT_FOUND`, and
-`getResponseBody()` the whole answer.
+`getResponseBody()` the whole answer. For the few operations over gRPC, the code is the name of the gRPC status, such as
+`UNAUTHENTICATED` when `DAPR_API_TOKEN` is wrong, and there is no HTTP status.
 
 | `DaprException` and its subclasses | Meaning | What to do |
 | --- | --- | --- |
@@ -139,7 +140,6 @@ try {
 | `ConnectionFailed`, a `SidecarUnavailable` | There was no connection, so nothing was sent. | Retry, or [wait for the sidecar](#waiting-for-and-stopping-the-sidecar). |
 | `EtagConflict` | Somebody else changed the key since you read it. | Read it again and retry. |
 | `MalformedResponse` | The answer succeeded but does not have the documented form. | Compare the versions of SDK, sidecar and component. |
-| `GrpcException` | The sidecar rejected an operation over gRPC. `status` holds the reason. | For `UNAUTHENTICATED`, check `DAPR_API_TOKEN`. |
 
 Other exceptions of the SDK are not about a call to the sidecar. Like `DaprException`, they implement
 `Dapr\Exceptions\DaprThrowable`:
@@ -147,12 +147,9 @@ Other exceptions of the SDK are not about a call to the sidecar. Like `DaprExcep
 | Exception | Meaning |
 | --- | --- |
 | `WaitTimedOut` | A workflow did not reach the status in time. It still may. |
-| `Http\MalformedPayload` | A payload does not fit the class in `dataAs()`. |
-| `Http\ActorBusy` | The actor cannot take a call at the moment. Retry. |
-| `KeyNotFound` | An actor state key holds no value. |
+| `MalformedPayload` | A payload does not fit the class in `dataAs()`. |
 | `IllegalStateTransition` | Your code used an object out of order, such as committing a transaction twice, or saving a state object twice without loading it in between. |
 | `ObjectCreationFailed` | The SDK could not build a handler, an actor or its state. The message names the missing dependency. |
-| `CacheFailure` | The file cache for actor state could not be read or written. The state itself is intact. |
 | `TaskCancelled` | The task was cancelled; see [Concurrency](concurrency.md#cancellation). |
 
 An invalid argument throws PHP's `\InvalidArgumentException`, and a value that cannot be encoded a `\JsonException`.

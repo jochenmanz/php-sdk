@@ -163,22 +163,14 @@ php artisan dapr:workflows --dispatch=http://127.0.0.1:8080 --concurrency=8   # 
 ```
 
 In plain PHP, a class name works only if its constructor has no required parameters. Otherwise pass an object,
-`->activity('Charge', new Charge($payments))`, or give the registry a resolver that asks your container:
+`->activity('Charge', new Charge($payments))`, or give the registry an adapter for your container, the
+[same as for actors](actors.md#dependencies):
 
 ```php
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Workflow\Registry;
 
-$registry = new Registry(new class($container) implements HandlerResolver {
-    public function __construct(
-        private \Psr\Container\ContainerInterface $container,
-    ) {}
-
-    public function resolve(string $id): object
-    {
-        return $this->container->get($id);
-    }
-});
+$registry = new Registry(new Psr11ObjectFactory($container));
 ```
 
 For how to run a worker in production, see [Workers](deployment.md#workers).

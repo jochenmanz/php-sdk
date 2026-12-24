@@ -60,7 +60,6 @@ $methods = [
         'delete_timer' => 'deleteTimer',
     ],
     'Dapr\Actors\ActorState' => ['save_state' => 'saveState', 'roll_back' => 'rollBack'],
-    'Dapr\Actors\IActorReference' => ['get_actor_id' => 'getActorId', 'get_actor_type' => 'getActorType'],
     'Dapr\Actors\HealthCheck' => ['do_health_check' => 'doHealthCheck'],
     'Dapr\State\IManageState' => [
         'save_object' => 'saveObject',
@@ -98,22 +97,19 @@ Rector does not rename named arguments and properties. Rename these by hand:
 | `asType:` and `dataType:` (client) | `as:` |
 | `pubsubname:`, `$pubsubname` (`Subscription`) | `pubsubName:`, `$pubsubName` |
 
-Then rename the classes. Search for the old names, also in configuration files. Take `Actor` before `IActor`, because
-`Actor` is a different type in 2.0:
+Then rename the classes. Search for the old names, also in configuration files:
 
 | 1.x | 2.0 |
 | --- | --- |
-| `Dapr\Actors\Actor` (the base class) | `Dapr\Actors\AbstractActor` |
-| `Dapr\Actors\IActor` (the interface) | `Dapr\Actors\Actor` |
+| `Dapr\Actors\IActor`, `Dapr\Actors\ActorTrait` | the base class `Dapr\Actors\Actor`, which keeps its name: extend it |
 | `Dapr\Actors\IActorReference` | `Dapr\Actors\ActorReference` |
 | `Dapr\State\IManageState` | `Dapr\State\StateManager` |
 | `Dapr\DaprClient` (the client before 1.2) | `Dapr\Client\DaprClient`, see [step 4](#4-client) |
 | `Dapr\exceptions\SaveStateFailure` | `Dapr\Exceptions\DaprException`; for an outdated ETag its subclass `EtagConflict` |
+| `Dapr\exceptions\Http\NotFound` | removed; to answer an invoked method with a 404, return a PSR-7 response |
 | `Dapr\exceptions\StateAlreadyCommitted` | `Dapr\Exceptions\IllegalStateTransition` |
 | other `Dapr\exceptions\…` | `Dapr\Exceptions\…` |
 | `Dapr\consistency\…` | the enum `Dapr\Consistency\Consistency`, see [step 6](#6-state) |
-| `Dapr\Actors\Internal\Caches\CacheInterface`, `FileCache`, `MemoryCache` | the same names in `Dapr\Actors\Cache` |
-| `Dapr\Actors\Internal\Caches\KeyNotFound` | `Dapr\Exceptions\KeyNotFound` |
 
 ## 3. Update the package
 
@@ -177,7 +173,7 @@ Calls are grouped by building block. Unless the table says otherwise, arguments 
 | `createInvokeBindingRequest()` | not needed; `binding->send()` takes the values |
 | `getSecret()`, `getBulkSecret()` | `secret->get()`, `secret->getBulk()` |
 | `invokeActorMethod()` | `actor->invoke($actorReference, $method, $parameter)`. There is no HTTP method to choose, because Dapr does not pass it on to the actor |
-| `getActorState()`, `saveActorState()` | `actor->getState()`, `actor->saveState()` |
+| `getActorState()`, `saveActorState()` | no replacement: state belongs to the actor. Give it a method that returns or changes the value |
 | `createActorReminder()`, `getActorReminder()`, `deleteActorReminder()` | `actor->createReminder()`, `actor->getReminder()`, `actor->deleteReminder()` |
 | `createActorTimer()`, `deleteActorTimer()` | `actor->createTimer()`, `actor->deleteTimer()` |
 | `isDaprHealthy()` | `sidecar->isHealthy()` |
@@ -394,7 +390,7 @@ client, the handler and its routes from a configuration file: see [Symfony](docs
 | --- | --- |
 | `dapr.actors` | `actors(['Counter' => Counter::class])` |
 | `dapr.actors.idle_timeout`, `scan_interval`, `drain_timeout`, `drain_enabled` | `actorConfig(new ActorConfig(actors: …, idleTimeout: …, scanInterval: …, drainTimeout: …, drainEnabled: …))`, instead of `actors()` |
-| `dapr.actors.cache` | the argument `cacheClass` of `ActorConfig`; the default is now `MemoryCache` |
+| `dapr.actors.cache` | removed: state is always read from Dapr, because files on one host are outdated after an actor has moved |
 | `dapr.actors.proxy.generation` | removed, see [step 8](#8-actors) |
 | `dapr.subscriptions` and the route of the subscription | `topic($subscription, $handler)` |
 | `dapr.http.middleware.request`, `dapr.http.middleware.response` | wrap the handler, see [Middleware](#middleware) |
@@ -576,7 +572,7 @@ interface ICounter
     public function save(int $step): void; // called by a timer
 }
 
-class Counter extends \Dapr\Actors\AbstractActor implements ICounter { /* ... */ }
+class Counter extends \Dapr\Actors\Actor implements ICounter { /* ... */ }
 
 $builder->actors(['Counter' => Counter::class]);
 new \Dapr\Actors\ActorProxy($client->actor)->get(ICounter::class, $id)->increment(1);
@@ -598,7 +594,7 @@ new \Dapr\Actors\ActorProxy($client->actor)->get(ICounter::class, $id)->incremen
 
    ```php
    // 2.0
-   class Counter extends \Dapr\Actors\AbstractActor implements ICounter
+   class Counter extends \Dapr\Actors\Actor implements ICounter
    {
        public function onActivation(): void
        {
@@ -633,13 +629,13 @@ each proxy class to a file once. See [Generated proxy classes](docs/actors.md#ge
 | 1.x | 2.0 |
 | --- | --- |
 | `ActorRuntime`: `resolve_actor()`, `do_method()`, `deactivate_actor()` | internal; call the actor through a proxy, or send a request to the handler in a test |
-| `$reference->bind($interface, $factory)` | `$proxy->get($interface, $reference->getActorId(), $reference->getActorType())` |
-| `Reminder::from_api()`; `to_array()` of `Reminder` and `Timer` | `Reminder::fromApi()`; `jsonSerialize()` |
-| `ActorConfig::get_actor_type_from_dapr_type()` | `getActorClass()` |
-| the other getters of `ActorConfig` | the same names in camelCase |
+| `$reference->bind($interface, $factory)` | `$proxy->get($interface, $reference->id, $reference->actorType)` |
+| `Reminder::from_api()`; `to_array()` of `Reminder` and `Timer` | internal; `jsonSerialize()` |
+| the getters of `ActorConfig` | internal |
 | `new ActorConfig(actor_name_to_type: …)` | `new ActorConfig(actors: …)`; the keys are the actor types |
-| a cache class of your own: `get_key()`, `set_key()`, `has_key()`, `flush_cache()`, `state_name:` | `getKey()`, `setKey()`, `hasKey()`, `flushCache()`, `stateName:` |
-| the static `FileCache::clear_actor()` | `clearActor()`, an instance method |
+| `$reference->get_actor_id()`, `get_actor_type()` | `$reference->id`, `$reference->actorType` |
+| `#[Get]`, `#[Post]`, `#[Put]`, `#[Delete]` on a method | remove them; Dapr does not pass the HTTP method on to the actor |
+| the caches `FileCache`, `MemoryCache` and your own | removed |
 
 ## 9. Pub/sub
 
@@ -716,8 +712,8 @@ A state object needs two arguments, `new CartState($sidecar->client()->actor, ne
 Value objects such as `StateItem`, `Subscription`, `Reminder` and `Timer` are final and
 read-only: create a new object instead of changing one. The parts of the client and `ActorProxy` are final: use `FakeSidecar` instead
 of mocks in your tests, see [step 10](#10-tests). Most exceptions are final too, so wrap
-them instead of extending them. You can still extend `AbstractActor`, `ActorState`, `TransactionalState`, `HealthCheck`
-and the cache classes.
+them instead of extending them. You can still extend `Actor`, `ActorState`, `TransactionalState` and
+`HealthCheck`.
 
 Classes in an `Internal` namespace are not part of the public API and may change in any release.
 

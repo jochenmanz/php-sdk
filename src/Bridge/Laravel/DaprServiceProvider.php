@@ -155,12 +155,12 @@ final class DaprServiceProvider extends ServiceProvider
             $this->app->singleton($service);
         }
 
+        $this->followReplacedClient();
         $this->app->singleton(DaprClient::class, static fn(Container $app): DaprClient => DaprClient::over(
             $app->make(SidecarTransport::class),
             $app->make(RpcTransport::class),
             $app->make(LoggerInterface::class),
         ));
-        // An application may replace the client, for example with the one of a FakeSidecar: its handlers follow.
         foreach (self::CLIENT_HANDLERS as $handler) {
             $this->app->singleton($handler, static fn(Container $app): object => $app->make(DaprClient::class)->handler(
                 $handler,
@@ -170,6 +170,24 @@ final class DaprServiceProvider extends ServiceProvider
             HandlerResolver::class,
             static fn(Container $app): HandlerResolver => new Psr11HandlerResolver($app),
         );
+    }
+
+    /**
+     * A test may put the client of a FakeSidecar in the place of this one after the app has created what uses it. Must run
+     * before the client is bound: Laravel would create it otherwise.
+     */
+    private function followReplacedClient(): void
+    {
+        $app = $this->app;
+        if (!$app instanceof \Illuminate\Container\Container) {
+            return;
+        }
+        $users = [StateManager::class, ActorRuntime::class, ActorProxy::class, DaprAppHandler::class];
+        $app->rebinding(DaprClient::class, static function () use ($app, $users): void {
+            foreach ([...self::CLIENT_HANDLERS, ...$users] as $service) {
+                $app->forgetInstance($service);
+            }
+        });
     }
 
     private function registerActors(): void

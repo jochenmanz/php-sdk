@@ -14,14 +14,9 @@ use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
-use Dapr\AppCallback\Internal\SharedTokenContext;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Helpers\Internal\ErrorLogger;
-use Dapr\Middleware\Defaults\ActorToken;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\Registry;
 use InvalidArgumentException;
@@ -39,15 +34,9 @@ final class DaprAppBuilder
 
     private ?HandlerResolver $handlerResolver = null;
 
-    private ?HttpMiddlewareConfiguration $middleware = null;
-
     private ?HealthCheck $healthCheck = null;
 
-    private ?SidecarTransport $transport = null;
-
     private ?DaprClient $daprClient = null;
-
-    private ?ReentrancyTokenContext $reentrancyTokenContext = null;
 
     private ?RequestHandlerInterface $fallback = null;
 
@@ -117,13 +106,6 @@ final class DaprAppBuilder
         return $this;
     }
 
-    public function middleware(HttpMiddlewareConfiguration $middleware): static
-    {
-        $this->middleware = $middleware;
-
-        return $this;
-    }
-
     public function healthCheck(HealthCheck $healthCheck): static
     {
         $this->healthCheck = $healthCheck;
@@ -131,33 +113,13 @@ final class DaprAppBuilder
         return $this;
     }
 
-    public function transport(SidecarTransport $transport): static
-    {
-        $this->transport = $transport;
-
-        return $this;
-    }
-
     /**
      * Uses an existing client instead of `DaprClient::create()`, for actors and for handler classes that ask for a
-     * `DaprClient`. The app handler shares the `ReentrancyTokenContext` that client's
-     * `ActorHandler` was built with, so `build()` rejects a client whose `ActorHandler` has none.
+     * `DaprClient`.
      */
     public function daprClient(DaprClient $client): static
     {
         $this->daprClient = $client;
-
-        return $this;
-    }
-
-    /**
-     * Sets the context shared by the handler, the `ActorToken` middleware and the outbound `ActorHandler`. Set it when
-     * you build `ActorToken` middleware yourself; `build()` rejects an `ActorToken` or a `daprClient()` that uses a
-     * different context.
-     */
-    public function reentrancyTokenContext(ReentrancyTokenContext $context): static
-    {
-        $this->reentrancyTokenContext = $context;
 
         return $this;
     }
@@ -287,23 +249,10 @@ final class DaprAppBuilder
     public function build(): DaprAppHandler
     {
         $logger = $this->logger ?? new ErrorLogger();
-        $tokenContext = SharedTokenContext::resolve(
-            $this->daprClient,
-            $this->transport,
-            $this->reentrancyTokenContext,
-            $this->middleware,
-        );
-
-        $client = $this->daprClient ?? DaprClient::create(
-            logger: $logger,
-            reentrancyTokenContext: $tokenContext,
-            transport: $this->transport,
-        );
+        $client = $this->daprClient ?? DaprClient::create(logger: $logger);
         // Most requests of a PHP-FPM worker are events, which need neither the actor handler nor the runtime: PHP creates
-        // them on first use. The client of an application may have an actor handler of its own class, which is taken as it is.
-        $actors = $this->daprClient === null
-            ? new \ReflectionClass(ActorHandler::class)->newLazyProxy(static fn(): ActorHandler => $client->actor)
-            : $client->actor;
+        // them on first use.
+        $actors = new \ReflectionClass(ActorHandler::class)->newLazyProxy(static fn(): ActorHandler => $client->actor);
         $objectFactory = $this->objectFactory ?? new ConstructorObjectFactory([
             DaprClient::class => $client,
             ...$this->services,
@@ -326,11 +275,10 @@ final class DaprAppBuilder
             $actorConfig,
             $this->healthCheck ?? new HealthCheck(),
             $logger,
-            $this->middleware ?? HttpMiddlewareConfiguration::defaults(new ActorToken($tokenContext)),
             $this->callbacks,
             $this->handlerResolver ?? new ObjectFactoryHandlerResolver($objectFactory),
+            $client,
             $this->fallback,
-            $tokenContext,
         );
     }
 }

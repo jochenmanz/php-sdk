@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Tests\Client\Transport;
+namespace Dapr\Tests\Client\Internal\Transport;
 
 use Closure;
 use Dapr\Client\SidecarConfig;
 use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\CryptoHandler;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Tests\Mocks\FixtureServer;
@@ -84,7 +84,7 @@ final class StreamBackpressureTest extends TestCase
     public function testTheFirstCallerCanDrainAndCloseItsStreamBeforeASiblingStarts(Closure $call): void
     {
         $port = self::$server?->port ?? 0;
-        $transport = new CurlTransport(SidecarConfig::fromEnvironment($port), timeout: 3.0);
+        $transport = new CurlTransport(new SidecarConfig("http://127.0.0.1:{$port}"), timeout: 3.0);
         $drain = static function () use ($call, $transport): int {
             $stream = $call($transport);
             $total = 0;

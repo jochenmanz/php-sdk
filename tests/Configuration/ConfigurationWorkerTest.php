@@ -198,7 +198,7 @@ class ConfigurationWorkerTest extends TestCase
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($socket);
         $silent = 'http://' . stream_socket_get_name($socket, false);
-        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(new \Dapr\Client\Transport\CurlTransport(new \Dapr\Client\SidecarConfig($silent), timeout: 5.0));
+        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(new \Dapr\Client\Internal\Transport\CurlTransport(new \Dapr\Client\SidecarConfig($silent), timeout: 5.0));
         $this->sidecars = [$this->sidecar([])];
         $began = hrtime(true);
         \Dapr\Concurrency\Concurrent::all(

@@ -8,16 +8,19 @@ use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\Search\IndexInfo;
 use Dapr\Client\Search\IndexWriteResult;
 use Dapr\Client\Search\SearchDocument;
 use Dapr\Client\Search\SearchResult;
-use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 
 /** Dapr 1.19 search API (alpha1). Query/options arrays use protobuf JSON field names. */
 final class SearchHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
     ) {}

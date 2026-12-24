@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Client\Transport;
+namespace Dapr\Client\Internal\Transport;
 
 use Dapr\Client\SidecarConfig;
 use Dapr\Grpc\Internal\Channel;
@@ -13,6 +13,8 @@ use Dapr\Tracing\Internal\RecordedSpan;
 /**
  * Default {@see RpcTransport}. Opens a connection for each call: these calls are rare, and an idle connection would need
  * upkeep between them.
+ *
+ * @internal
  */
 final readonly class GrpcTransport implements RpcTransport
 {

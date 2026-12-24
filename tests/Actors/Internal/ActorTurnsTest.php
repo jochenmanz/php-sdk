@@ -15,7 +15,7 @@ use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;

@@ -18,7 +18,7 @@ use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\DaprBundle;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Exceptions\ObjectCreationFailed;
 use DateInterval;
 use GuzzleHttp\Promise\Create;
@@ -385,7 +385,6 @@ class SymfonyActorWiringTest extends TestCase
         $builder->registerExtension($bundle->getContainerExtension());
         $bundle->build($builder);
         $builder->loadFromExtension('dapr', [
-            'http_port' => '3500',
             'actors' => $actors,
             'actors_config' => ['cache_class' => MemoryCache::class],
         ]);

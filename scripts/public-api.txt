@@ -180,13 +180,10 @@ final class Dapr\AppCallback\DaprAppBuilder
     public function invocation(string $method, Dapr\AppCallback\InvocationHandler|Closure|string $handler, array $httpMethods = ["GET","POST","PUT","DELETE","PATCH"]): static
     public function job(string $name, Dapr\AppCallback\JobHandler|Closure|string $handler): static
     public function logger(Psr\Log\LoggerInterface $logger): static
-    public function middleware(Dapr\Middleware\HttpMiddlewareConfiguration $middleware): static
     public function objectFactory(Dapr\Actors\ObjectFactory $factory): static
-    public function reentrancyTokenContext(Dapr\Client\ReentrancyTokenContext $context): static
     public function service(string $type, object $service): static
     public function subscriber(string ...$handlers): static
     public function topic(Dapr\PubSub\Subscription $subscription, Dapr\AppCallback\TopicHandler|Closure|string|null $handler = NULL): static
-    public function transport(Dapr\Client\Transport\SidecarTransport $transport): static
     public function workflows(Dapr\Workflow\Registry $registry, ?string $secret = NULL): static
 
 final class Dapr\AppCallback\DaprAppHandler implements Psr\Http\Server\RequestHandlerInterface
@@ -382,26 +379,25 @@ final readonly class Dapr\Client\Conversation\ConversationResponse
     public readonly array $choices
     public readonly array $raw
 
-class Dapr\Client\DaprClient
-    public function __construct(Dapr\Client\Handlers\StateHandler $state, Dapr\Client\Handlers\ActorHandler $actor, Dapr\Client\Handlers\PubSubHandler $pubsub, Dapr\Client\Handlers\SecretsHandler $secret, Dapr\Client\Handlers\BindingHandler $binding, Dapr\Client\Handlers\InvokeHandler $invoke, Dapr\Client\Handlers\SidecarHandler $sidecar, Dapr\Client\Handlers\WorkflowHandler $workflow, Dapr\Client\Handlers\ConfigurationHandler $configuration, Dapr\Client\Handlers\LockHandler $lock, Dapr\Client\Handlers\MetadataHandler $metadata, Dapr\Client\Handlers\JobsHandler $jobs, Dapr\Client\Handlers\CryptoHandler $crypto, Dapr\Client\Handlers\ConversationHandler $conversation, Dapr\Client\Handlers\BinaryStoreHandler $binaryStore, Dapr\Client\Handlers\SearchHandler $search, Dapr\Client\Handlers\VectorHandler $vector)
-    public protected(set) Dapr\Client\Handlers\ActorHandler $actor
-    public protected(set) Dapr\Client\Handlers\BinaryStoreHandler $binaryStore
-    public protected(set) Dapr\Client\Handlers\BindingHandler $binding
-    public protected(set) Dapr\Client\Handlers\ConfigurationHandler $configuration
-    public protected(set) Dapr\Client\Handlers\ConversationHandler $conversation
-    public protected(set) Dapr\Client\Handlers\CryptoHandler $crypto
-    public protected(set) Dapr\Client\Handlers\InvokeHandler $invoke
-    public protected(set) Dapr\Client\Handlers\JobsHandler $jobs
-    public protected(set) Dapr\Client\Handlers\LockHandler $lock
-    public protected(set) Dapr\Client\Handlers\MetadataHandler $metadata
-    public protected(set) Dapr\Client\Handlers\PubSubHandler $pubsub
-    public protected(set) Dapr\Client\Handlers\SearchHandler $search
-    public protected(set) Dapr\Client\Handlers\SecretsHandler $secret
-    public protected(set) Dapr\Client\Handlers\SidecarHandler $sidecar
-    public protected(set) Dapr\Client\Handlers\StateHandler $state
-    public protected(set) Dapr\Client\Handlers\VectorHandler $vector
-    public protected(set) Dapr\Client\Handlers\WorkflowHandler $workflow
-    public static function create(?Psr\Log\LoggerInterface $logger = NULL, ?Dapr\Client\ReentrancyTokenContext $reentrancyTokenContext = NULL, ?float $timeout = 60.0, float $connectTimeout = 5.0, int $retries = 0, ?Dapr\Client\Transport\SidecarTransport $transport = NULL, ?Dapr\Client\Transport\RpcTransport $rpc = NULL): Dapr\Client\DaprClient
+final class Dapr\Client\DaprClient
+    public Dapr\Client\Handlers\ActorHandler $actor { get; }
+    public Dapr\Client\Handlers\BinaryStoreHandler $binaryStore { get; }
+    public Dapr\Client\Handlers\BindingHandler $binding { get; }
+    public Dapr\Client\Handlers\ConfigurationHandler $configuration { get; }
+    public Dapr\Client\Handlers\ConversationHandler $conversation { get; }
+    public Dapr\Client\Handlers\CryptoHandler $crypto { get; }
+    public Dapr\Client\Handlers\InvokeHandler $invoke { get; }
+    public Dapr\Client\Handlers\JobsHandler $jobs { get; }
+    public Dapr\Client\Handlers\LockHandler $lock { get; }
+    public Dapr\Client\Handlers\MetadataHandler $metadata { get; }
+    public Dapr\Client\Handlers\PubSubHandler $pubsub { get; }
+    public Dapr\Client\Handlers\SearchHandler $search { get; }
+    public Dapr\Client\Handlers\SecretsHandler $secret { get; }
+    public Dapr\Client\Handlers\SidecarHandler $sidecar { get; }
+    public Dapr\Client\Handlers\StateHandler $state { get; }
+    public Dapr\Client\Handlers\VectorHandler $vector { get; }
+    public Dapr\Client\Handlers\WorkflowHandler $workflow { get; }
+    public static function create(?Dapr\Client\SidecarConfig $sidecar = NULL, ?Psr\Log\LoggerInterface $logger = NULL, ?float $timeout = 60.0, float $connectTimeout = 5.0, int $retries = 0): Dapr\Client\DaprClient
 
 final class Dapr\Client\DeleteTransactionRequest extends Dapr\Client\StateTransactionRequest
     public function __construct(string $key, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL)
@@ -412,13 +408,11 @@ final class Dapr\Client\DeleteTransactionRequest extends Dapr\Client\StateTransa
     public string $operationType { get; }
 
 final class Dapr\Client\Handlers\ActorHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport, ?Dapr\Client\ReentrancyTokenContext $reentrancyTokenContext = NULL, ?Dapr\Client\Transport\RpcTransport $rpc = NULL)
     public function createReminder(Dapr\Actors\ActorReference $actor, Dapr\Actors\Reminder $reminder): void
     public function createTimer(Dapr\Actors\ActorReference $actor, Dapr\Actors\Timer $timer): void
     public function deleteReminder(Dapr\Actors\ActorReference $actor, string $name): void
     public function deleteReminders(string $actorType, ?string $actorId = NULL): void
     public function deleteTimer(Dapr\Actors\ActorReference $actor, string $name): void
-    public function getReentrancyTokenContext(): ?Dapr\Client\ReentrancyTokenContext
     public function getReminder(Dapr\Actors\ActorReference $actor, string $name): ?Dapr\Actors\Reminder
     public function getState(Dapr\Actors\ActorReference $actor, string $key, string $as = 'mixed'): mixed
     public function getTimer(Dapr\Actors\ActorReference $actor, string $name): ?Dapr\Actors\Timer
@@ -428,40 +422,33 @@ final class Dapr\Client\Handlers\ActorHandler
     public function saveState(Dapr\Actors\ActorReference $actor, Dapr\State\Transaction $transaction): void
 
 final class Dapr\Client\Handlers\BinaryStoreHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function delete(string $storeName, string $fileName): void
     public function get(string $storeName, string $fileName): string
     public function getStream(string $storeName, string $fileName): Psr\Http\Message\StreamInterface
     public function set(string $storeName, string $fileName, Psr\Http\Message\StreamInterface|string $data, bool $overwrite = false): void
 
 final class Dapr\Client\Handlers\BindingHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function send(Dapr\Client\BindingRequest $bindingRequest, string $as = 'mixed'): Dapr\Client\BindingResponse
 
 final class Dapr\Client\Handlers\ConfigurationHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function get(string $storeName, array $keys = [], array $metadata = []): array
     public function register(string $storeName, array $keys = [], array $metadata = []): Dapr\Client\ConfigurationSubscription
     public function unsubscribe(string $storeName, string $subscriptionId): bool
 
 final class Dapr\Client\Handlers\ConversationHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function converse(string $componentName, array $inputs, ?string $contextId = NULL, ?float $temperature = NULL, bool $scrubPii = false, array $parameters = [], array $metadata = [], ?array $tools = NULL, ?string $toolChoice = NULL, ?int $maxTokens = NULL, ?array $responseFormat = NULL): Dapr\Client\Conversation\ConversationResponse
 
 final class Dapr\Client\Handlers\CryptoHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function decrypt(string $storeName, string $keyName, string $data): string
     public function decryptStream(string $storeName, string $keyName, Psr\Http\Message\StreamInterface $data): Psr\Http\Message\StreamInterface
     public function encrypt(string $storeName, string $keyName, string $data, string $keyWrapAlgorithm, ?string $cipher = NULL, ?string $decryptionKeyName = NULL, ?bool $omitDecryptionKeyName = NULL): string
     public function encryptStream(string $storeName, string $keyName, Psr\Http\Message\StreamInterface $data, string $keyWrapAlgorithm, ?string $cipher = NULL, ?string $decryptionKeyName = NULL, ?bool $omitDecryptionKeyName = NULL): Psr\Http\Message\StreamInterface
 
 final class Dapr\Client\Handlers\InvokeHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function invoke(Dapr\Client\AppId|string $appId, string $methodName, mixed $data = NULL, Dapr\Client\HttpMethod|string $httpMethod = \Dapr\Client\HttpMethod::Post, string $as = 'mixed', array $headers = [], array $query = []): mixed
     public function invokeMethod(Dapr\Client\HttpMethod|string $httpMethod, Dapr\Client\AppId|string $appId, string $methodName, mixed $data = NULL, array $headers = [], array $query = [], ?string $contentType = NULL): Psr\Http\Message\ResponseInterface
 
 final class Dapr\Client\Handlers\JobsHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport, ?Dapr\Client\Transport\RpcTransport $rpc = NULL)
     public function delete(string $name): void
     public function deleteByPrefix(string $prefix): void
     public function get(string $name): ?Dapr\Client\Job
@@ -469,22 +456,18 @@ final class Dapr\Client\Handlers\JobsHandler
     public function schedule(string $name, mixed $data = NULL, ?string $schedule = NULL, ?string $dueTime = NULL, ?int $repeats = NULL, ?string $ttl = NULL, ?bool $overwrite = NULL, Dapr\Client\JobFailurePolicy|array|null $failurePolicy = NULL): void
 
 final class Dapr\Client\Handlers\LockHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function lock(string $storeName, string $resourceId, string $lockOwner, int $expiryInSeconds): bool
     public function unlock(string $storeName, string $resourceId, string $lockOwner): Dapr\Client\UnlockStatus
 
 final class Dapr\Client\Handlers\MetadataHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function get(): Dapr\Client\MetadataResponse
     public function set(string $key, string $value): void
 
 final class Dapr\Client\Handlers\PubSubHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function publish(string $pubsubName, string $topicName, mixed $data, array $metadata = [], string $contentType = 'application/json'): void
     public function publishBulk(string $pubsubName, string $topicName, array $messages, array $metadata = []): Dapr\Client\BulkPublishResponse
 
 final class Dapr\Client\Handlers\SearchHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function createIndex(string $storeName, string $index, array $metadata = []): void
     public function deleteDocuments(string $storeName, string $index, array $ids, ?array $options = NULL, array $metadata = []): Dapr\Client\Search\IndexWriteResult
     public function deleteIndex(string $storeName, string $index, array $metadata = []): void
@@ -495,19 +478,16 @@ final class Dapr\Client\Handlers\SearchHandler
     public function search(string $storeName, string $index, ?array $query = NULL, array $metadata = []): Dapr\Client\Search\SearchResult
 
 final class Dapr\Client\Handlers\SecretsHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function get(string $storeName, string $key, array $metadata = []): ?array
     public function getBulk(string $storeName, array $metadata = []): array
 
 final class Dapr\Client\Handlers\SidecarHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport, Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger())
     public function awaitStarted(int $retryIntervalMs = 500, int $maxAttempts = 10): void
     public function createShutdownHandler(): Closure
     public function isHealthy(): bool
     public function shutdown(): void
 
 final class Dapr\Client\Handlers\StateHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function delete(string $storeName, Dapr\Client\DeleteTransactionRequest|string ...$keys): void
     public function get(string $storeName, string $key, string $as = 'mixed', ?Dapr\Consistency\Consistency $consistency = NULL, array $metadata = []): Dapr\State\StateItem
     public function getBulk(string $storeName, array $keys, int $parallelism = 10, array $metadata = []): array
@@ -516,7 +496,6 @@ final class Dapr\Client\Handlers\StateHandler
     public function transaction(string $storeName, array $operations, array $metadata = []): void
 
 final class Dapr\Client\Handlers\VectorHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport)
     public function batchQueryVectors(string $storeName, string $collection, array $queries, array $metadata = []): array
     public function createCollection(string $storeName, string $collection, int $dimensions, string $metric = 'DISTANCE_METRIC_UNSPECIFIED', array $metadata = []): void
     public function deleteCollection(string $storeName, string $collection, array $metadata = []): void
@@ -528,7 +507,6 @@ final class Dapr\Client\Handlers\VectorHandler
     public function upsertVectors(string $storeName, string $collection, array $records, ?array $options = NULL, array $metadata = []): Dapr\Client\Search\IndexWriteResult
 
 final class Dapr\Client\Handlers\WorkflowHandler
-    public function __construct(Dapr\Client\Transport\SidecarTransport $transport, ?Dapr\Client\Transport\RpcTransport $rpc = NULL)
     public function forApp(string $appId): static
     public function getHistory(string $instanceId): array
     public function getState(string $instanceId): Dapr\Workflow\WorkflowState
@@ -577,13 +555,6 @@ final readonly class Dapr\Client\MetadataResponse
     public readonly array $components
     public readonly array $extended
     public readonly string $id
-
-final readonly class Dapr\Client\ReentrancyTokenContext
-    public function __construct()
-    public function clearToken(): void
-    public function getToken(): array
-    public function hasToken(): bool
-    public function setToken(array $token): void
 
 final readonly class Dapr\Client\RegisteredActor
     public function __construct(string $type, int $count)
@@ -642,7 +613,7 @@ final readonly class Dapr\Client\SidecarConfig implements JsonSerializable
     public readonly ?string $apiToken
     public readonly string $grpcEndpoint
     public readonly string $httpEndpoint
-    public static function fromEnvironment(string|int|null $httpPort = NULL): Dapr\Client\SidecarConfig
+    public static function fromEnvironment(): Dapr\Client\SidecarConfig
 
 enum Dapr\Client\SortOrder
     case Ascending = "ASC"
@@ -688,26 +659,6 @@ abstract class Dapr\Client\StateTransactionRequest
     public static function delete(string $key, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL): Dapr\Client\DeleteTransactionRequest
     public static function outboxEvent(string $key, mixed $data): Dapr\Client\UpsertTransactionRequest
     public static function upsert(string $key, mixed $value, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL): Dapr\Client\UpsertTransactionRequest
-
-final readonly class Dapr\Client\Transport\CurlTransport implements Dapr\Client\Transport\PollableTransport, Dapr\Client\Transport\SidecarTransport
-    public const DEFAULT_CONNECT_TIMEOUT = 5.0
-    public const DEFAULT_TIMEOUT = 60.0
-    public function __construct(Dapr\Client\SidecarConfig $sidecar, ?float $timeout = 60.0, float $connectTimeout = 5.0, ?Psr\Log\LoggerInterface $logger = NULL, int $retries = 0)
-    public function isPolled(): bool
-    public function request(string $method, string $path, array $options = []): GuzzleHttp\Promise\PromiseInterface
-
-final readonly class Dapr\Client\Transport\GrpcTransport implements Dapr\Client\Transport\RpcTransport
-    public function __construct(Dapr\Client\SidecarConfig $config, ?float $timeout = 60.0, float $connectTimeout = 5.0)
-    public function call(string $method, array $request): array
-
-interface Dapr\Client\Transport\PollableTransport implements Dapr\Client\Transport\SidecarTransport
-    public function isPolled(): bool
-
-interface Dapr\Client\Transport\RpcTransport
-    public function call(string $method, array $request): array
-
-interface Dapr\Client\Transport\SidecarTransport
-    public function request(string $method, string $path, array $options = []): GuzzleHttp\Promise\PromiseInterface
 
 enum Dapr\Client\UnlockStatus
     case InternalError = "INTERNAL_ERROR"
@@ -863,36 +814,6 @@ enum Dapr\Grpc\GrpcStatus
     case UNIMPLEMENTED = 12
     case UNKNOWN = 2
 
-final class Dapr\Middleware\Defaults\ActorToken implements Dapr\Middleware\RequestMiddleware, Dapr\Middleware\ResponseMiddleware
-    public function __construct(Dapr\Client\ReentrancyTokenContext $tokenContext)
-    public function request(Psr\Http\Message\ServerRequestInterface $request): Psr\Http\Message\ServerRequestInterface
-    public function response(Psr\Http\Message\ResponseInterface $response): Psr\Http\Message\ResponseInterface
-    public readonly Dapr\Client\ReentrancyTokenContext $tokenContext
-
-final class Dapr\Middleware\Defaults\Response\ApplicationJson implements Dapr\Middleware\ResponseMiddleware
-    public function response(Psr\Http\Message\ResponseInterface $response): Psr\Http\Message\ResponseInterface
-
-final class Dapr\Middleware\Defaults\TokenAuth implements Dapr\Middleware\RequestMiddleware
-    public function __construct(?string $token = NULL)
-    public function request(Psr\Http\Message\ServerRequestInterface $request): Psr\Http\Message\ServerRequestInterface
-
-final class Dapr\Middleware\Defaults\Tracing implements Dapr\Middleware\RequestMiddleware
-    public const TRACE_PARENT_KEY = "_dapr_trace_parent"
-    public const TRACE_STATE_KEY = "_dapr_trace_state"
-    public function request(Psr\Http\Message\ServerRequestInterface $request): Psr\Http\Message\ServerRequestInterface
-
-final readonly class Dapr\Middleware\HttpMiddlewareConfiguration
-    public function __construct(array $requestMiddleware = [], array $responseMiddleware = [])
-    public readonly array $requestMiddleware
-    public readonly array $responseMiddleware
-    public static function defaults(Dapr\Middleware\Defaults\ActorToken $reentrancy, Dapr\Middleware\Defaults\Tracing $tracing = new \Dapr\Middleware\Defaults\Tracing(), Dapr\Middleware\Defaults\TokenAuth $tokenAuth = new \Dapr\Middleware\Defaults\TokenAuth(), Dapr\Middleware\Defaults\Response\ApplicationJson $applicationJson = new \Dapr\Middleware\Defaults\Response\ApplicationJson()): Dapr\Middleware\HttpMiddlewareConfiguration
-
-interface Dapr\Middleware\RequestMiddleware
-    public function request(Psr\Http\Message\ServerRequestInterface $request): Psr\Http\Message\ServerRequestInterface
-
-interface Dapr\Middleware\ResponseMiddleware
-    public function response(Psr\Http\Message\ResponseInterface $response): Psr\Http\Message\ResponseInterface
-
 final readonly class Dapr\PubSub\BulkSubscribe implements JsonSerializable
     public function __construct(?int $maxMessagesCount = NULL, ?int $maxAwaitDurationMs = NULL)
     public readonly ?int $maxAwaitDurationMs
@@ -986,7 +907,7 @@ final readonly class Dapr\Testing\ActivityCall
     public readonly string $name
     public readonly string $workflowId
 
-final class Dapr\Testing\FakeSidecar implements Dapr\Client\Transport\RpcTransport, Dapr\Client\Transport\SidecarTransport
+final class Dapr\Testing\FakeSidecar implements Dapr\Client\Internal\Transport\RpcTransport, Dapr\Client\Internal\Transport\SidecarTransport
     final public private(set) array $requests
     final public private(set) array $rpcs
     public function __construct()
@@ -1228,7 +1149,6 @@ settings: Symfony
     dapr.client.log_calls = false
     dapr.client.retries = 0
     dapr.client.timeout = 60.0
-    dapr.http_port = null
     dapr.invocations.*.handler (required)
     dapr.invocations.*.http_methods = ["GET","POST","PUT","DELETE","PATCH"]
     dapr.invocations.*.method (required)
@@ -1278,7 +1198,6 @@ settings: Laravel
     dapr.client.log_calls = false
     dapr.client.retries = 0
     dapr.client.timeout = 60.0
-    dapr.http_port = null
     dapr.invocations = []
     dapr.jobs = []
     dapr.routes.enabled = true

@@ -35,23 +35,15 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
-use Dapr\Client\Internal\LazyClient;
-use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Client\SidecarConfig;
-use Dapr\Middleware\Defaults\ActorToken;
-use Dapr\Middleware\Defaults\Response\ApplicationJson;
-use Dapr\Middleware\Defaults\TokenAuth;
-use Dapr\Middleware\Defaults\Tracing;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
-use function Symfony\Component\DependencyInjection\Loader\Configurator\closure;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
-use function Symfony\Component\DependencyInjection\Loader\Configurator\service_locator;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 
 return static function (ContainerConfigurator $configurator): void {
     $services = $configurator->services();
@@ -59,15 +51,21 @@ return static function (ContainerConfigurator $configurator): void {
     $services->defaults()->autowire()->autoconfigure()->private();
 
     // ClientDefinition sets the sidecar, the timeouts, the retries and the logger.
-    $services->set(\Dapr\Client\Transport\CurlTransport::class);
-    $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\CurlTransport::class);
+    $services->set(\Dapr\Client\Internal\Transport\CurlTransport::class);
+    $services->alias(
+        \Dapr\Client\Internal\Transport\SidecarTransport::class,
+        \Dapr\Client\Internal\Transport\CurlTransport::class,
+    );
 
     // For the operations without an HTTP API; ClientDefinition sets the timeouts.
-    $services->set(\Dapr\Client\Transport\GrpcTransport::class)->arg(
+    $services->set(\Dapr\Client\Internal\Transport\GrpcTransport::class)->arg(
         '$config',
         inline_service(SidecarConfig::class)->factory([SidecarConfig::class, 'fromEnvironment']),
     );
-    $services->alias(\Dapr\Client\Transport\RpcTransport::class, \Dapr\Client\Transport\GrpcTransport::class);
+    $services->alias(
+        \Dapr\Client\Internal\Transport\RpcTransport::class,
+        \Dapr\Client\Internal\Transport\GrpcTransport::class,
+    );
 
     $handlers = [
         StateHandler::class,
@@ -88,14 +86,23 @@ return static function (ContainerConfigurator $configurator): void {
         \Dapr\Client\Handlers\SearchHandler::class,
         \Dapr\Client\Handlers\VectorHandler::class,
     ];
+    // An application may replace the client, for example with the one of a FakeSidecar: its handlers follow.
     foreach ($handlers as $handler) {
-        $services->set($handler);
+        $services
+            ->set($handler)
+            ->autowire(false)
+            ->factory([service(DaprClient::class), 'handler'])
+            ->args([$handler]);
     }
-    $services->get(ActorHandler::class)->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
-
-    // Creates each handler on first use, from the container.
-    $located = service_locator(array_combine($handlers, array_map(service(...), $handlers)));
-    $services->set(DaprClient::class, LazyClient::class)->arg('$create', closure([$located, 'get']));
+    $services
+        ->set(DaprClient::class)
+        ->factory([DaprClient::class, 'over'])
+        ->autowire(false)
+        ->args([
+            service(\Dapr\Client\Internal\Transport\SidecarTransport::class),
+            service(\Dapr\Client\Internal\Transport\RpcTransport::class),
+            service_closure('logger')->nullOnInvalid(),
+        ]);
 
     $services
         ->set(ActorConfig::class)
@@ -117,18 +124,6 @@ return static function (ContainerConfigurator $configurator): void {
     $services->alias(CacheInterface::class, MemoryCache::class);
     $services->set(MemoryCache::class);
 
-    $services->set(ApplicationJson::class);
-    $services->set(ActorToken::class);
-    $services->set(TokenAuth::class);
-    $services->set(Tracing::class);
-    $services
-        ->set(HttpMiddlewareConfiguration::class)
-        ->factory([HttpMiddlewareConfiguration::class, 'defaults'])
-        ->arg('$reentrancy', service(ActorToken::class))
-        ->arg('$tracing', service(Tracing::class))
-        ->arg('$tokenAuth', service(TokenAuth::class))
-        ->arg('$applicationJson', service(ApplicationJson::class));
-
     $services->set(AppCallbacks::class);
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);
     $services->set(Registry::class)->arg('$resolver', service(Psr11HandlerResolver::class));
@@ -141,13 +136,11 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(DaprAppHandler::class)->arg('$handlerResolver', service(Psr11HandlerResolver::class))->arg(
         '$fallback',
         null,
-    )->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
+    );
 
     $services->set(HttpFoundationPsr7Converter::class);
     $services->set(DaprCallbackController::class)->public()->tag('controller.service_arguments');
     $services->set(DaprRouteLoader::class)->tag('routing.loader');
 
     $services->set(StateManager::class);
-
-    $services->set(ReentrancyTokenContext::class);
 };

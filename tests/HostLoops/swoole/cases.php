@@ -6,7 +6,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\HostLoops\Swoole;
 
 use Dapr\Bridge\Swoole\HostLoop;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\HostDriver;
 use Swoole\Coroutine;

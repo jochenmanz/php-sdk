@@ -86,7 +86,7 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress
       - name: Run the tests that use cURL
-        run: vendor/bin/phpunit -c phpunit.xml tests/Client/Transport
+        run: vendor/bin/phpunit -c phpunit.xml tests/Client/Internal/Transport
 
   package:
     runs-on: ubuntu-latest

@@ -9,7 +9,7 @@ use Dapr\Client\Conversation\ConversationResponse;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataValue;
@@ -17,6 +17,9 @@ use Dapr\Helpers\Internal\MetadataValue;
 // @mago-expect lint:excessive-parameter-list — maps to Dapr conversation API request body
 final class ConversationHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
     ) {}

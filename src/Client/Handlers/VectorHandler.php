@@ -8,8 +8,8 @@ use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\Search\IndexWriteResult;
-use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Client\Vector\BatchQueryResult;
 use Dapr\Client\Vector\CollectionInfo;
 use Dapr\Client\Vector\VectorQueryResult;
@@ -19,6 +19,9 @@ use Dapr\Concurrency\Internal\Await;
 /** Dapr 1.19 vector API (alpha1). Query/options arrays use protobuf JSON field names. */
 final class VectorHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
     ) {}

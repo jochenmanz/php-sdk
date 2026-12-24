@@ -15,7 +15,7 @@ use Dapr\AppCallback\SapiEmitter;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\Client\DaprClient;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Concurrency\Internal\Ticker;

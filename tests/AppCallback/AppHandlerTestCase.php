@@ -4,16 +4,12 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
+use Dapr\Client\DaprClient;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Middleware\Defaults\ActorToken;
-use Dapr\Middleware\Defaults\Response\ApplicationJson;
-use Dapr\Middleware\Defaults\TokenAuth;
-use Dapr\Middleware\Defaults\Tracing;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
 use Dapr\Tests\Fixtures\AppCallback\RecordingLogger;
@@ -55,16 +51,10 @@ abstract class AppHandlerTestCase extends DaprTests
     protected function handler(?callable $configure = null, array $sidecar = []): DaprAppHandler
     {
         $this->sidecar = $this->getHttpClientStack($sidecar);
-        $context = $this->context;
         $builder = new DaprAppBuilder()
             ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
-            ->transport($this->sidecar->client)
-            ->reentrancyTokenContext($context)
-            ->logger($this->logger)
-            ->middleware(new HttpMiddlewareConfiguration(
-                requestMiddleware: [new Tracing(), new TokenAuth(), new ActorToken($context)],
-                responseMiddleware: [new ApplicationJson(), new ActorToken($context)],
-            ));
+            ->daprClient(DaprClient::over($this->sidecar->client, reentrancy: $this->context))
+            ->logger($this->logger);
         if ($configure !== null) {
             $configure($builder);
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
+use Dapr\Client\DaprClient;
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorState;
@@ -21,7 +22,7 @@ use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Consistency\Consistency;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
@@ -207,7 +208,7 @@ function topic_recorder(string $source): Closure
 }
 
 $logger = new Logger('APP', [new ErrorLogHandler(level: Level::Warning)]);
-$transport = new \Dapr\Client\Transport\CurlTransport(\Dapr\Client\SidecarConfig::fromEnvironment());
+$transport = new \Dapr\Client\Internal\Transport\CurlTransport(\Dapr\Client\SidecarConfig::fromEnvironment());
 $tokenContext = new ReentrancyTokenContext();
 $actorProxy = new ActorProxy(new ActorHandler($transport, $tokenContext), $logger);
 $stateHandler = new StateHandler($transport);
@@ -587,8 +588,7 @@ $routes = [
 $handler = new DaprAppBuilder()
     ->actors(['SimpleActor' => SimpleActor::class])
     ->logger($logger)
-    ->transport($transport)
-    ->reentrancyTokenContext($tokenContext)
+    ->daprClient(DaprClient::over($transport, reentrancy: $tokenContext))
     ->topic(new Subscription('pubsub', 'test_topic', '/testsub'), topic_recorder('topic'))
     ->topic(new Subscription('pubsub', 'test_bulk_topic', bulkSubscribe: $bulk), topic_recorder('bulk'))
     ->topic(

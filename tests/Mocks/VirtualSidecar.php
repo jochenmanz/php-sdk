@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Mocks;
 
-use Dapr\Client\Transport\PollableTransport;
+use Dapr\Client\Internal\Transport\PollableTransport;
 use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Exceptions\DaprException;
 use GuzzleHttp\Promise\Promise;

@@ -7,9 +7,9 @@ namespace Dapr\Tests\HostLoops;
 
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\CurlCalls;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
@@ -23,8 +23,9 @@ function makeClient(string $base, ?ReentrancyTokenContext $tokens = null): DaprC
 {
     putenv('DAPR_HTTP_ENDPOINT=' . $base);
 
-    return DaprClient::create(
-        reentrancyTokenContext: $tokens,
+    return DaprClient::over(
+        new CurlTransport(SidecarConfig::fromEnvironment()),
+        reentrancy: $tokens ?? new ReentrancyTokenContext(),
     );
 }
 
@@ -52,7 +53,7 @@ function leakedCount(): int
 function baselineCase(string $base): array
 {
     $port = parse_url($base, PHP_URL_PORT);
-    $client = DaprClient::create(transport: new CurlTransport(SidecarConfig::fromEnvironment($port)));
+    $client = DaprClient::create(new SidecarConfig("http://localhost:{$port}"));
 
     $start = microtime(true);
     $items = Concurrent::all(...array_map(

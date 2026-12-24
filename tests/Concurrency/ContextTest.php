@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Concurrency;
 
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Fiber;
 use PHPUnit\Framework\TestCase;

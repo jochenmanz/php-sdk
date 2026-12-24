@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
+use Closure;
 use Dapr\Actors\HealthCheck;
 use Dapr\AppCallback\CallbackRoute;
 use Dapr\AppCallback\DaprAppBuilder;
-use Dapr\Middleware\Defaults\TokenAuth;
-use Dapr\Middleware\Defaults\Tracing;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
-use Dapr\Middleware\ResponseMiddleware;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
@@ -24,15 +21,6 @@ class BrokenHealth extends HealthCheck
     public function doHealthCheck(): bool
     {
         return false;
-    }
-}
-
-final class AddHeader implements ResponseMiddleware
-{
-    #[\Override]
-    public function response(ResponseInterface $response): ResponseInterface
-    {
-        return $response->withHeader('X-Test', 'seen');
     }
 }
 
@@ -67,28 +55,6 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
                 ->handle($this->request('GET', '/healthz'))
                 ->getStatusCode(),
         );
-    }
-
-    public function testAThrowingResponseMiddlewareAnswers500(): void
-    {
-        $broken = new class implements ResponseMiddleware {
-            public function response(ResponseInterface $response): ResponseInterface
-            {
-                throw new RuntimeException('secret detail');
-            }
-        };
-        $handler = $this->handler(fn(DaprAppBuilder $b) => $b->middleware(new HttpMiddlewareConfiguration(
-            requestMiddleware: [new Tracing()],
-            responseMiddleware: [$broken, new AddHeader()],
-        )));
-
-        $response = $handler->handle($this->request('GET', '/healthz', headers: ['traceparent' => '00-abc-def-01']));
-
-        self::assertSame(500, $response->getStatusCode());
-        self::assertSame('ERR_CALLBACK_FAILED', $this->json($response)['errorCode']);
-        self::assertStringNotContainsString('secret detail', (string) $response->getBody());
-        self::assertSame('00-abc-def-01', $response->getHeaderLine('traceparent'));
-        self::assertSame('seen', $response->getHeaderLine('X-Test'), 'Remaining response middleware should still run');
     }
 
     public function testUnmatchedPathAnswers404Json(): void
@@ -251,20 +217,32 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
         }
     }
 
-    public function testResponseMiddlewareRunsOnErrorResponses(): void
+    /** @return iterable<string, array{Closure(): mixed}> */
+    public static function tokenSources(): iterable
     {
-        $handler = $this->handler(fn(DaprAppBuilder $b) => $b->middleware(new HttpMiddlewareConfiguration(
-            requestMiddleware: [new TokenAuth()],
-            responseMiddleware: [new AddHeader()],
-        )));
+        yield 'getenv()' => [static fn(): bool => putenv('APP_API_TOKEN=secret')];
+        yield '$_SERVER only (php-fpm with clear_env)' => [static fn(): string => $_SERVER['APP_API_TOKEN'] = 'secret'];
+        yield '$_ENV only (.env loader)' => [static fn(): string => $_ENV['APP_API_TOKEN'] = 'secret'];
+    }
 
-        self::assertSame('seen', $handler->handle($this->request('GET', '/nothing'))->getHeaderLine('X-Test'));
-        self::assertSame(
-            'seen',
-            $handler->handle($this->request('PUT', '/actors/CallbackActor/a/method/fail'))->getHeaderLine('X-Test'),
-        );
-        putenv('APP_API_TOKEN=s3cret');
-        self::assertSame('seen', $handler->handle($this->request('GET', '/healthz'))->getHeaderLine('X-Test'));
+    #[\PHPUnit\Framework\Attributes\DataProvider('tokenSources')]
+    public function testOnlyTheHealthProbeNeedsNoTokenWhereverTheTokenIsSet(Closure $set): void
+    {
+        $handler = $this->handler();
+        $set();
+        try {
+            self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
+            foreach ([['GET', '/dapr/subscribe'], ['POST', '/healthz'], ['GET', '/healthz/x']] as [$method, $path]) {
+                foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
+                    $refused = $handler->handle($this->request($method, $path, headers: $headers));
+                    self::assertSame(401, $refused->getStatusCode(), $path);
+                }
+            }
+            $accepted = $handler->handle($this->request('GET', '/dapr/subscribe', headers: ['dapr-api-token' => 'secret']));
+            self::assertSame(200, $accepted->getStatusCode());
+        } finally {
+            unset($_SERVER['APP_API_TOKEN'], $_ENV['APP_API_TOKEN']);
+        }
     }
 
     public function testReentrancyIdIsForwardedToOutboundActorCallsOfThatRequestOnly(): void
@@ -285,6 +263,7 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
         self::assertSame(200, $withId->getStatusCode());
         self::assertSame(200, $without->getStatusCode());
         self::assertSame(['turn-1'], $this->sidecar->history[0]['request']->getHeader('Dapr-Reentrancy-Id'));
+        self::assertSame(['turn-1'], $withId->getHeader('Dapr-Reentrancy-Id'));
         self::assertFalse($this->sidecar->history[1]['request']->hasHeader('Dapr-Reentrancy-Id'));
     }
 
@@ -305,7 +284,7 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
         self::assertFalse($this->sidecar->history[0]['request']->hasHeader('Dapr-Reentrancy-Id'));
     }
 
-    public function testReentrancyContextIsClearedWhenAuthRejectsBeforeTheActorTokenMiddleware(): void
+    public function testReentrancyContextIsClearedWhenTheTokenIsWrong(): void
     {
         $this->context->setToken(['left-over']);
         $handler = $this->handler();

@@ -6,7 +6,7 @@ namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\DaprClient;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\GrpcTransport;
+use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\MalformedResponse;
@@ -45,7 +45,7 @@ class RpcHandlersTest extends TestCase
             ['instanceIds' => ['refund-1', 'order-1', 'refund-2', 'order-2'], 'continuationToken' => '2'],
             ['instanceIds' => ['order-3']],
         ];
-        $rpc = new class($pages) implements \Dapr\Client\Transport\RpcTransport {
+        $rpc = new class($pages) implements \Dapr\Client\Internal\Transport\RpcTransport {
             /** @var list<array<string, mixed>> */
             public array $requests = [];
 
@@ -61,7 +61,7 @@ class RpcHandlersTest extends TestCase
                 return array_shift($this->pages);
             }
         };
-        $ids = DaprClient::create(transport: $this->sidecar, rpc: $rpc)->workflow->listInstanceIds('order-', 2);
+        $ids = DaprClient::over($this->sidecar, $rpc)->workflow->listInstanceIds('order-', 2);
 
         self::assertSame('order-1', $ids->current());
         self::assertCount(1, $rpc->requests, 'The second page must not be requested before it is needed');

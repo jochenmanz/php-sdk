@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Worker\Internal;
 
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\ConnectionFailed;

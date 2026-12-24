@@ -9,10 +9,10 @@ use Dapr\Client\Handlers\Internal\InstanceIds;
 use Dapr\Client\Handlers\Internal\Uint32;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
+use Dapr\Client\Internal\Transport\GrpcTransport;
+use Dapr\Client\Internal\Transport\RpcTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\GrpcTransport;
-use Dapr\Client\Transport\RpcTransport;
-use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
@@ -35,6 +35,8 @@ final class WorkflowHandler
     private ?string $appId = null;
 
     /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     *
      * @param ?RpcTransport $rpc for the operations without an HTTP API; connects to `DAPR_GRPC_ENDPOINT` or
      *                           `DAPR_GRPC_PORT` when omitted
      */

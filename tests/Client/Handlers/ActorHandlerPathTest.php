@@ -85,7 +85,7 @@ class ActorHandlerPathTest extends DaprTests
     #[\PHPUnit\Framework\Attributes\TestWith(['actor', 'TestActor', '..'])]
     public function testActorPathRejectsReservedSegmentsBeforeTransport(string $id, string $type, string $name): void
     {
-        $transport = $this->createMock(\Dapr\Client\Transport\SidecarTransport::class);
+        $transport = $this->createMock(\Dapr\Client\Internal\Transport\SidecarTransport::class);
         $transport->expects(self::never())->method('request');
 
         $this->expectException(\InvalidArgumentException::class);

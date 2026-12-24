@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Tracing\Internal\TracedCall;
@@ -14,6 +14,9 @@ use Psr\Http\Message\StreamInterface;
 // @mago-expect lint:excessive-parameter-list — maps to Dapr crypto API headers
 final class CryptoHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
     ) {}

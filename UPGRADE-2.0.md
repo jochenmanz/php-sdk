@@ -112,7 +112,6 @@ Then rename the classes. Search for the old names, also in configuration files. 
 | `Dapr\Actors\IActorReference` | `Dapr\Actors\ActorReference` |
 | `Dapr\State\IManageState` | `Dapr\State\StateManager` |
 | `Dapr\DaprClient` (the client before 1.2) | `Dapr\Client\DaprClient`, see [step 4](#4-client) |
-| `Dapr\Middleware\IRequestMiddleware`, `IResponseMiddleware` | `Dapr\Middleware\RequestMiddleware`, `ResponseMiddleware` |
 | `Dapr\exceptions\…` | `Dapr\Exceptions\…` |
 | `Dapr\consistency\…` | the enum `Dapr\Consistency\Consistency`, see [step 6](#6-state) |
 | `Dapr\Actors\Internal\Caches\CacheInterface`, `FileCache`, `MemoryCache` | the same names in `Dapr\Actors\Cache` |
@@ -149,8 +148,7 @@ $value = $client->state->get('statestore', 'key', as: 'string')->value;
 ```
 
 `create()` finds the sidecar through `DAPR_HTTP_ENDPOINT` or `DAPR_HTTP_PORT` and sends `DAPR_API_TOKEN`. For another
-address, which 1.x took in `useHttpClient()`, pass
-`transport: new \Dapr\Client\Transport\CurlTransport(new \Dapr\Client\SidecarConfig('http://localhost:3501'))`.
+address, which 1.x took in `useHttpClient()`, pass `sidecar: new \Dapr\Client\SidecarConfig('http://localhost:3501', apiToken: $token)`. The environment is then not read.
 
 The key, the value and all options of a write are in the `StateItem`:
 
@@ -399,7 +397,7 @@ client, the handler and its routes from a configuration file: see [Symfony](docs
 | `dapr.actors.cache` | the argument `cacheClass` of `ActorConfig`; the default is now `MemoryCache` |
 | `dapr.actors.proxy.generation` | removed, see [step 8](#8-actors) |
 | `dapr.subscriptions` and the route of the subscription | `topic($subscription, $handler)` |
-| `dapr.http.middleware.request`, `dapr.http.middleware.response` | `middleware(new HttpMiddlewareConfiguration($request, $response))` |
+| `dapr.http.middleware.request`, `dapr.http.middleware.response` | wrap the handler, see [Middleware](#middleware) |
 | `dapr.serializers.custom`, `dapr.deserializers.custom` | removed, see [step 5](#5-serialization) |
 | `dapr.log.level`, `dapr.logger` | `logger($logger)` with your own logger; without one, everything except debug messages goes to the error log of PHP |
 | `dapr.port` | the environment variable `DAPR_HTTP_PORT` |
@@ -457,16 +455,12 @@ actors have state:
 use Dapr\Actors\ActorProxy;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\ReentrancyTokenContext;
 use Dapr\State\StateManager;
 use Psr\Log\LoggerInterface;
 
 return [
     LoggerInterface::class => fn() => new \Monolog\Logger('app', [new \Monolog\Handler\ErrorLogHandler(level: \Monolog\Level::Warning)]),
-    DaprClient::class => fn(LoggerInterface $logger, ReentrancyTokenContext $tokens) => DaprClient::create(
-        logger: $logger,
-        reentrancyTokenContext: $tokens,
-    ),
+    DaprClient::class => fn(LoggerInterface $logger) => DaprClient::create(logger: $logger),
     ActorHandler::class => fn(DaprClient $client) => $client->actor,
     ActorProxy::class => fn(DaprClient $client) => new ActorProxy($client->actor),
     StateManager::class => fn(DaprClient $client) => new StateManager($client->state),
@@ -527,24 +521,25 @@ To keep a subscription in your own router for now, declare it without a handler,
 
 ### Middleware
 
-`request()` takes and returns a `ServerRequestInterface` (1.x: `RequestInterface`). As in 1.x, middleware also runs
-for your own routes. The defaults are `Tracing`, `TokenAuth`, `ActorToken` and `ApplicationJson`, so you need not list them. To add your
-own:
+`Dapr\Middleware` is gone. The handler checks the token of the sidecar, passes trace headers on and recognizes nested actor calls
+by itself. For work of your own around every request, wrap the handler:
 
 ```php
 // 2.0
-use Dapr\Middleware\HttpMiddlewareConfiguration;
+$app = new class($handler) implements \Psr\Http\Server\RequestHandlerInterface {
+    public function __construct(private \Dapr\AppCallback\DaprAppHandler $dapr) {}
 
-$defaults = HttpMiddlewareConfiguration::defaults($container->get(\Dapr\Middleware\Defaults\ActorToken::class));
-$builder->middleware(new HttpMiddlewareConfiguration(
-    [new MyMiddleware(), ...$defaults->requestMiddleware],
-    [new MyMiddleware(), ...$defaults->responseMiddleware],
-));
+    public function handle(\Psr\Http\Message\ServerRequestInterface $request): \Psr\Http\Message\ResponseInterface
+    {
+        // what your request middleware did
+        $response = $this->dapr->handle($request);
+
+        return $response->withHeader('X-App', 'shop'); // what your response middleware did
+    }
+};
 ```
 
-`ActorToken` must share its `ReentrancyTokenContext` with the client, as in `config.php` above. Without a container, create one
-and pass it to `new ActorToken($tokens)` and `DaprClient::create(reentrancyTokenContext: $tokens)`. `Tracing` is a request
-middleware only: the handler adds the trace headers to the response itself.
+In Symfony and Laravel, use an event listener or the middleware of the framework.
 
 ### Responses that changed
 
@@ -720,7 +715,7 @@ A state object needs two arguments, `new CartState($sidecar->client()->actor, ne
 
 Value objects such as `StateItem`, `Subscription`, `Reminder`, `Timer`, `AppId` and `BindingRequest` are final and
 read-only: create a new object instead of changing one. The parts of the client and `ActorProxy` are final: use `FakeSidecar` instead
-of mocks in your tests, see [step 10](#10-tests). The default middleware, `Topic` and most exceptions are final too, so wrap
+of mocks in your tests, see [step 10](#10-tests). `Topic` and most exceptions are final too, so wrap
 them instead of extending them. You can still extend `AbstractActor`, `ActorState`, `TransactionalState`, `StateManager`,
 `HealthCheck` and the cache classes.
 
@@ -735,7 +730,7 @@ These classes are gone as well:
 | `Dapr\State\StateManagerOld`, `TransactionalStateOld` | `StateManager`, `TransactionalState` |
 | `get_consistency()`, `get_concurrency()` of the consistency classes | `consistency()`, `concurrency()` of the enum |
 | `Tracing::$trace_parent`, `$trace_state` | read the headers `traceparent` and `tracestate` of the request |
-| `ActorToken::$token` | the `ReentrancyTokenContext` that you pass to `ActorToken` |
+| `ActorToken::$token` | no replacement; the SDK passes the token on by itself |
 | the traits `Dapr\Client\Http…Trait` and `PromiseHandlingTrait`, `Dapr\State\FileWriter` | no replacement; they were internal |
 
 ## Before you deploy

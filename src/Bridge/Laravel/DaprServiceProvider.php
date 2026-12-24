@@ -40,15 +40,8 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
-use Dapr\Client\Internal\LazyClient;
-use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Client\Transport\RpcTransport;
-use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Middleware\Defaults\ActorToken;
-use Dapr\Middleware\Defaults\Response\ApplicationJson;
-use Dapr\Middleware\Defaults\TokenAuth;
-use Dapr\Middleware\Defaults\Tracing;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
+use Dapr\Client\Internal\Transport\RpcTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
 use Illuminate\Contracts\Container\Container;
@@ -60,11 +53,12 @@ use Psr\Log\LoggerInterface;
 final class DaprServiceProvider extends ServiceProvider
 {
     /**
-     * Services the container builds with no arguments of their own, so a plain self-binding is enough.
+     * The handlers of the client, which applications may inject too.
      *
      * @var list<class-string>
      */
-    private const array PLAIN_SINGLETONS = [
+    private const array CLIENT_HANDLERS = [
+        ActorHandler::class,
         StateHandler::class,
         PubSubHandler::class,
         SecretsHandler::class,
@@ -81,15 +75,18 @@ final class DaprServiceProvider extends ServiceProvider
         \Dapr\Client\Handlers\BinaryStoreHandler::class,
         \Dapr\Client\Handlers\SearchHandler::class,
         \Dapr\Client\Handlers\VectorHandler::class,
+    ];
+
+    /**
+     * Services the container builds with no arguments of their own, so a plain self-binding is enough.
+     *
+     * @var list<class-string>
+     */
+    private const array PLAIN_SINGLETONS = [
         ActorStateManager::class,
         ActorRuntime::class,
         HealthCheck::class,
         StateManager::class,
-        ApplicationJson::class,
-        TokenAuth::class,
-        ActorToken::class,
-        Tracing::class,
-        ReentrancyTokenContext::class,
     ];
 
     public function boot(): void
@@ -158,31 +155,39 @@ final class DaprServiceProvider extends ServiceProvider
             $this->app->singleton($service);
         }
 
-        $this->app->singleton(
-            DaprClient::class,
-            static fn(Container $app): DaprClient => new LazyClient(
-                // @mago-expect lint:prefer-first-class-callable — make() takes a second parameter
-                static fn(string $handler): object => $app->make($handler),
-            ),
-        );
-        $this->app->singleton(
-            ActorHandler::class,
-            static fn(Container $app): ActorHandler => new ActorHandler(
-                $app->make(SidecarTransport::class),
-                $app->make(ReentrancyTokenContext::class),
-                $app->make(RpcTransport::class),
-            ),
-        );
+        $this->followReplacedClient();
+        $this->app->singleton(DaprClient::class, static fn(Container $app): DaprClient => DaprClient::over(
+            $app->make(SidecarTransport::class),
+            $app->make(RpcTransport::class),
+            static fn(): LoggerInterface => $app->make(LoggerInterface::class),
+        ));
+        foreach (self::CLIENT_HANDLERS as $handler) {
+            $this->app->singleton($handler, static fn(Container $app): object => $app->make(DaprClient::class)->handler(
+                $handler,
+            ));
+        }
         $this->app->singleton(
             HandlerResolver::class,
             static fn(Container $app): HandlerResolver => new Psr11HandlerResolver($app),
         );
-        $this->app->singleton(HttpMiddlewareConfiguration::class, static fn(Container $app): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
-            $app->make(ActorToken::class),
-            $app->make(Tracing::class),
-            $app->make(TokenAuth::class),
-            $app->make(ApplicationJson::class),
-        ));
+    }
+
+    /**
+     * A test may put the client of a FakeSidecar in the place of this one after the app has created what uses it. Must run
+     * before the client is bound: Laravel would create it otherwise.
+     */
+    private function followReplacedClient(): void
+    {
+        $app = $this->app;
+        if (!$app instanceof \Illuminate\Container\Container) {
+            return;
+        }
+        $users = [StateManager::class, ActorRuntime::class, ActorProxy::class, DaprAppHandler::class];
+        $app->rebinding(DaprClient::class, static function () use ($app, $users): void {
+            foreach ([...self::CLIENT_HANDLERS, ...$users] as $service) {
+                $app->forgetInstance($service);
+            }
+        });
     }
 
     private function registerActors(): void
@@ -243,10 +248,9 @@ final class DaprServiceProvider extends ServiceProvider
                 $app->make(ActorConfig::class),
                 $app->make(HealthCheck::class),
                 $app->make(LoggerInterface::class),
-                $app->make(HttpMiddlewareConfiguration::class),
                 $app->make(AppCallbacks::class),
                 $app->make(HandlerResolver::class),
-                reentrancyTokenContext: $app->make(ReentrancyTokenContext::class),
+                $app->make(DaprClient::class),
             ),
         );
     }

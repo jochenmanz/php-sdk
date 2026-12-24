@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Tests\Client\Transport;
+namespace Dapr\Tests\Client\Internal\Transport;
 
 use Closure;
 use Dapr\Client\AppId;
@@ -11,7 +11,7 @@ use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\CurlCalls;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
@@ -298,7 +298,7 @@ final class RealLatencyTest extends TestCase
 
     private static function transport(?float $timeout = 5.0, int $retries = 0): CurlTransport
     {
-        return new CurlTransport(SidecarConfig::fromEnvironment(self::$port), timeout: $timeout, retries: $retries);
+        return new CurlTransport(new SidecarConfig('http://127.0.0.1:' . self::$port), timeout: $timeout, retries: $retries);
     }
 
     private function state(?float $timeout = 5.0, int $retries = 0): StateHandler

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Client\Transport;
+namespace Dapr\Client\Internal\Transport;
 
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
@@ -10,6 +10,8 @@ use Dapr\Exceptions\SidecarUnavailable;
 /**
  * Calls the sidecar over gRPC. The client handlers use it only for operations without an HTTP API; everything else goes
  * through {@see SidecarTransport}.
+ *
+ * @internal
  */
 interface RpcTransport
 {

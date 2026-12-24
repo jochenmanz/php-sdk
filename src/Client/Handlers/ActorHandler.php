@@ -10,12 +10,12 @@ use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\Internal\ActorSchedules;
 use Dapr\Client\Handlers\Internal\ReminderMessage;
 use Dapr\Client\Internal\PathSegment;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\Internal\ResponseJson;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\Transport\GrpcTransport;
+use Dapr\Client\Internal\Transport\RpcTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\GrpcTransport;
-use Dapr\Client\Transport\RpcTransport;
-use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\KeyNotFound;
@@ -30,24 +30,17 @@ final class ActorHandler
     private RpcTransport $rpc;
 
     /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     *
      * @param ?RpcTransport $rpc for the operations without an HTTP API; connects to `DAPR_GRPC_ENDPOINT` or
      *                           `DAPR_GRPC_PORT` when omitted
      */
     public function __construct(
         private SidecarTransport $transport,
-        private ?ReentrancyTokenContext $reentrancyTokenContext = null,
+        private ReentrancyTokenContext $reentrancy = new ReentrancyTokenContext(),
         ?RpcTransport $rpc = null,
     ) {
         $this->rpc = $rpc ?? new GrpcTransport(SidecarConfig::fromEnvironment());
-    }
-
-    /**
-     * Returns the context whose token is sent as `Dapr-Reentrancy-Id` on actor calls.
-     * The app handler must share this instance so incoming reentrancy tokens propagate to outbound calls.
-     */
-    public function getReentrancyTokenContext(): ?ReentrancyTokenContext
-    {
-        return $this->reentrancyTokenContext;
     }
 
     /**
@@ -73,9 +66,9 @@ final class ActorHandler
         string $as = 'mixed',
     ): mixed {
         $options = [];
-        if ($this->reentrancyTokenContext?->hasToken()) {
+        if ($this->reentrancy->hasToken()) {
             /** @var non-empty-array<string> $token */
-            $token = $this->reentrancyTokenContext->getToken();
+            $token = $this->reentrancy->getToken();
             $options['headers']['Dapr-Reentrancy-Id'] = $token;
         }
         $carriesBody = match ($httpMethod) {

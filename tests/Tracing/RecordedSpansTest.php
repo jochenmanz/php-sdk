@@ -8,7 +8,7 @@ use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\GrpcTransport;
+use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;

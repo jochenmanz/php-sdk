@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Concurrency;
 
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Transport\PollableTransport;
+use Dapr\Client\Internal\Transport\PollableTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Concurrency\Internal\Scheduler;

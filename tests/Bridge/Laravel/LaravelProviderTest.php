@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Laravel;
 
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Actors\ActorConfig;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
@@ -24,17 +24,6 @@ interface LaravelCounterClient
 class LaravelProviderTest extends TestCase
 {
     use \Dapr\Tests\Mocks\CleanDaprEnvironment;
-
-    public function testDefaultMiddlewareHonorsContainerBindings(): void
-    {
-        $app = $this->app([]);
-        $tokenAuth = new \Dapr\Middleware\Defaults\TokenAuth();
-        $app->instance(\Dapr\Middleware\Defaults\TokenAuth::class, $tokenAuth);
-
-        $middleware = $app->make(\Dapr\Middleware\HttpMiddlewareConfiguration::class);
-
-        self::assertSame($tokenAuth, $middleware->requestMiddleware[1]);
-    }
 
     public function testActorProxiesAreWrittenToTheConfiguredCacheDirectory(): void
     {
@@ -70,8 +59,8 @@ class LaravelProviderTest extends TestCase
     {
         $app = $this->app(['client' => ['timeout' => 7, 'connect_timeout' => 1.5]]);
         self::assertEquals(
-            new \Dapr\Client\Transport\GrpcTransport(\Dapr\Client\SidecarConfig::fromEnvironment(), 7.0, 1.5),
-            $app->make(\Dapr\Client\Transport\RpcTransport::class),
+            new \Dapr\Client\Internal\Transport\GrpcTransport(\Dapr\Client\SidecarConfig::fromEnvironment(), 7.0, 1.5),
+            $app->make(\Dapr\Client\Internal\Transport\RpcTransport::class),
         );
 
         $app = $this->app([]);
@@ -79,7 +68,7 @@ class LaravelProviderTest extends TestCase
         $fake->respondToRpc('dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType', []);
         $fake->respondToRpc('dapr.proto.runtime.v1.Dapr/ListJobs', []);
         $fake->respondToRpc('TaskHubSidecarService/GetInstanceHistory', []);
-        $app->instance(\Dapr\Client\Transport\RpcTransport::class, $fake);
+        $app->instance(\Dapr\Client\Internal\Transport\RpcTransport::class, $fake);
         $client = $app->make(\Dapr\Client\DaprClient::class);
         $client->actor->deleteReminders('Demo');
         $client->jobs->list();
@@ -111,18 +100,14 @@ class LaravelProviderTest extends TestCase
         self::assertSame([0, 2], [$http->__debugInfo()['timeout'], $http->__debugInfo()['retries']]);
     }
 
-    public function testTheSidecarIsFoundByEndpointUnlessAPortIsConfigured(): void
+    public function testTheSidecarIsFoundByEndpoint(): void
     {
         $previous = getenv('DAPR_HTTP_ENDPOINT');
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         try {
             $found = $this->app([])->make(SidecarTransport::class);
-            $explicit = $this->app([
-                'http_port' => '3501',
-            ])->make(SidecarTransport::class);
 
             self::assertSame('https://dapr.example.com', $found->__debugInfo()['endpoint']);
-            self::assertSame('http://localhost:3501', $explicit->__debugInfo()['endpoint']);
         } finally {
             $previous === false ? putenv('DAPR_HTTP_ENDPOINT') : putenv('DAPR_HTTP_ENDPOINT=' . $previous);
         }

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 // Published configuration reference: https://github.com/jochenmanz/php-sdk/blob/main/docs/hosting.md#laravel
 return [
-    // Localhost sidecar port. Leave null to resolve via DAPR_HTTP_ENDPOINT, DAPR_HTTP_PORT, or default 3500.
-    'http_port' => null,
     // Outbound client settings: `timeout` in seconds (null for no limit), `retries` for idempotent calls on missing
     // response or 503, and `log_calls` for debug request logging.
     'client' => [

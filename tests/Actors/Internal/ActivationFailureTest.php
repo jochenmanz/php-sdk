@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors\Internal;
 
+use Dapr\Client\DaprClient;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
@@ -416,7 +417,7 @@ final class ActivationFailureTest extends HostedActorTestCase
         };
         $handler = new DaprAppBuilder()
             ->actorConfig($config)
-            ->transport($stack->client)
+            ->daprClient(DaprClient::over($stack->client))
             ->build();
         $path = "/actors/AliasA/{$this->id}/method/put";
         self::assertSame(200, $this->call($handler, 'PUT', $path, '"first"')->getStatusCode());

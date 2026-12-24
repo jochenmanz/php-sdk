@@ -8,7 +8,7 @@ use Dapr\Client\AppId;
 use Dapr\Client\HttpMethod;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Internal\Hydrator;
@@ -19,6 +19,9 @@ use Psr\Http\Message\StreamInterface;
 
 final class InvokeHandler
 {
+    /**
+     * @internal use the property of {@see \Dapr\Client\DaprClient}
+     */
     public function __construct(
         private SidecarTransport $transport,
     ) {}

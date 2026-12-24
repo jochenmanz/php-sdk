@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Concurrency\Internal;
 
-use Dapr\Client\Transport\PollableTransport;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\PollableTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;

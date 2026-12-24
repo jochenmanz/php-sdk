@@ -25,10 +25,6 @@ final class Configuration implements ConfigurationInterface
         /** @var NodeBuilder $children */
         $children = $root->children();
 
-        $children
-            ->scalarNode('http_port')
-            ->defaultNull()
-            ->info('Dapr sidecar HTTP port on localhost; leave unset to use DAPR_HTTP_ENDPOINT, then DAPR_HTTP_PORT');
         $children->append($this->client());
         $children->append(ActorConfiguration::actors());
         $children->append(ActorConfiguration::actorProxies());

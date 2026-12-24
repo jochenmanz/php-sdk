@@ -17,10 +17,12 @@ final class ClientDefinition
     /**
      * @param array{timeout: float, connect_timeout: float, retries: int, log_calls: bool} $client
      */
-    public static function configure(Definition $definition, string|int|null $httpPort, array $client): void
+    public static function configure(Definition $definition, array $client): void
     {
-        $sidecar = new Definition(SidecarConfig::class)->setFactory([SidecarConfig::class, 'fromEnvironment']);
-        $definition->setArgument('$sidecar', $sidecar->setArguments([$httpPort]));
+        $definition->setArgument(
+            '$sidecar',
+            new Definition(SidecarConfig::class)->setFactory([SidecarConfig::class, 'fromEnvironment']),
+        );
         self::configureTimeouts($definition, $client);
         $definition->setArgument('$retries', $client['retries'])->setArgument(
             '$logger',

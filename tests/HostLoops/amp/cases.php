@@ -7,7 +7,7 @@ namespace Dapr\Tests\HostLoops\Amp;
 
 use Amp\Future;
 use Dapr\Bridge\Amp\HostLoop;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\HostDriver;
 use Revolt\EventLoop;

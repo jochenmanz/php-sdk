@@ -298,7 +298,7 @@ final class RealLatencyTest extends TestCase
 
     private static function transport(?float $timeout = 5.0, int $retries = 0): CurlTransport
     {
-        return new CurlTransport(SidecarConfig::fromEnvironment(self::$port), timeout: $timeout, retries: $retries);
+        return new CurlTransport(new SidecarConfig('http://127.0.0.1:' . self::$port), timeout: $timeout, retries: $retries);
     }
 
     private function state(?float $timeout = 5.0, int $retries = 0): StateHandler

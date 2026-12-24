@@ -23,7 +23,7 @@ See [Creating a Dapr client](docs/client.md).
 
 **New**
 
-- `DaprClient::create()` builds a client from the `DAPR_*` environment variables. Timeouts, retries, logging and the transport can
+- `DaprClient::create()` builds a client from the `DAPR_*` environment variables. Timeouts, retries, logging and the address can
   be set.
 - A call costs less than half the CPU time that it takes through Guzzle's HTTP client, because the SDK uses cURL directly.
 - `Concurrent::all()` and `Concurrent::race()` run several calls at the same time, without promises. They also work in the event loops
@@ -83,17 +83,17 @@ See [Hosting the app callbacks](docs/hosting.md) and [Deployment](docs/deploymen
 - What an app calls through the client belongs to the trace of the request, event or workflow that started it, or to the active span
   of OpenTelemetry. In an app that has OpenTelemetry switched on, every callback, activity and call also gets a span of its own. See
   [Tracing](docs/hosting.md#tracing).
-- Static analysis reports closures, actor classes and middleware of the wrong type.
+- Static analysis reports closures and actor classes of the wrong type.
 
 **Changed**
 
-- Middleware receives a `ServerRequestInterface`. The default middleware has the same names as before.
 - An unhealthy app answers `503` instead of `500`, and a request with a wrong API token `401` instead of `404`. The health check
   needs no token any more, because Dapr sends none.
 
 **Removed**
 
 - `Dapr\App` with its router, its php-di configuration, `#[FromBody]` and `DaprResponse`. Use the router of your framework or your own.
+- `Dapr\Middleware`. Wrap the handler, or use the middleware of your framework.
 
 ### State
 

@@ -311,7 +311,7 @@ $client->configuration->unsubscribe($subscription->storeName, $subscription->id)
 The sidecar then sends each change to `POST /configuration/{store}/{key}`, which needs an `--app-port`. A
 `Dapr\AppCallback\ConfigurationReceiver` answers this request.
 
-In plain PHP, make it the fallback of the app handler, which then checks the token for you:
+It checks the [token](deployment.md#tokens) itself. In plain PHP, make it the fallback of the app handler:
 
 ```php
 use Dapr\AppCallback\ConfigurationReceiver;
@@ -330,14 +330,12 @@ $receiver = new ConfigurationReceiver('configstore', static function (Configurat
 $handler = new DaprAppBuilder()->subscriber(OrderHandler::class)->fallback($receiver)->build();
 ```
 
-In Symfony and Laravel, add a route of your own that checks the token and passes the request on:
+In Symfony and Laravel, add a route of your own that passes the request on:
 
 ```php
 // Symfony: src/Controller/ConfigurationController.php
 use Dapr\AppCallback\ConfigurationReceiver;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
-use Dapr\Exceptions\Http\Unauthorized;
-use Dapr\Middleware\Defaults\TokenAuth;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -347,14 +345,7 @@ final class ConfigurationController
     #[Route('/configuration/configstore/{key}', requirements: ['key' => '.*'], defaults: ['key' => ''], methods: ['POST'])]
     public function __invoke(Request $request, ConfigurationReceiver $receiver, HttpFoundationPsr7Converter $converter): Response
     {
-        $psrRequest = $converter->toPsrRequest($request);
-        try {
-            new TokenAuth()->request($psrRequest);
-        } catch (Unauthorized) {
-            return new Response('', 401);
-        }
-
-        return $converter->toHttpFoundationResponse($receiver->handle($psrRequest));
+        return $converter->toHttpFoundationResponse($receiver->handle($converter->toPsrRequest($request)));
     }
 }
 ```
@@ -373,8 +364,6 @@ bind `ConfigurationReceiver` in a service provider:
 // app/Http/Controllers/ConfigurationController.php
 use Dapr\AppCallback\ConfigurationReceiver;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
-use Dapr\Exceptions\Http\Unauthorized;
-use Dapr\Middleware\Defaults\TokenAuth;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -383,19 +372,13 @@ final readonly class ConfigurationController
     public function __construct(
         private ConfigurationReceiver $receiver,
         private HttpFoundationPsr7Converter $converter,
-        private TokenAuth $tokenAuth,
     ) {}
 
     public function __invoke(Request $request): Response
     {
-        $psrRequest = $this->converter->toPsrRequest($request);
-        try {
-            $this->tokenAuth->request($psrRequest);
-        } catch (Unauthorized) {
-            return new Response('', 401);
-        }
-
-        return $this->converter->toHttpFoundationResponse($this->receiver->handle($psrRequest));
+        return $this->converter->toHttpFoundationResponse(
+            $this->receiver->handle($this->converter->toPsrRequest($request)),
+        );
     }
 }
 

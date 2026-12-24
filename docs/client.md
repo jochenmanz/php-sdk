@@ -35,6 +35,7 @@ $client = \Dapr\Client\DaprClient::create(timeout: 10.0, retries: 3, logger: $lo
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
+| `sidecar` | from the environment | A `SidecarConfig`, see below |
 | `timeout` | 60 s | Limit for a whole call; `null` for none. A [streamed](concurrency.md#what-still-blocks) call may take longer, but fails after this time without progress |
 | `connectTimeout` | 5 s | Limit for the connection |
 | `retries` | 0 | How often to repeat a failed call that is safe to repeat |
@@ -53,17 +54,16 @@ Calls go over HTTP with PHP's cURL extension. They respect the variables `http_p
 `https_proxy`, `all_proxy` and `no_proxy`, and check TLS certificates as every PHP cURL call does (`curl.cainfo` in `php.ini`). The client never follows a redirect, which could
 take the API token elsewhere.
 
-To talk to another sidecar than the one in the environment, pass a transport:
+To talk to another sidecar than the one in the environment, pass its address. The gRPC port is needed only for the few operations
+that Dapr offers only over gRPC:
 
 ```php
-$client = \Dapr\Client\DaprClient::create(transport: new \Dapr\Client\Transport\CurlTransport(
-    new \Dapr\Client\SidecarConfig('http://localhost:3501'),
-    timeout: 10.0,
-));
-```
+use Dapr\Client\SidecarConfig;
 
-`transport` takes any `Dapr\Client\Transport\SidecarTransport`, so you can also wrap or replace it. Calls of a transport that is
-no `PollableTransport` [block a concurrent group](concurrency.md#what-still-blocks).
+$client = \Dapr\Client\DaprClient::create(
+    new SidecarConfig('http://localhost:3501', apiToken: $token, grpcEndpoint: 'localhost:50002'),
+);
+```
 
 ## Typed values
 

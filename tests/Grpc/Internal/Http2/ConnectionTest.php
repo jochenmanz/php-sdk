@@ -19,6 +19,7 @@ use Dapr\Grpc\Internal\Http2\Frame;
 use Dapr\Grpc\Internal\MalformedMessage;
 use Dapr\Tests\Mocks\GrpcServer;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 
 final class ConnectionTest extends ConnectionTestCase
 {
@@ -248,12 +249,14 @@ final class ConnectionTest extends ConnectionTestCase
         ];
     }
 
-    public function testAPortThatSpeaksAnotherProtocolIsNamed(): void
+    #[TestWith([false], 'direct')]
+    #[TestWith([true], 'through the relay of a worker')]
+    public function testAPortThatSpeaksAnotherProtocolIsNamed(bool $isRelayed): void
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($socket);
         $endpoint = Endpoint::parse((string) stream_socket_get_name($socket, false));
-        $connection = Connection::open($endpoint, 1.0);
+        $connection = $isRelayed ? Connection::openRelayed($endpoint, 1.0) : Connection::open($endpoint, 1.0);
         $call = $connection->call('/Service/Get', []);
         $peer = stream_socket_accept($socket, 1);
         self::assertIsResource($peer);
@@ -264,7 +267,29 @@ final class ConnectionTest extends ConnectionTestCase
         $call->next()->wait();
     }
 
-    public function testAnUnreachablePortIsAFailedConnection(): void
+    /**
+     * The confirmation of an event may be the last thing that a worker sends.
+     */
+    #[TestWith([false], 'direct')]
+    #[TestWith([true], 'through the relay of a worker')]
+    public function testWhatWasSentBeforeTheConnectionIsClosedStillArrives(bool $isRelayed): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $endpoint = Endpoint::parse((string) stream_socket_get_name($socket, false));
+        $connection = $isRelayed ? Connection::openRelayed($endpoint, 1.0) : Connection::open($endpoint, 1.0);
+
+        $connection->call('/Service/Confirm', [])->send('confirmed');
+        $connection->close();
+
+        $peer = stream_socket_accept($socket, 1);
+        self::assertIsResource($peer);
+        self::assertStringEndsWith('confirmed', (string) stream_get_contents($peer));
+    }
+
+    #[TestWith([false], 'direct')]
+    #[TestWith([true], 'through the relay of a worker')]
+    public function testAnUnreachablePortIsAFailedConnection(bool $isRelayed): void
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($socket);
@@ -272,11 +297,12 @@ final class ConnectionTest extends ConnectionTestCase
         fclose($socket);
 
         $this->expectException(ConnectionFailed::class);
-        Connection::open($endpoint, 1.0);
+        $this->expectExceptionMessage('could not be reached');
+        $isRelayed ? Connection::openRelayed($endpoint, 1.0) : Connection::open($endpoint, 1.0);
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith([true])]
-    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[TestWith([true])]
+    #[TestWith([false])]
     public function testUnaryCallsRequireExactlyOneCompleteMessage(bool $partial): void
     {
         $server = new GrpcServer(static function (GrpcServer $server, int $stream) use ($partial): void {

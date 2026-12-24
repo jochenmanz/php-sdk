@@ -247,6 +247,10 @@ In between: GOAWAY may arrive several times with a lower last stream each time. 
 open → ended with bytes left to read → closed (**implicit**); bytes that arrived before the end are read first, so the
 reason of a shutdown is not lost.
 
+An in-process worker reaches the Sidecar through `RelayProcess`, a child process that answers the pings while PHP blocks: starting →
+connected, or gone (**implicit**). It ends when either side closes the connection, but first passes on what the Sidecar has sent. A
+lost connection is thus noticed when the blocking code returns, and the work is delivered again, as without it.
+
 ### HTTP/2 stream
 
 `Grpc\Internal\Http2\Stream` (`StreamPhase`). `Multiplexer` holds it back until the server permits one more.

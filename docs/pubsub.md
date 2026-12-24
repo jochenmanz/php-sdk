@@ -192,9 +192,8 @@ The worker needs no PHP extension. For how to run it in production, see [Workers
   only while a handler waits for an SDK call. For handlers that block or compute, use
   `TopicWorker::dispatchingTo('http://127.0.0.1:8080')` or `--dispatch=URL`: the worker then passes each event to the
   app's web server.
-- **Long handlers:** in-process, a handler must not block for more than about ten seconds. Dapr checks the connection that
-  often and closes it when the busy process does not answer, and the event is then delivered again. Waiting for an SDK call
-  or in `Concurrent::delay()` does not block. Pass longer work on to the web server.
+- **Long handlers:** in-process, no other event is handled while a handler blocks, for example in a database query. Waiting for an SDK
+  call or in `Concurrent::delay()` does not block. Pass longer work on to the web server.
 - **Waiting events:** Dapr hands out several events at once (`concurrency` of the Redis component, 10 by default), and the
   time they wait in the worker counts as processing. If the last one is not done within the broker's limit
   (`processingTimeout`, 60 seconds), Dapr ignores the confirmation and delivers it again. For slow handlers, lower the

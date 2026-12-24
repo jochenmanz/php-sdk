@@ -58,6 +58,18 @@ final readonly class Channel
     }
 
     /**
+     * Opens the channel of a worker that runs code of the app, which may block for any time.
+     *
+     * @throws \Dapr\Exceptions\ConnectionFailed when the sidecar cannot be reached
+     */
+    public static function openForBlockingWork(SidecarConfig $config): self
+    {
+        $connection = Connection::openRelayed(Endpoint::parse($config->grpcEndpoint), self::CONNECT_TIMEOUT);
+
+        return new self($connection, $config->apiToken);
+    }
+
+    /**
      * Executes a unary RPC and awaits the response.
      *
      * @param array<string, mixed> $request

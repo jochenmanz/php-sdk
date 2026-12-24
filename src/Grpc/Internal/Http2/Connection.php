@@ -45,12 +45,14 @@ final class Connection implements NetworkTicker
 
     /**
      * @param resource $socket a connected socket
+     * @param \Closure(): void|null $onClose
      */
     public function __construct(
         $socket,
         private readonly Endpoint $endpoint,
+        ?\Closure $onClose = null,
     ) {
-        $this->socket = new FrameSocket($socket, $endpoint->authority());
+        $this->socket = new FrameSocket($socket, $endpoint->authority(), $onClose);
         $this->peer = new PeerSettings();
         $this->streams = new Multiplexer($this->socket, $this->peer, $this->drive(...));
         $this->responses = new ResponseReader($this->socket, $this->streams);
@@ -67,6 +69,20 @@ final class Connection implements NetworkTicker
     public static function open(Endpoint $endpoint, float $timeout): self
     {
         return new self(new Dialer($endpoint, $timeout)->dial(), $endpoint);
+    }
+
+    /**
+     * Same as {@see open()}, for a process that may block for longer than the sidecar waits for the answer to a ping.
+     *
+     * @throws ConnectionFailed when the sidecar cannot be reached
+     */
+    public static function openRelayed(Endpoint $endpoint, float $timeout): self
+    {
+        $relay = RelayProcess::start($endpoint, $timeout);
+
+        return (
+            $relay === null ? self::open($endpoint, $timeout) : new self($relay->socket, $endpoint, $relay->stop(...))
+        );
     }
 
     /**

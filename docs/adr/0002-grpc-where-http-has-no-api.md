@@ -33,6 +33,8 @@ the same request the sidecar would send.
 
 ## Consequences
 
+- PHP runs one thing at a time, so it cannot answer the pings of the sidecar while an activity blocks, and Dapr closes such a
+  connection after about 15 seconds. In-process workers therefore keep the connection in a second PHP process, which answers them.
 - No new Composer packages or PHP extensions. CI still loads the SDK without the `grpc` or `protobuf` extensions.
 - We maintain roughly 1,400 lines of protocol code, header tables included. `ConnectionTest` and `CodecTest`
   verify it frame by frame.

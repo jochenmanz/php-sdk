@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /*
  * Runs the unit tests in several PHPUnit processes at the same time. Fails if a test fails, and also if PHPUnit does
- * not start or a test file did not run.
+ * not start, warns about a test file, or runs no test.
  *
  *     composer test:parallel                     # two processes
  *     composer test:parallel -- -j4              # four processes
@@ -37,13 +37,14 @@ function contentsOf(string $file): string
     return $contents;
 }
 
-/** @return array<string, int> how many tests ran, per file */
-function countTests(string $log): array
+/** Runs PHPUnit without running tests. Fails if it does not start. */
+function inspect(string $problem, array $arguments): string
 {
-    $xml = $log === '' ? false : simplexml_load_string($log);
-    $files = $xml === false ? [] : array_map(strval(...), $xml->xpath('//testcase/@file'));
+    [$process, $output] = start($arguments);
+    $exitCode = proc_close($process);
+    $printed = contentsOf($output);
 
-    return array_count_values($files);
+    return $exitCode === 0 ? $printed : fail("$printed\n$problem");
 }
 
 chdir(dirname(__DIR__));
@@ -60,13 +61,14 @@ foreach (array_slice($argv, 1) as $argument) {
 }
 
 $started = microtime(true);
-[$listing, $output] = start(['--list-test-files', ...$paths]);
-$exitCode = proc_close($listing);
-$list = contentsOf($output);
+// The list leaves out files that PHPUnit cannot use, such as one with a wrong class name. Loading them all without running
+// any test (no name matches the filter) makes it fail for these.
+inspect('PHPUnit cannot load all tests.', ['--filter', '(?!)', '--do-not-fail-on-empty-test-suite', ...$paths]);
+$list = inspect('PHPUnit cannot list the tests.', ['--list-test-files', ...$paths]);
 preg_match_all('/^ - (.+)$/m', $list, $matches);
 $files = $matches[1];
-if ($exitCode !== 0 || $files === []) {
-    fail("$list\nPHPUnit did not start or found no tests.");
+if ($files === []) {
+    fail("$list\nFound no tests.");
 }
 
 // Neighbours go to different batches, because slow files are often in the same folder.
@@ -76,7 +78,9 @@ foreach ($files as $index => $file) {
 }
 
 $running = [];
-$tests = [];
+$filesRun = [];
+$ran = 0;
+$skipped = 0;
 $failed = false;
 while ($batches !== [] || $running !== []) {
     while ($batches !== [] && count($running) < $processes) {
@@ -92,10 +96,14 @@ while ($batches !== [] || $running !== []) {
 
         unset($running[$key]);
         $printed = contentsOf($output);
-        $tests += countTests(contentsOf($log));
+        $log = contentsOf($log);
+        $xml = $log === '' ? new SimpleXMLElement('<empty/>') : new SimpleXMLElement($log);
+        array_push($filesRun, ...array_map(strval(...), $xml->xpath('//testcase/@file')));
+        $ran += count($xml->xpath('//testcase[not(skipped)]'));
+        $skipped += count($xml->xpath('//testcase[skipped]'));
         // Warnings and deprecations leave the exit code at 0. Show them too.
         $passed = $status['exitcode'] === 0;
-        if (!$passed || preg_match('/^OK \(/m', $printed) !== 1) {
+        if (!$passed || preg_match('/^OK \(\d+ tests?, \d+ assertions?\)$/m', $printed) !== 1) {
             echo $printed, "\n";
         }
 
@@ -105,13 +113,14 @@ while ($batches !== [] || $running !== []) {
     usleep(20_000);
 }
 
-$notRun = array_diff($files, array_keys($tests));
+$notRun = array_diff($files, $filesRun);
 if ($notRun !== []) {
     fail("FAILED: no test ran in\n" . implode("\n", $notRun));
 }
 
-$summary = sprintf('%d tests in %d files, %.1f s', array_sum($tests), count($files), microtime(true) - $started);
-if ($failed) {
+$summary = sprintf('%d tests ran and %d were skipped in %d files, %.1f s', $ran, $skipped, count($files),
+    microtime(true) - $started);
+if ($failed || $ran === 0) {
     fail("FAILED: $summary. See the output above.");
 }
 

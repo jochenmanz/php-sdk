@@ -6,6 +6,7 @@ namespace Dapr\Client;
 
 final readonly class RegisteredComponent
 {
+    /** @internal */
     public function __construct(
         public string $name,
         public string $type,

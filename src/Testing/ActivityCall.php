@@ -10,6 +10,8 @@ namespace Dapr\Testing;
 final readonly class ActivityCall
 {
     /**
+     * @internal
+     *
      * @param mixed $input as the activity received it, so objects are arrays
      * @param ?string $appId the other app that the workflow called, if any
      */

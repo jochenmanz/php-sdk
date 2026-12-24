@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Client\BindingRequest;
 use Dapr\Client\BindingResponse;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Tests\DaprTests;
@@ -18,11 +17,9 @@ class BindingHandlerTest extends DaprTests
             new Response(200, ['X-Custom' => 'value'], json_encode(['result' => 'ok'])),
         ]);
         $handler = new BindingHandler($stack->client);
-        $request = new BindingRequest('my-binding', 'create', '{"data":"hello"}', ['key' => 'val']);
-        $response = $handler->send($request);
+        $response = $handler->send('my-binding', 'create', '{"data":"hello"}', ['key' => 'val']);
 
         $this->assertInstanceOf(BindingResponse::class, $response);
-        $this->assertSame($request, $response->request);
         $this->assertSame(['result' => 'ok'], $response->data);
         $this->assertArrayHasKey('X-Custom', $response->metadata);
 
@@ -41,8 +38,7 @@ class BindingHandlerTest extends DaprTests
             new Response(200, [], json_encode([])),
         ]);
         $handler = new BindingHandler($stack->client);
-        $request = new BindingRequest('simple-binding', 'read');
-        $response = $handler->send($request);
+        $response = $handler->send('simple-binding', 'read');
 
         $this->assertSame([], $response->data);
 
@@ -59,7 +55,7 @@ class BindingHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = new BindingHandler($stack->client);
 
-        $response = $handler->send(new BindingRequest('mail', 'create', 'hello'));
+        $response = $handler->send('mail', 'create', 'hello');
 
         $this->assertNull($response->data, 'Empty binding response should yield null data');
         $this->assertSame(
@@ -73,7 +69,7 @@ class BindingHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'text/plain'], 'file contents')]);
         $handler = new BindingHandler($stack->client);
 
-        self::assertSame('file contents', $handler->send(new BindingRequest('files', 'get'))->data);
+        self::assertSame('file contents', $handler->send('files', 'get')->data);
     }
 
     public function testABindingTextAnswerLabelledAsJsonIsReturnedAsIs(): void
@@ -81,7 +77,7 @@ class BindingHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'application/json'], 'plain text')]);
         $handler = new BindingHandler($stack->client);
 
-        self::assertSame('plain text', $handler->send(new BindingRequest('files', 'get'))->data);
+        self::assertSame('plain text', $handler->send('files', 'get')->data);
     }
 
     public function testAnAnswerThatIsNoJsonStaysTextAlsoWhenItLooksLikeANumber(): void
@@ -91,7 +87,7 @@ class BindingHandlerTest extends DaprTests
             new Response(200, ['Content-Type' => 'Application/JSON'], '42'),
         ]);
         $handler = new \Dapr\Client\Handlers\BindingHandler($stack->client);
-        $read = static fn(): mixed => $handler->send(new \Dapr\Client\BindingRequest('b', 'get'))->data;
+        $read = static fn(): mixed => $handler->send('b', 'get')->data;
 
         $this->assertSame('42', $read());
         $this->assertSame(42, $read());
@@ -103,6 +99,6 @@ class BindingHandlerTest extends DaprTests
         $handler = new BindingHandler($stack->client);
 
         $this->expectException(\InvalidArgumentException::class);
-        $handler->send(new BindingRequest('files', 'get'), as: 'array');
+        $handler->send('files', 'get', as: 'array');
     }
 }

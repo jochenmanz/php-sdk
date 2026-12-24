@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\State\Internal;
 
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\UpsertTransactionRequest;
+use Dapr\Client\StateTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\State\StateItem;
 
@@ -102,16 +100,12 @@ final class StateObjects
                 $metadata ?? [],
             );
         }
-        try {
-            $this->state->save($store->name, ...$items);
-        } catch (DaprException $e) {
-            throw new SaveStateFailure("Failed to save object state to store '{$store->name}'", previous: $e);
-        }
+        $this->state->save($store->name, ...$items);
         $this->spend($item, $loaded);
     }
 
     /**
-     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations the changes of `$object`
+     * @param array<array-key, StateTransactionRequest> $operations the changes of `$object`
      * @param array<string, string|int|float|bool> $metadata
      */
     public function transact(object $object, string $storeName, array $operations, array $metadata): void

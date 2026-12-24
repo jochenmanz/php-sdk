@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\State\Internal;
 
-use Dapr\Exceptions\StaleObjectEtags;
+use Dapr\Exceptions\IllegalStateTransition;
 
 /**
  * Tracks the ETags observed by `StateManager::loadObject()` and whether a subsequent save has spent them.
@@ -27,7 +27,10 @@ final readonly class ObjectEtags
     public function assertFresh(string $className): void
     {
         if ($this->spent) {
-            throw new StaleObjectEtags($className);
+            // Dapr returns no new ETags for a write, so the store would refuse the save as a conflict.
+            throw new IllegalStateTransition(
+                "{$className} was saved since it was loaded, so its ETags are spent. Call loadObject() again before saving it with first-write consistency.",
+            );
         }
     }
 

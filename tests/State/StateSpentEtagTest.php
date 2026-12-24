@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\State;
 
-use Dapr\Exceptions\StaleObjectEtags;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\State\StateManager;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\TestState;
@@ -29,7 +29,7 @@ class StateSpentEtagTest extends DaprTests
         try {
             $manager->saveObject($state);
             self::fail('The ETag was spent by the first save and must not be sent again');
-        } catch (StaleObjectEtags) {
+        } catch (IllegalStateTransition) {
             self::assertCount(2, $stack->history, 'one load and one save: the second save never reached the sidecar');
         }
     }
@@ -50,7 +50,7 @@ class StateSpentEtagTest extends DaprTests
         try {
             $manager->saveObject($state);
             self::fail('The commit sent the ETag and spent it, so a later save must not send it again');
-        } catch (StaleObjectEtags) {
+        } catch (IllegalStateTransition) {
             self::assertCount(2, $stack->history, 'one load and one commit: the save never reached the sidecar');
         }
     }

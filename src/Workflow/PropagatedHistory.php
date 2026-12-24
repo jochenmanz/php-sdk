@@ -10,6 +10,8 @@ namespace Dapr\Workflow;
 final readonly class PropagatedHistory
 {
     /**
+     * @internal
+     *
      * @param string $appId app that runs the workflow
      * @param list<HistoryEvent> $events oldest first; the call that shared them is one of the last
      */

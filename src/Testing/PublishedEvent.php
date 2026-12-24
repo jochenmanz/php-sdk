@@ -10,6 +10,8 @@ namespace Dapr\Testing;
 final readonly class PublishedEvent
 {
     /**
+     * @internal
+     *
      * @param mixed $data decoded JSON payload, or the raw body string for non-JSON content types
      * @param array<array-key, mixed> $metadata
      */

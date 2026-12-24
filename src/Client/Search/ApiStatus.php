@@ -8,7 +8,11 @@ use Dapr\Client\Internal\AlphaResponse;
 
 final readonly class ApiStatus
 {
-    /** @param list<array<array-key, mixed>> $details */
+    /**
+     * @internal
+     *
+     * @param list<array<array-key, mixed>> $details
+     */
     public function __construct(
         public int $code,
         public string $message,

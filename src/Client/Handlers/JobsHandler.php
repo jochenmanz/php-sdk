@@ -47,7 +47,7 @@ final class JobsHandler
      * @param ?int $repeats number of triggers; a `$schedule` repeats without limit when omitted
      * @param ?string $ttl when the job expires (same formats as `$dueTime`)
      * @param ?bool $overwrite replaces an existing job of the same name, which is an error otherwise
-     * @param JobFailurePolicy|array<string, mixed>|null $failurePolicy policy applied when job execution fails
+     * @param ?JobFailurePolicy $failurePolicy policy applied when job execution fails
      */
     public function schedule(
         string $name,
@@ -57,7 +57,7 @@ final class JobsHandler
         ?int $repeats = null,
         ?string $ttl = null,
         ?bool $overwrite = null,
-        JobFailurePolicy|array|null $failurePolicy = null,
+        ?JobFailurePolicy $failurePolicy = null,
     ): void {
         Await::response($this->transport, 'POST', self::path($name), [
             'body' => JsonHelper::encode([

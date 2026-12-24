@@ -137,7 +137,7 @@ final class ActorStateTest extends DaprTests
         try {
             $manager->commit([$first, $second]);
             $this->fail('A rejected transaction must fail the commit');
-        } catch (\Dapr\Exceptions\SaveStateFailure) {
+        } catch (\Dapr\Exceptions\DaprException) {
             $this->assertCount(1, $stack->history);
         }
 
@@ -165,7 +165,7 @@ final class ActorStateTest extends DaprTests
         try {
             $manager->commit([$state]);
             $this->fail('A sidecar status other than 204 must fail the commit');
-        } catch (\Dapr\Exceptions\SaveStateFailure) {
+        } catch (\Dapr\Exceptions\DaprException) {
             $this->assertSame(0, $cache->flushes);
         }
 

@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Closure;
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\StateTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\State\StateItem;
-use Dapr\State\StateManager;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
 
@@ -23,8 +22,7 @@ final class StateHandlerTest extends DaprTests
             ]
         );
         $handler = $this->getNewStateHandler($stack->client);
-        $stateManager = new StateManager($handler);
-        $stateManager->deleteKeys('store', ['key1']);
+        $handler->delete('store', 'key1');
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/state/store/key1', $request);
         $this->assertRequestMethod('DELETE', $request);
@@ -37,6 +35,56 @@ final class StateHandlerTest extends DaprTests
         $item = new \Dapr\State\StateItem('key', 'value');
         $handler->save('store', $item);
         $this->assertCount(1, $stack->history);
+    }
+
+    public function testGetReturnsWhatASaveNeedsToSendItBack(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, headers: ['Etag' => ['abc']], body: '"data"'),
+            new Response(204),
+        ]);
+
+        $item = $this->getNewStateHandler($stack->client)->get('store', 'a-key', metadata: ['test' => 'meta']);
+
+        $this->assertEquals(new StateItem('a-key', 'data', null, 'abc', ['test' => 'meta']), $item);
+        $this->assertRequestMethod('GET', $stack->history[0]['request']);
+        $this->assertRequestUri('/v1.0/state/store/a-key', $stack->history[0]['request']);
+        $this->assertRequestQueryString('metadata.test=meta', $stack->history[0]['request']);
+    }
+
+    public function testSaveSendsTheStateItem(): void
+    {
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(200)
+            ]
+        );
+        $handler = $this->getNewStateHandler($stack->client);
+        $handler->save(
+            'store',
+            new StateItem('a-key', 'a-value', Consistency::StrongLastWrite, '123', ['ok' => 'test'])
+        );
+        $request = $stack->history[0]['request'];
+        $this->assertRequestUri('/v1.0/state/store', $request);
+        $this->assertRequestBody(
+            json_encode(
+                [
+                    [
+                        'key' => 'a-key',
+                        'value' => 'a-value',
+                        'etag' => '123',
+                        'options' => [
+                            'consistency' => 'strong',
+                            'concurrency' => 'first-write',
+                        ],
+                        'metadata' => [
+                            'ok' => 'test',
+                        ],
+                    ],
+                ]
+            ),
+            $request
+        );
     }
 
     public function testSaveSendsEveryItemInOneRequest(): void
@@ -87,7 +135,7 @@ final class StateHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $handler->delete('store', new \Dapr\Client\DeleteTransactionRequest('key', '7', ['partitionKey' => 'p']));
+        $handler->delete('store', new StateItem('key', null, etag: '7', metadata: ['partitionKey' => 'p']));
 
         $request = $stack->history[0]['request'];
         $this->assertRequestHasHeaders(['If-Match' => '7'], $request);
@@ -99,7 +147,7 @@ final class StateHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $handler->transaction('store', ['operation-name' => new \Dapr\Client\UpsertTransactionRequest('k', 42)]);
+        $handler->transaction('store', ['operation-name' => StateTransactionRequest::upsert('k', 42)]);
 
         $this->assertRequestBody(
             json_encode(['operations' => [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => 42]]]]),
@@ -162,7 +210,7 @@ final class StateHandlerTest extends DaprTests
 
         $writes = [
             static fn() => $handler->save('store', new StateItem('k', 'v', etag: 'old')),
-            static fn() => $handler->delete('store', new \Dapr\Client\DeleteTransactionRequest('k', 'old')),
+            static fn() => $handler->delete('store', new StateItem('k', null, etag: 'old')),
         ];
         foreach ($writes as $write) {
             try {
@@ -201,12 +249,7 @@ final class StateHandlerTest extends DaprTests
         new StateHandler($stack->client)->delete(
             'store',
             '0',
-            new \Dapr\Client\DeleteTransactionRequest(
-                '1',
-                'e1',
-                ['partition' => 'item'],
-                Consistency::StrongFirstWrite,
-            ),
+            new StateItem('1', null, Consistency::StrongFirstWrite, 'e1', ['partition' => 'item']),
         );
 
         self::assertCount(2, $stack->history);
@@ -232,7 +275,7 @@ final class StateHandlerTest extends DaprTests
         yield 'save' => [static fn($handler): mixed => $handler->save('store', new StateItem('', 1))];
         yield 'bulk get' => [static fn($handler): mixed => $handler->getBulk('store', ['a', '..'])];
         yield 'transaction' => [static fn($handler): mixed => $handler->transaction('store', [
-            new \Dapr\Client\DeleteTransactionRequest('.'),
+            StateTransactionRequest::delete('.'),
         ])];
     }
 
@@ -256,7 +299,7 @@ final class StateHandlerTest extends DaprTests
         $handler = $this->getNewStateHandler($stack->client);
 
         $handler->transaction('store', [
-            'op' => new DeleteTransactionRequest('k', 'etag-1', [], Consistency::EventualLastWrite),
+            'op' => StateTransactionRequest::delete('k', Consistency::EventualLastWrite, 'etag-1'),
         ]);
 
         $body = json_decode((string) $stack->history[0]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
@@ -268,7 +311,7 @@ final class StateHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $handler->delete('store', new DeleteTransactionRequest('k', 'etag-1', [], Consistency::EventualLastWrite));
+        $handler->delete('store', new StateItem('k', null, Consistency::EventualLastWrite, 'etag-1'));
 
         $request = $stack->history[0]['request'];
         $this->assertRequestHasHeaders(['If-Match' => 'etag-1'], $request);

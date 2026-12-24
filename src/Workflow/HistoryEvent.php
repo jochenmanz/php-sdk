@@ -15,6 +15,8 @@ use Dapr\Helpers\Internal\JsonHelper;
 final readonly class HistoryEvent
 {
     /**
+     * @internal
+     *
      * @param int $id sequence ID of a scheduled activity, child workflow or timer; `-1` for events without one
      * @param string $type event name in the Dapr history, such as `taskScheduled`, `taskCompleted`, `taskFailed`,
      *                     `childWorkflowInstanceCreated`, `timerCreated`, `timerFired`, `eventRaised`,

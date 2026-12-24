@@ -13,6 +13,8 @@ use Dapr\Client\Internal\AlphaResponse;
 final readonly class IndexWriteResult
 {
     /**
+     * @internal
+     *
      * @param string $ack `INDEX_ACK_QUEUED` or `INDEX_ACK_COMPLETED`
      * @param list<FailedItem> $failedItems
      */

@@ -10,6 +10,7 @@ namespace Dapr\Workflow;
  */
 final readonly class FailureDetails
 {
+    /** @internal */
     public function __construct(
         public string $errorType,
         public string $errorMessage,

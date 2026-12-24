@@ -15,7 +15,6 @@ use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\SapiEmitter;
 use Dapr\AppCallback\TopicEvent;
-use Dapr\Client\AppId;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\InvokeHandler;
@@ -26,7 +25,6 @@ use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Consistency\Consistency;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
-use Dapr\PubSub\Topic;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\StateItem;
 use Dapr\State\StateManager;
@@ -300,16 +298,16 @@ $routes = [
 
         return report($tests);
     },
-    'GET /test/state' => static function () use ($stateManager): array {
+    'GET /test/state' => static function () use ($stateHandler): array {
         $tests = [];
         $key = 'test-key-' . uniqid('', true);
 
-        $stateManager->save('statestore', new StateItem($key, 'hello'));
-        $item = $stateManager->get('statestore', $key);
+        $stateHandler->save('statestore', new StateItem($key, 'hello'));
+        $item = $stateHandler->get('statestore', $key);
         $tests[] = assert_test('save/get', $item->value === 'hello', "Expected 'hello', got '{$item->value}'");
 
-        $stateManager->deleteKeys('statestore', [$key]);
-        $item = $stateManager->get('statestore', $key);
+        $stateHandler->delete('statestore', $key);
+        $item = $stateHandler->get('statestore', $key);
         $tests[] = assert_test('delete', $item->value === null, 'State not deleted');
 
         return report($tests);
@@ -363,12 +361,12 @@ $routes = [
 
         return report($tests);
     },
-    'GET /test/pubsub' => static function () use ($pubSubHandler, $logger): array {
+    'GET /test/pubsub' => static function () use ($pubSubHandler): array {
         $tests = [];
         $testId = uniqid('', true);
 
         try {
-            new Topic('pubsub', 'test_topic', $pubSubHandler, $logger)->publish([
+            $pubSubHandler->publish('pubsub', 'test_topic', [
                 'message' => 'hello',
                 'test_id' => $testId,
             ]);
@@ -390,13 +388,12 @@ $routes = [
 
         return report($tests);
     },
-    'GET /test/pubsub/bulk' => static function () use ($pubSubHandler, $logger): array {
+    'GET /test/pubsub/bulk' => static function () use ($pubSubHandler): array {
         $tests = [];
         $testId = uniqid('', true);
 
-        $topic = new Topic('pubsub', 'test_bulk_topic', $pubSubHandler, $logger);
         foreach ([1, 2, 3] as $number) {
-            $topic->publish(['message' => "bulk-{$number}", 'test_id' => $testId]);
+            $pubSubHandler->publish('pubsub', 'test_bulk_topic', ['message' => "bulk-{$number}", 'test_id' => $testId]);
         }
 
         // One deadline for all three entries, so a missing delivery costs 15 seconds, not 45.
@@ -474,7 +471,7 @@ $routes = [
     'GET /test/invoke' => static function () use ($invokeHandler): array {
         $tests = [];
 
-        $response = $invokeHandler->invokeMethod('POST', new AppId('dev'), 'say_something', ['message' => 'hello']);
+        $response = $invokeHandler->invokeMethod('dev', 'say_something', ['message' => 'hello']);
         $body = json_decode((string) $response->getBody()->getContents(), true);
         $tests[] = assert_test(
             'invoke_say_something',
@@ -482,7 +479,7 @@ $routes = [
             "Expected echo 'hello', got '" . ($body['echo'] ?? '') . "'",
         );
 
-        $response = $invokeHandler->invokeMethod('POST', new AppId('dev'), 'test_json', ['value' => 42]);
+        $response = $invokeHandler->invokeMethod('dev', 'test_json', ['value' => 42]);
         $body = json_decode((string) $response->getBody()->getContents(), true);
         $tests[] = assert_test(
             'invoke_test_json',
@@ -572,7 +569,7 @@ $routes = [
 
         foreach ($testRoutes as $route) {
             try {
-                $response = $invokeHandler->invokeMethod('GET', new AppId('dev'), $route);
+                $response = $invokeHandler->invokeMethod('dev', $route, httpMethod: 'GET');
                 $results[$route] = json_decode((string) $response->getBody()->getContents(), true);
             } catch (\Throwable $e) {
                 $results[$route] = ['passed' => false, 'error' => $e->getMessage()];

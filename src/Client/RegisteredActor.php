@@ -9,6 +9,7 @@ namespace Dapr\Client;
  */
 final readonly class RegisteredActor
 {
+    /** @internal */
     public function __construct(
         public string $type,
         /** Number of active actors. */

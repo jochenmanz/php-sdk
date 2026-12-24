@@ -12,6 +12,8 @@ use Dapr\Helpers\Internal\JsonHelper;
 final readonly class RecordedRequest
 {
     /**
+     * @internal
+     *
      * @param string $path percent-encoded API path as sent (e.g., `/v1.0/invoke/orders/method/create`)
      * @param array<array-key, mixed> $query
      * @param array<string, string> $headers keyed by lowercased header name

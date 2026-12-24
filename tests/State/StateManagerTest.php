@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Tests\State;
 
 use Dapr\Consistency\Consistency;
-use Dapr\Exceptions\DeleteStateFailure;
-use Dapr\Exceptions\SaveStateFailure;
-use Dapr\Exceptions\StaleObjectEtags;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\StateItem;
 use Dapr\State\StateManager;
@@ -80,37 +79,6 @@ final class StateManagerTest extends DaprTests
         );
     }
 
-    public function testLoadState()
-    {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(200, headers: ['Etag' => ['abc']], body: '"data"'),
-                new Response(204, body: '1')
-            ]
-        );
-        $handler = $this->getNewStateHandler($stack->client);
-        $stateManager = new StateManager($handler);
-        $data = $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
-        $this->assertEquals(
-            new StateItem('a-key', 'data', null, 'abc', ['test' => 'meta']),
-            $data
-        );
-        $request = $stack->history[0]['request'];
-        $this->assertRequestQueryString('metadata.test=meta', $request);
-        $this->assertRequestMethod('GET', $request);
-        $this->assertRequestUri('/v1.0/state/store/a-key', $request);
-        $this->assertRequestBody('', $request);
-
-        $this->assertEquals(
-            new StateItem('a-key', 1, null, null, ['test' => 'meta']),
-            $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
-        );
-        $request = $stack->history[1]['request'];
-        $this->assertRequestQueryString('metadata.test=meta', $request);
-        $this->assertRequestUri('/v1.0/state/store/a-key', $request);
-        $this->assertRequestBody('', $request);
-    }
-
     public function testSaveObject()
     {
         $state = $this->resolve(TestState::class);
@@ -169,42 +137,6 @@ final class StateManagerTest extends DaprTests
                         'key' => 'complex',
                         'value' => null,
                         'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
-                    ],
-                ]
-            ),
-            $request
-        );
-    }
-
-    public function testSaveSendsTheStateItem()
-    {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(200)
-            ]
-        );
-        $handler = $this->getNewStateHandler($stack->client);
-        $stateManager = new StateManager($handler);
-        $stateManager->save(
-            'store',
-            new StateItem('a-key', 'a-value', Consistency::StrongLastWrite, '123', ['ok' => 'test'])
-        );
-        $request = $stack->history[0]['request'];
-        $this->assertRequestUri('/v1.0/state/store', $request);
-        $this->assertRequestBody(
-            json_encode(
-                [
-                    [
-                        'key' => 'a-key',
-                        'value' => 'a-value',
-                        'etag' => '123',
-                        'options' => [
-                            'consistency' => 'strong',
-                            'concurrency' => 'first-write',
-                        ],
-                        'metadata' => [
-                            'ok' => 'test',
-                        ],
                     ],
                 ]
             ),
@@ -275,10 +207,9 @@ final class StateManagerTest extends DaprTests
 
         self::assertSame('loaded', $object->value);
         self::assertSame('global', $object::$shared);
-        self::assertSame(['prefix-value'], array_column(json_decode(
+        self::assertSame(['prefix-value' => 'tag'], array_column(json_decode(
             (string) $stack->history[1]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR,
-        ), 'key'));
-        self::assertSame(['value' => 'tag'], $manager->getEtagsForObject($object));
+        ), 'etag', 'key'));
     }
 
     public function testAnEtagIsOnlySentForTheKeyItWasLoadedFrom(): void
@@ -310,6 +241,7 @@ final class StateManagerTest extends DaprTests
         $stack = $this->getHttpClientStack([
             new Response(200, body: '[{"key":"with_initial","data":"previous","etag":"old-tag"}]'),
             new Response(200, body: '[{"key":"with_initial","data":"fresh","etag":"new-tag"},{"key":"without_initial","error":"unavailable"}]'),
+            new Response(204),
         ]);
         $manager = new StateManager($this->getNewStateHandler($stack->client));
         $state = $this->resolve(TestState::class);
@@ -323,17 +255,8 @@ final class StateManagerTest extends DaprTests
         }
 
         self::assertSame('previous', $state->with_initial);
-        self::assertSame(['with_initial' => 'old-tag'], $manager->getEtagsForObject($state));
-    }
-
-    public function testStateManagerSaveStateWithoutEtag(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
-
-        $stateManager->save('store', new StateItem('key', 'value'));
-
-        $this->assertRequestBody(json_encode([['key' => 'key', 'value' => 'value']]), $stack->history[0]['request']);
+        $manager->saveObject($state);
+        self::assertStringContainsString('"etag":"old-tag"', (string) $stack->history[2]['request']->getBody());
     }
 
     public function testStateStoreAttributeIsInherited(): void
@@ -346,32 +269,12 @@ final class StateManagerTest extends DaprTests
         $this->assertRequestUri('/v1.0/state/store/bulk', $stack->history[0]['request']);
     }
 
-    public function testSaveStateWithStaleEtagThrows(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(409)]);
-        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
-
-        $this->expectException(SaveStateFailure::class);
-        $this->expectExceptionMessage("State 'key' in store 'store' changed since it was read");
-        $stateManager->save('store', new StateItem('key', 'value', etag: 'stale'));
-    }
-
-    public function testDeleteKeysThrowsWhenPersistenceFails(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204), new Response(500)]);
-        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
-
-        $this->expectException(DeleteStateFailure::class);
-        $this->expectExceptionMessage("'second'");
-        $stateManager->deleteKeys('store', ['first', 'second', 'third']);
-    }
-
     public function testSaveObjectThrowsWhenBulkSaveFails(): void
     {
         $stack = $this->getHttpClientStack([new Response(500)]);
         $stateManager = new StateManager($this->getNewStateHandler($stack->client));
 
-        $this->expectException(SaveStateFailure::class);
+        $this->expectException(DaprException::class);
         $stateManager->saveObject($this->resolve(TestState::class));
     }
 
@@ -437,6 +340,7 @@ final class StateManagerTest extends DaprTests
             new Response(200, body: json_encode([
                 ['key' => 'optional', 'data' => null, 'etag' => 'null-etag'],
             ])),
+            new Response(204),
         ]);
         $stateManager = new StateManager($this->getNewStateHandler($stack->client));
         $state = $this->make(\Dapr\Tests\Fixtures\TypedTestState::class);
@@ -444,7 +348,8 @@ final class StateManagerTest extends DaprTests
         $stateManager->loadObject($state);
 
         self::assertNull($state->optional);
-        self::assertSame('null-etag', $stateManager->getEtagsForObject($state)['optional']);
+        $stateManager->saveObject($state);
+        self::assertStringContainsString('"etag":"null-etag"', (string) $stack->history[1]['request']->getBody());
     }
 
     public function testSecondFirstWriteSaveFailsFastWithoutARequest(): void
@@ -456,8 +361,7 @@ final class StateManagerTest extends DaprTests
         try {
             $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
             self::fail('The ETags were spent by the first save');
-        } catch (StaleObjectEtags $stale) {
-            self::assertInstanceOf(SaveStateFailure::class, $stale, 'existing catch blocks still match');
+        } catch (IllegalStateTransition $stale) {
             self::assertStringContainsString('loadObject()', $stale->getMessage());
         }
 
@@ -501,7 +405,7 @@ final class StateManagerTest extends DaprTests
         try {
             $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
             self::fail('The sidecar rejected the save');
-        } catch (SaveStateFailure) {
+        } catch (DaprException) {
         }
         $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
 

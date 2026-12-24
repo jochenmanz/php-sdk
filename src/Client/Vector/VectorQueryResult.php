@@ -8,7 +8,11 @@ use Dapr\Client\Internal\AlphaResponse;
 
 final readonly class VectorQueryResult
 {
-    /** @param list<VectorMatch> $matches */
+    /**
+     * @internal
+     *
+     * @param list<VectorMatch> $matches
+     */
     public function __construct(
         public array $matches,
         public string $metric,

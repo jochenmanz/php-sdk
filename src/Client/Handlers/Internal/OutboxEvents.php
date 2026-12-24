@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers\Internal;
 
-use Dapr\Client\DeleteTransactionRequest;
-use Dapr\Client\UpsertTransactionRequest;
+use Dapr\Client\StateTransactionRequest;
 
 /**
  * Puts the events for Dapr's outbox where Dapr handles them correctly: directly before the upsert of the same key.
  *
  * Dapr 1.19 removes the events from the list while it iterates over it, and so skips the operation that follows an event. In
  * any other order it may crash, or store an event and publish the full value in its place.
- *
- * @phpstan-type Operation DeleteTransactionRequest|UpsertTransactionRequest
  *
  * @internal
  */
@@ -25,9 +22,9 @@ final class OutboxEvents
     private function __construct() {}
 
     /**
-     * @param list<Operation> $operations
+     * @param list<StateTransactionRequest> $operations
      *
-     * @return list<Operation>
+     * @return list<StateTransactionRequest>
      *
      * @throws \InvalidArgumentException when an event belongs to no upsert, or a key has two events
      */
@@ -47,7 +44,7 @@ final class OutboxEvents
             if (self::isEvent($operation)) {
                 continue;
             }
-            if ($operation instanceof UpsertTransactionRequest && array_key_exists($operation->key, $events)) {
+            if ($operation->operation === 'upsert' && array_key_exists($operation->key, $events)) {
                 $arranged[] = $events[$operation->key];
                 unset($events[$operation->key]);
             }
@@ -63,9 +60,15 @@ final class OutboxEvents
         return $arranged;
     }
 
-    private static function isEvent(DeleteTransactionRequest|UpsertTransactionRequest $operation): bool
+    private static function isEvent(StateTransactionRequest $operation): bool
     {
-        return $operation instanceof UpsertTransactionRequest
-        && in_array(strtolower(trim((string) ($operation->metadata['outbox.projection'] ?? ''))), self::TRUTHY, true);
+        return (
+            $operation->operation === 'upsert'
+            && in_array(
+                strtolower(trim((string) ($operation->metadata['outbox.projection'] ?? ''))),
+                self::TRUTHY,
+                true,
+            )
+        );
     }
 }

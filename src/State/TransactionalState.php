@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\State;
 
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Exceptions\StateAlreadyCommitted;
-use Dapr\Exceptions\TransactionNotBegun;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Internal\DeclaredStore;
 use Dapr\State\Internal\TransactionOperations;
@@ -36,7 +34,7 @@ abstract class TransactionalState
      *
      * Calling it again while open or committed reloads all keys and discards any pending operations.
      *
-     * @throws TransactionNotBegun if a property was assigned before the first `begin()` (such writes bypass change
+     * @throws IllegalStateTransition if a property was assigned before the first `begin()` (such writes bypass change
      *                             tracking and would never be persisted)
      *
      * @param array<string, string|int|float|bool>|null $metadata
@@ -140,7 +138,7 @@ abstract class TransactionalState
     {
         $written = DeclaredProperties::written($this, $this->reflectionClass);
         if ($written !== []) {
-            throw new TransactionNotBegun(
+            throw new IllegalStateTransition(
                 static::class . ' was written before begin(), which would never be persisted: '
                     . implode(', ', $written),
             );
@@ -148,26 +146,25 @@ abstract class TransactionalState
     }
 
     /**
-     * @throws StateAlreadyCommitted After commit()
-     * @throws TransactionNotBegun Before begin()
+     * @throws IllegalStateTransition before `begin()`, after `commit()` and while either of them runs
      */
     private function assertWritable(string $trigger): void
     {
         match ($this->phase) {
             TransactionPhase::Open, TransactionPhase::Hydrating => null,
             TransactionPhase::Loading => throw IllegalStateTransition::of($this, $this->phase, $trigger),
-            TransactionPhase::New => throw new TransactionNotBegun(
+            TransactionPhase::New => throw new IllegalStateTransition(
                 "Cannot {$trigger} on " . static::class . ' before begin()',
             ),
-            TransactionPhase::Committed => $this->rejectCommitted(),
+            TransactionPhase::Committed => $this->rejectCommitted($trigger),
             TransactionPhase::Committing => throw IllegalStateTransition::of($this, $this->phase, $trigger),
         };
     }
 
-    private function rejectCommitted(): never
+    private function rejectCommitted(string $trigger): never
     {
         $this->logger->critical('Attempted to modify state after transaction is committed!');
-        throw new StateAlreadyCommitted();
+        throw IllegalStateTransition::of($this, $this->phase, $trigger);
     }
 
     public function __isset(string $key): bool

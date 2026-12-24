@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Client\BindingRequest;
 use Dapr\Client\BindingResponse;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\Transport\SidecarTransport;
@@ -27,6 +26,9 @@ final class BindingHandler
      *
      * @template T of object
      *
+     * @param string $operation operation of the component, such as `create`, `get` or `list`
+     * @param array<string, string|int|float|bool> $metadata settings of the operation, sent as strings (`true` becomes
+     *                                                       `'true'`)
      * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the response. `mixed` gives decoded
      *        JSON, or the body as a string when it is not JSON. An empty body gives `null`.
      *
@@ -34,18 +36,23 @@ final class BindingHandler
      *
      * @throws \InvalidArgumentException when the response does not fit `$as`
      */
-    public function send(BindingRequest $bindingRequest, string $as = 'mixed'): BindingResponse
-    {
+    public function send(
+        string $bindingName,
+        string $operation,
+        ?string $data = null,
+        array $metadata = [],
+        string $as = 'mixed',
+    ): BindingResponse {
         $response = Await::response(
             $this->transport,
             'PUT',
-            '/v1.0/bindings/' . PathSegment::encode($bindingRequest->bindingName, 'bindingName'),
+            '/v1.0/bindings/' . PathSegment::encode($bindingName, 'bindingName'),
             [
                 'body' => JsonHelper::encode([
-                    'data' => $bindingRequest->data,
+                    'data' => $data,
                     // Sidecar expects metadata as a string map; object cast ensures empty maps encode as `{}`.
-                    'metadata' => MetadataValue::map($bindingRequest->metadata),
-                    'operation' => $bindingRequest->operation,
+                    'metadata' => MetadataValue::map($metadata),
+                    'operation' => $operation,
                 ]),
             ],
         );
@@ -53,15 +60,11 @@ final class BindingHandler
         $contentType = strtolower($response->getHeaderLine('Content-Type'));
 
         // Empty responses (204 or empty 200) yield null; non-JSON payloads are returned verbatim.
-        return new BindingResponse(
-            $bindingRequest,
-            Hydrator::hydrate($as, match (true) {
-                $body === '' => null,
-                $contentType !== '' && !str_contains($contentType, 'json') => $body,
-                default => self::decoded($body),
-            }),
-            $response->getHeaders(),
-        );
+        return new BindingResponse(Hydrator::hydrate($as, match (true) {
+            $body === '' => null,
+            $contentType !== '' && !str_contains($contentType, 'json') => $body,
+            default => self::decoded($body),
+        }), $response->getHeaders());
     }
 
     /**

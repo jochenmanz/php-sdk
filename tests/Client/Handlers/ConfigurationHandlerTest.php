@@ -111,7 +111,7 @@ class ConfigurationHandlerTest extends DaprTests
         ]);
         $handler = $this->getNewConfigurationHandler($stack->client);
 
-        $subscription = $handler->register('team/config', ['flag a', 'b'], ['zone' => 'west']);
+        $subscription = $handler->subscribe('team/config', ['flag a', 'b'], ['zone' => 'west']);
 
         self::assertEquals(new ConfigurationSubscription('team/config', 'sub-1'), $subscription);
         $request = $stack->history[0]['request'];
@@ -125,7 +125,7 @@ class ConfigurationHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: '{"id":"sub-2"}')]);
         $handler = $this->getNewConfigurationHandler($stack->client);
 
-        $subscription = $handler->register('config');
+        $subscription = $handler->subscribe('config');
 
         self::assertSame('sub-2', $subscription->id);
         self::assertSame('config', $subscription->storeName);
@@ -148,7 +148,7 @@ class ConfigurationHandlerTest extends DaprTests
         $handler = $this->getNewConfigurationHandler($stack->client);
 
         try {
-            $handler->register('config', ['a']);
+            $handler->subscribe('config', ['a']);
             self::fail('Expected missing subscription ID to fail');
         } catch (DaprException $e) {
             self::assertSame(200, $e->getStatusCode());
@@ -163,7 +163,7 @@ class ConfigurationHandlerTest extends DaprTests
         $handler = $this->getNewConfigurationHandler($stack->client);
 
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
-        $handler->register('config');
+        $handler->subscribe('config');
     }
 
     public function testARejectedRegistrationRaisesTheSidecarError(): void
@@ -174,7 +174,7 @@ class ConfigurationHandlerTest extends DaprTests
         $handler = $this->getNewConfigurationHandler($stack->client);
 
         try {
-            $handler->register('config', ['a']);
+            $handler->subscribe('config', ['a']);
             self::fail('Expected sidecar error to throw');
         } catch (DaprException $e) {
             self::assertSame('ERR_APP_CHANNEL_NIL', $e->getDaprErrorCode());

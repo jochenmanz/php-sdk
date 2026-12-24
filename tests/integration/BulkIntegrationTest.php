@@ -37,7 +37,7 @@ class BulkIntegrationTest extends TestCase
             // The worker reports both of its subscriptions once the sidecar has accepted them
             fgets($pipes[2]);
             fgets($pipes[2]);
-            self::assertFalse($this->client->pubsub->publishBulk('pubsub', $topic, [['id' => 1], ['id' => 2]])->hasFailedMessages());
+            self::assertSame([], $this->client->pubsub->publishBulk('pubsub', $topic, [['id' => 1], ['id' => 2]])->failedMessages);
 
             for ($try = 0; count($lines = file($seen, FILE_IGNORE_NEW_LINES)) < 2 && $try < 400; $try++) {
                 usleep(50_000);

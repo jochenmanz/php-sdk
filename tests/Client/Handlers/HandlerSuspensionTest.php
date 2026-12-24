@@ -7,7 +7,6 @@ namespace Dapr\Tests\Client\Handlers;
 use Closure;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
-use Dapr\Client\BindingRequest;
 use Dapr\Client\Conversation\ConversationMessage;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BinaryStoreHandler;
@@ -44,7 +43,7 @@ final class HandlerSuspensionTest extends TestCase
         yield 'binding' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new BindingHandler(
                 $sidecar,
-            )->send(new BindingRequest('queue', 'create', 'data')),
+            )->send('queue', 'create', 'data'),
         ];
         yield 'metadata get' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new MetadataHandler($sidecar)->get(),
@@ -79,8 +78,7 @@ final class HandlerSuspensionTest extends TestCase
         ];
         yield 'invoke method' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new InvokeHandler($sidecar)->invokeMethod(
-                'GET',
-                new \Dapr\Client\AppId('orders'),
+                'orders',
                 'status',
             ),
         ];
@@ -234,7 +232,7 @@ final class HandlerSuspensionTest extends TestCase
         yield 'configuration register' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new ConfigurationHandler(
                 $sidecar,
-            )->register('config', ['key']),
+            )->subscribe('config', ['key']),
         ];
         yield 'configuration unsubscribe' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new ConfigurationHandler(

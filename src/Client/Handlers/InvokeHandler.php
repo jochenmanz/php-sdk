@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Client\AppId;
-use Dapr\Client\HttpMethod;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Internal\Transport\SidecarTransport;
@@ -34,7 +32,7 @@ final class InvokeHandler
      *
      * @template T of object
      *
-     * @param AppId|string $appId target app ID, or an {@see AppId} with a namespace
+     * @param string $appId target app ID, followed by `.` and the namespace for an app in another one
      * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the response. `mixed` gives decoded
      *        JSON, or the body as a string when it is not JSON. An empty body gives `null`.
      * @param array<string, string|non-empty-array<array-key, string>> $headers
@@ -48,15 +46,15 @@ final class InvokeHandler
      */
     // @mago-expect lint:excessive-parameter-list — target, body, and request options (all optional except target/method)
     public function invoke(
-        AppId|string $appId,
+        string $appId,
         string $methodName,
         mixed $data = null,
-        HttpMethod|string $httpMethod = HttpMethod::Post,
+        string $httpMethod = 'POST',
         string $as = 'mixed',
         array $headers = [],
         array $query = [],
     ): mixed {
-        $response = $this->invokeMethod($httpMethod, $appId, $methodName, $data, $headers, $query);
+        $response = $this->invokeMethod($appId, $methodName, $data, $httpMethod, $headers, $query);
         $body = (string) $response->getBody();
         $contentType = strtolower($response->getHeaderLine('Content-Type'));
 
@@ -75,7 +73,7 @@ final class InvokeHandler
      * the entire `Concurrent::all()` group until the request body is sent.
      * `$contentType` overrides any `Content-Type` in `$headers`.
      *
-     * @param AppId|string $appId target app ID, or an {@see AppId} with a namespace
+     * @param string $appId target app ID, followed by `.` and the namespace for an app in another one
      * @param array<string, string|non-empty-array<array-key, string>> $headers HTTP headers forwarded to the target app
      * @param array<string, string|list<string>> $query
      *
@@ -83,10 +81,10 @@ final class InvokeHandler
      */
     // @mago-expect lint:excessive-parameter-list — mirrors HTTP request fields: method, target, body, headers, query, type
     public function invokeMethod(
-        HttpMethod|string $httpMethod,
-        AppId|string $appId,
+        string $appId,
         string $methodName,
         mixed $data = null,
+        string $httpMethod = 'POST',
         array $headers = [],
         array $query = [],
         ?string $contentType = null,
@@ -101,12 +99,12 @@ final class InvokeHandler
         if ($query !== []) {
             $options['query'] = $query;
         }
-        $appId = PathSegment::encode(is_string($appId) ? $appId : $appId->getAddress(), 'appId');
+        $appId = PathSegment::encode($appId, 'appId');
         $methodName = PathSegment::encodePath($methodName, 'methodName');
 
         $request = TracedCall::send(
             $this->transport,
-            $httpMethod instanceof HttpMethod ? $httpMethod->value : strtoupper($httpMethod),
+            strtoupper($httpMethod),
             "/v1.0/invoke/{$appId}/method/{$methodName}",
             $options,
         );

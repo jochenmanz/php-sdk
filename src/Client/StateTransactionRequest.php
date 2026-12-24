@@ -10,37 +10,51 @@ use Dapr\Helpers\Internal\MetadataValue;
 /**
  * One operation of {@see \Dapr\Client\Handlers\StateHandler::transaction()}.
  */
-abstract class StateTransactionRequest
+final readonly class StateTransactionRequest
 {
+    // @mago-expect lint:excessive-parameter-list — the fields of one operation
     /**
+     * @param 'upsert'|'delete' $operation
+     * @param array<string, string|int|float|bool> $metadata
+     */
+    private function __construct(
+        /** @internal */
+        public string $operation,
+        /** @internal */
+        public string $key,
+        private mixed $value,
+        /** @internal */
+        public ?string $etag,
+        /** @internal */
+        public array $metadata,
+        private ?Consistency $consistency,
+    ) {}
+
+    /**
+     * @param string|null $etag applies the operation only while the stored value still has this ETag
      * @param array<string, string|int|float|bool> $metadata
      */
     public static function upsert(
         string $key,
         mixed $value,
+        ?Consistency $consistency = null,
         ?string $etag = null,
         array $metadata = [],
-        ?Consistency $consistency = null,
-    ): UpsertTransactionRequest {
-        return new UpsertTransactionRequest(
-            key: $key,
-            value: $value,
-            etag: $etag,
-            metadata: $metadata,
-            consistency: $consistency,
-        );
+    ): self {
+        return new self('upsert', $key, $value, $etag === '' ? null : $etag, $metadata, $consistency);
     }
 
     /**
+     * @param string|null $etag applies the operation only while the stored value still has this ETag
      * @param array<string, string|int|float|bool> $metadata
      */
     public static function delete(
         string $key,
+        ?Consistency $consistency = null,
         ?string $etag = null,
         array $metadata = [],
-        ?Consistency $consistency = null,
-    ): DeleteTransactionRequest {
-        return new DeleteTransactionRequest(key: $key, etag: $etag, metadata: $metadata, consistency: $consistency);
+    ): self {
+        return new self('delete', $key, null, $etag === '' ? null : $etag, $metadata, $consistency);
     }
 
     /**
@@ -50,37 +64,42 @@ abstract class StateTransactionRequest
      *
      * @param mixed $data JSON-encodable
      */
-    public static function outboxEvent(string $key, mixed $data): UpsertTransactionRequest
+    public static function outboxEvent(string $key, mixed $data): self
     {
-        return new UpsertTransactionRequest(
-            key: $key,
-            value: $data,
-            // Without the content type, Dapr publishes its own text form of the data instead of JSON.
-            metadata: ['outbox.projection' => 'true', 'contentType' => 'application/json'],
-        );
+        // Without the content type, Dapr publishes its own text form of the data instead of JSON.
+        return self::upsert($key, $data, metadata: [
+            'outbox.projection' => 'true',
+            'contentType' => 'application/json',
+        ]);
     }
 
     /**
-     * Optional request fields omitted when unset. An ETag enforces `first-write`; without one, any requested
-     * consistency is sent with `last-write` because some stores treat `first-write` without an ETag as insert-only.
+     * An ETag enforces `first-write`; without one, any requested consistency is sent with `last-write` because some
+     * stores treat `first-write` without an ETag as insert-only.
      *
-     * @param array<string, string|int|float|bool> $metadata
+     * @return array{operation: string, request: array<string, mixed>}
      *
-     * @return array<string, mixed>
+     * @internal the operation as the transaction API reads it
      */
-    protected static function optionalFields(?string $etag, array $metadata, ?Consistency $consistency): array
+    public function toArray(): array
     {
-        $fields = $etag === null ? [] : ['etag' => $etag];
-        if ($metadata !== []) {
-            $fields['metadata'] = MetadataValue::map($metadata);
+        $request = ['key' => $this->key];
+        if ($this->operation === 'upsert') {
+            $request['value'] = $this->value;
         }
-        if ($etag !== null || $consistency !== null) {
-            $fields['options'] = [
-                'consistency' => ($consistency ?? Consistency::EventualFirstWrite)->consistency(),
-                'concurrency' => $etag === null ? 'last-write' : 'first-write',
+        if ($this->etag !== null) {
+            $request['etag'] = $this->etag;
+        }
+        if ($this->metadata !== []) {
+            $request['metadata'] = MetadataValue::map($this->metadata);
+        }
+        if ($this->etag !== null || $this->consistency !== null) {
+            $request['options'] = [
+                'consistency' => ($this->consistency ?? Consistency::EventualFirstWrite)->consistency(),
+                'concurrency' => $this->etag === null ? 'last-write' : 'first-write',
             ];
         }
 
-        return $fields;
+        return ['operation' => $this->operation, 'request' => $request];
     }
 }

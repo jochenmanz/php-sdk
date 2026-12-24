@@ -35,7 +35,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   calling task. Do not process responses in promise callbacks or split the request into a private twin; add a private
   method only for what several operations share. Use `Await::on($promise, $this->transport)` where the promise itself is
   needed: several requests at once (`StateHandler::delete()`), or one that is inspected after a cancellation
-  (`ConfigurationHandler::register()`). Both are generic, so results need no `@var` cast or `@mago-expect`.
+  (`ConfigurationHandler::subscribe()`). Both are generic, so results need no `@var` cast or `@mago-expect`.
 - **Concurrency.** `Await` suspends the calling task inside `Concurrent::all()` when the transport is a
   `PollableTransport` that reports `isPolled()`, and waits (blocks) otherwise. `Concurrency\Internal\Scheduler` (one per
   process) polls every `Ticker` without waiting. When no task can go on, `IdleWait` sleeps in the one `NetworkTicker` that has
@@ -290,10 +290,9 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
 
 ### State Management
 ```php
-$stateManager = new StateManager($client->state);
-$stateManager->save('store', new StateItem('key', $value, $consistency));
-$item = $stateManager->get('store', 'key');
-$value = $item->value;
+$client->state->save('store', new StateItem('key', $value));
+$item = $client->state->get('store', 'key');
+$client->state->save('store', $item->withValue($newValue)); // sends the ETag
 ```
 
 ## Version Requirements

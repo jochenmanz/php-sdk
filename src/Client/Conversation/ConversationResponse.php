@@ -7,6 +7,8 @@ namespace Dapr\Client\Conversation;
 final readonly class ConversationResponse
 {
     /**
+     * @internal
+     *
      * @param list<ConversationChoice> $choices
      * @param array<array-key, mixed> $raw
      */

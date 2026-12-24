@@ -6,7 +6,6 @@ namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Actors\ActorReference;
-use Dapr\Client\BindingRequest;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
@@ -37,7 +36,7 @@ class HandlerResponseTypeTest extends DaprTests
             $actor->invoke('POST', $reference, 'method', as: \DateTimeImmutable::class),
             $actor->getState($reference, 'key', \DateTimeImmutable::class),
             (new BindingHandler($stack->client))
-                ->send(new BindingRequest('binding', 'get'), \DateTimeImmutable::class)->data,
+                ->send('binding', 'get', as: \DateTimeImmutable::class)->data,
         ];
         foreach ($results as $result) {
             self::assertEquals(new \DateTimeImmutable($date), $result);
@@ -93,8 +92,8 @@ class HandlerResponseTypeTest extends DaprTests
         $handler = new BindingHandler($stack->client);
 
         $result = $handler->send(
-            new BindingRequest('binding', 'get'),
-            HandlerResponseDto::class,
+            'binding', 'get',
+            as: HandlerResponseDto::class,
         );
 
         self::assertInstanceOf(HandlerResponseDto::class, $result->data);

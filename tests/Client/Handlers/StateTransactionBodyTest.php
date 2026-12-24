@@ -72,7 +72,7 @@ class StateTransactionBodyTest extends DaprTests
             ]],
         ];
         yield 'delete with everything' => [
-            [StateTransactionRequest::delete('k', '3', ['partitionKey' => 'p'], $strong)],
+            [StateTransactionRequest::delete('k', $strong, '3', ['partitionKey' => 'p'])],
             [
                 [
                     'operation' => 'delete',
@@ -121,7 +121,7 @@ class StateTransactionBodyTest extends DaprTests
             ]],
         ];
         yield 'upsert with everything' => [
-            [StateTransactionRequest::upsert('k', ['a' => 1], '9', ['m' => 'x'], Consistency::StrongLastWrite)],
+            [StateTransactionRequest::upsert('k', ['a' => 1], Consistency::StrongLastWrite, '9', ['m' => 'x'])],
             [
                 [
                     'operation' => 'upsert',

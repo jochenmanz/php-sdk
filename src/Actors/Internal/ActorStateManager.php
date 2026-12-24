@@ -9,9 +9,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\ObjectFactory;
-use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\ObjectCreationFailed;
-use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Exceptions\TaskCancelled;
 use Psr\Log\LoggerInterface;
 
@@ -72,11 +70,7 @@ final readonly class ActorStateManager
      */
     public function commit(array $states): bool
     {
-        try {
-            return ActorState::saveBatch($states);
-        } catch (DaprException $e) {
-            throw new SaveStateFailure('Failed to commit actor state', previous: $e);
-        }
+        return ActorState::saveBatch($states);
     }
 
     /**

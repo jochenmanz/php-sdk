@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Client\DeleteTransactionRequest;
+use Dapr\State\StateItem;
 use Dapr\Client\Handlers\StateHandler;
 use Closure;
 use Dapr\Client\Internal\Transport\PollableTransport;
@@ -74,7 +74,7 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
         $this->conflicting = ['b'];
 
         try {
-            Concurrent::all(static fn() => $state->delete('s', 'a', new DeleteTransactionRequest('b', 'stale')));
+            Concurrent::all(static fn() => $state->delete('s', 'a', new StateItem('b', null, etag: 'stale')));
             self::fail('Conflict must be rethrown');
         } catch (EtagConflict) {
         }
@@ -85,7 +85,7 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
     public function testAnInvalidEtagOnALaterMemberSendsNothing(): void
     {
         try {
-            $this->state()->delete('s', 'a', new DeleteTransactionRequest('b', "bad\r\nvalue"));
+            $this->state()->delete('s', 'a', new StateItem('b', null, etag: "bad\r\nvalue"));
             self::fail('Invalid ETag must be rejected');
         } catch (\InvalidArgumentException) {
         }

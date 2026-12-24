@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Internal\Transport;
 
 use Closure;
-use Dapr\Client\AppId;
 use Dapr\Client\SidecarConfig;
 use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\InvokeHandler;
@@ -201,7 +200,7 @@ final class RealLatencyTest extends TestCase
     {
         yield 'invokeMethod' => [
             static fn(InvokeHandler $invoke, StreamInterface $body): string => $invoke
-                ->invokeMethod('POST', new AppId('app'), 'upload', $body, contentType: 'application/octet-stream')
+                ->invokeMethod('app', 'upload', $body, contentType: 'application/octet-stream')
                 ->getBody()
                 ->getContents(),
         ];

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Testing;
 
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\StateTransactionRequest;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Consistency\Consistency;
@@ -52,7 +51,7 @@ class FakeSidecarTest extends TestCase
             static fn() => $state->save('store', new StateItem('key', 2, etag: 'stale')),
             static fn() => $state->save('store', new StateItem('none', 2, etag: 'stale')),
             static fn() => $state->save('store', new StateItem('key', 2, Consistency::StrongFirstWrite)),
-            static fn() => $state->delete('store', new DeleteTransactionRequest('key', 'stale')),
+            static fn() => $state->delete('store', new StateItem('key', null, etag: 'stale')),
         ] as $write) {
             try {
                 $write();
@@ -101,7 +100,7 @@ class FakeSidecarTest extends TestCase
         $pubsub = $sidecar->client()->pubsub;
         $pubsub->publish('bus', 'orders', ['id' => 1], ['ttlInSeconds' => 5]);
         $pubsub->publish('bus', 'logs', 'plain', contentType: 'text/plain');
-        self::assertFalse($pubsub->publishBulk('bus', 'orders', [['id' => 2], ['id' => 3]])->hasFailedMessages());
+        self::assertSame([], $pubsub->publishBulk('bus', 'orders', [['id' => 2], ['id' => 3]])->failedMessages);
 
         self::assertEquals(
             [
@@ -158,7 +157,7 @@ class FakeSidecarTest extends TestCase
         self::assertSame(['amount' => 5], $invoke->invoke('billing', 'total'));
         self::assertSame(['amount' => 5], $invoke->invoke('billing', 'total'));
         self::assertSame(['id' => 7], $invoke->invoke('billing', 'echo', ['id' => 7]));
-        self::assertSame(302, $invoke->invokeMethod('GET', new \Dapr\Client\AppId('billing'), 'moved')->getStatusCode());
+        self::assertSame(302, $invoke->invokeMethod('billing', 'moved', httpMethod: 'GET')->getStatusCode());
         self::assertSame('/v1.0/invoke/billing/method/echo', $sidecar->requests[2]->path);
 
         try {

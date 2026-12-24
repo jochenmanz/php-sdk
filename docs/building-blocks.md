@@ -29,10 +29,10 @@ response when you need the status or headers:
 $order = $client->invoke->invoke('orders', 'orders/create', ['item' => 'book']); // POST, JSON in and out
 $page = $client->invoke->invoke('orders', 'orders', httpMethod: 'GET', query: ['page' => '2']);
 $response = $client->invoke->invokeMethod(
+    'files.storage', // the app "files" in the namespace "storage"
+    'upload',
+    \GuzzleHttp\Psr7\Utils::streamFor(fopen('report.csv', 'r')), // a stream is sent as is
     httpMethod: 'PUT',
-    appId: new \Dapr\Client\AppId('files', namespace: 'storage'),
-    methodName: 'upload',
-    data: \GuzzleHttp\Psr7\Utils::streamFor(fopen('report.csv', 'r')), // a stream is sent as is
     contentType: 'text/csv',
 );
 ```
@@ -88,7 +88,6 @@ foreach ($client->state->getBulk('statestore', keys: ['a', 'b']) as $key => $ite
 store's version of the value, back with the write:
 
 ```php
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Exceptions\EtagConflict;
 use Dapr\State\StateItem;
 
@@ -98,7 +97,7 @@ try {
 } catch (EtagConflict) {
     // somebody else changed the key: read it again and retry, or give up
 }
-$client->state->delete('statestore', new DeleteTransactionRequest(key: 'stock', etag: $item->etag));
+$client->state->delete('statestore', $item); // deletes the key only if nobody has changed it since you read it
 ```
 
 A store may report a stale ETag in its own way. In a transaction on Redis it arrives as a plain `DaprException` with status
@@ -110,29 +109,25 @@ A write with an ETag always uses first-write. Whether the store distinguishes th
 
 #### Queries
 
-Stores that support queries, such as MongoDB, find values by their fields. `query()` takes a `StateQuery`, or the query as an
-array in Dapr's own format:
+Stores that support queries, such as MongoDB, find values by their fields. `query()` takes the query as an array in
+[Dapr's format](https://docs.dapr.io/developing-applications/building-blocks/state-management/howto-state-query-api/):
 
 ```php
-use Dapr\Client\SortOrder;
-use Dapr\Client\StateQuery;
-use Dapr\Client\StateQueryFilter;
-use Dapr\Client\StateQueryPagination;
-use Dapr\Client\StateQuerySort;
-
-$page = $client->state->query('statestore', new StateQuery(
-    filter: StateQueryFilter::allOf(
-        StateQueryFilter::equals('status', 'open'),
-        StateQueryFilter::in('customer.state', ['CA', 'WA']),
-    ),
-    sort: [new StateQuerySort('placedAt', SortOrder::Descending)],
-    page: new StateQueryPagination(limit: 20),
-));
+$page = $client->state->query('statestore', [
+    'filter' => ['AND' => [
+        ['EQ' => ['status' => 'open']],
+        ['IN' => ['customer.state' => ['CA', 'WA']]],
+    ]],
+    'sort' => [['key' => 'placedAt', 'order' => 'DESC']],
+    'page' => ['limit' => 20],
+]);
 foreach ($page->results as $result) {
     // $result->key, $result->value (or $result->valueAs(Order::class)), $result->etag, $result->error
 }
-// $page->token, passed to StateQueryPagination, reads the next page
+// 'page' => ['limit' => 20, 'token' => $page->token] reads the next page
 ```
+
+This is an alpha API of Dapr.
 
 ### State objects (`StateManager`)
 
@@ -160,8 +155,9 @@ $stateManager->saveObject($state);
 ```
 
 Every public property is one key. Pass a prefix to keep several objects of a class: `loadObject($state, prefix: 'user-7:')`,
-and the same for `saveObject()`. `saveObject()` sends the ETags that `loadObject()` has read, and throws `SaveStateFailure` when
-another process saved the object in between. Load an object again before you save it a second time, or you get a `StaleObjectEtags`. Pass `Consistency::StrongLastWrite` or `Consistency::EventualLastWrite` to
+and the same for `saveObject()`. `saveObject()` sends the ETags that `loadObject()` has read, and throws `EtagConflict` when
+another process saved the object in between. Load an object again before you save it a second time, or you get an
+`IllegalStateTransition`. Pass `Consistency::StrongLastWrite` or `Consistency::EventualLastWrite` to
 `saveObject()` to overwrite in any case. The same value in the attribute does not switch these checks off.
 
 ### Transactional state
@@ -246,11 +242,8 @@ file, the only key is the name of the secret: `get('file-secrets', 'api-key')['a
 An output binding sends to an outside system:
 
 ```php
-use Dapr\Client\BindingRequest;
-
-$response = $client->binding->send(
-    new BindingRequest('email', 'create', data: 'hello', metadata: ['to' => 'ada@example.com']),
-);
+$response = $client->binding->send('email', 'create', data: 'hello', metadata: ['to' => 'ada@example.com']);
+$response->data; // what the component answered, decoded
 ```
 
 The operation, here `create`, and the metadata depend on the

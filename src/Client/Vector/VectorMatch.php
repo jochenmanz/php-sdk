@@ -8,6 +8,7 @@ use Dapr\Client\Internal\AlphaResponse;
 
 final readonly class VectorMatch
 {
+    /** @internal */
     public function __construct(
         public VectorRecord $record,
         public float $score,

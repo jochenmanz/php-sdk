@@ -83,7 +83,6 @@ final readonly class CacheEnvelope
     {
         if (
             !is_array($payload)
-            || !array_key_exists('value', $payload)
             || array_key_exists('expiration', $payload)
             && $payload['expiration'] !== null
             && !is_int($payload['expiration'])
@@ -94,10 +93,6 @@ final readonly class CacheEnvelope
         $expiration = is_int($payload['expiration'] ?? null) ? $payload['expiration'] : null;
         if ($expiration !== null && $expiration <= time()) {
             return null; // not every store deletes expired keys
-        }
-        if (!array_key_exists('codec', $payload)) {
-            // Unsigned legacy entries without a codec cannot be authenticated; reject when a signing key is set.
-            return $this->serializationKey === null ? ['value' => $payload['value']] : null;
         }
         $serialized = $this->verifiedSerialization($key, $payload, $expiration);
         if ($serialized === null) {
@@ -157,7 +152,7 @@ final readonly class CacheEnvelope
      */
     private function verifiedSerialization(string $key, array $envelope, ?int $expiration): ?string
     {
-        if ($envelope['codec'] !== self::CODEC || !is_string($envelope['value'] ?? null)) {
+        if (($envelope['codec'] ?? null) !== self::CODEC || !is_string($envelope['value'] ?? null)) {
             return null;
         }
         $serialized = base64_decode($envelope['value'], true);

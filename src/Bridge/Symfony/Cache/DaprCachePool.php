@@ -29,6 +29,7 @@ final class DaprCachePool extends AbstractAdapter
     ) {
         parent::__construct();
         $this->envelope = new CacheEnvelope($storeName, $prefix, $serializationKey);
+        $this->enableVersioning();
     }
 
     /**
@@ -55,7 +56,7 @@ final class DaprCachePool extends AbstractAdapter
     }
 
     /**
-     * Dapr cannot list the keys of a store.
+     * Dapr cannot list the keys of a store. The adapter puts a version into every key instead, and clears the pool by changing it.
      */
     #[\Override]
     protected function doClear(string $namespace): bool

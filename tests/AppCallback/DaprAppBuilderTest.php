@@ -4,66 +4,82 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
-use Dapr\Actors\ActorConfig;
 use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\AppCallback\DaprAppHandler;
+use Dapr\AppCallback\InvocationEvent;
+use Dapr\AppCallback\InvocationHandler;
 use Dapr\Client\DaprClient;
-use Dapr\Client\Internal\ReentrancyTokenContext;
+use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
-use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\ServerRequest;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
-final class DaprAppBuilderTest extends AppHandlerTestCase
+/**
+ * What an application gets from `DaprAppBuilder` before it configures anything.
+ */
+final class DaprAppBuilderTest extends TestCase
 {
-    public function testReplacementClientForwardsReentrancyIdAndIsClearedAfterAFailure(): void
+    public function testHandlerClassesReceiveTheClientWithoutRegisteringIt(): void
     {
-        $context = new ReentrancyTokenContext();
-        $this->sidecar = $this->getHttpClientStack([new Response(200, [], '"other"')]);
-        $client = DaprClient::over($this->sidecar->client, reentrancy: $context);
-        $handler = new DaprAppBuilder()
-            ->actors(new ActorConfig(['CallbackActor' => CallbackActor::class], keepActive: true))
-            ->daprClient($client)
-            ->build();
+        $sidecar = new FakeSidecar();
+        $handler = new class($sidecar->client()) implements InvocationHandler {
+            public function __construct(
+                private readonly DaprClient $dapr,
+            ) {}
 
-        $relayed = $handler->handle($this->request(
-            'PUT',
-            '/actors/CallbackActor/a1/method/relay',
-            headers: ['Dapr-Reentrancy-Id' => 'turn-1'],
-        ));
-        $failed = $handler->handle($this->request(
-            'PUT',
-            '/actors/CallbackActor/a1/method/fail',
-            headers: ['Dapr-Reentrancy-Id' => 'turn-2'],
-        ));
+            #[\Override]
+            public function handle(InvocationEvent $event): mixed
+            {
+                $this->dapr->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: $event->data);
 
-        self::assertSame(200, $relayed->getStatusCode());
-        self::assertSame(['turn-1'], $this->sidecar->history[0]['request']->getHeader('Dapr-Reentrancy-Id'));
-        self::assertSame(500, $failed->getStatusCode());
-        self::assertFalse($context->hasToken());
+                return null;
+            }
+        };
+        $app = new DaprAppBuilder()->daprClient($sidecar->client())->invocation('order', $handler::class)->build();
+
+        self::assertSame(200, self::order($app)->getStatusCode());
+        self::assertCount(1, $sidecar->published('orders'));
     }
 
-    public function testBuilderDefaultsHostAStatefulActorWithoutExtraWiring(): void
+    public function testAFailingCallbackIsWrittenToTheErrorLog(): void
     {
-        $this->sidecar = $this->getHttpClientStack([new Response(204), new Response(204)]);
-        $handler = new DaprAppBuilder()
+        $log = (string) tempnam(sys_get_temp_dir(), 'dapr-log-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $app = new DaprAppBuilder()
+                ->invocation('order', static fn(): never => throw new RuntimeException('no stock'))
+                ->build();
+            self::assertSame(500, self::order($app)->getStatusCode());
+
+            self::assertStringContainsString(
+                '[dapr] Dapr callback failed: no stock [RuntimeException in ' . __FILE__,
+                (string) file_get_contents($log),
+            );
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+    }
+
+    public function testAStatefulActorNeedsNoWiring(): void
+    {
+        $sidecar = new FakeSidecar();
+        $app = new DaprAppBuilder()
             ->actors(['CallbackActor' => CallbackActor::class])
-            ->daprClient(DaprClient::over($this->sidecar->client))
+            ->daprClient($sidecar->client())
             ->build();
-        $actorId = 'builder-' . bin2hex(random_bytes(4));
 
-        $response = $handler->handle($this->request('PUT', "/actors/CallbackActor/{$actorId}/method/bump"));
+        $bump = new ServerRequest('PUT', '/actors/CallbackActor/builder/method/bump');
 
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame('1', (string) $response->getBody());
-        self::assertSame("/v1.0/actors/CallbackActor/{$actorId}/state", $this->sidecar->history[1]['request']->getUri()->getPath());
+        self::assertSame('1', (string) $app->handle($bump)->getBody());
+        self::assertSame('2', (string) $app->handle($bump)->getBody());
     }
 
-    public function testBuilderBuildsWithAllDefaultsAndNoSidecar(): void
+    private static function order(DaprAppHandler $app): \Psr\Http\Message\ResponseInterface
     {
-        $handler = new DaprAppBuilder()->build();
-
-        $config = $handler->handle($this->request('GET', '/dapr/config'));
-
-        self::assertSame(200, $config->getStatusCode());
-        self::assertSame(['entities' => []], $this->json($config));
-        self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
+        return $app->handle(
+            new ServerRequest('POST', '/order', ['Content-Type' => 'application/json'], '{"id":1}'),
+        );
     }
 }

@@ -71,6 +71,9 @@ echo $counter->get();
 The proxy takes the type from the name of the interface: `ICounter` and `CounterInterface` both mean `Counter`. Pass another type
 as the third argument.
 
+All apps in the same Dapr namespace share the type names. If two different apps register the type `Counter`, Dapr spreads its actors over
+both, and their state seems to come and go. So give each app names of its own.
+
 Two things have to be in place:
 
 - The state store needs the metadata `actorStateStore: "true"`. The one that `dapr init` creates has it.

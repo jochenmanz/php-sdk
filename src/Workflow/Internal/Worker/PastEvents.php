@@ -62,9 +62,24 @@ final readonly class PastEvents
     private static function size(array $messages): int
     {
         $size = count($messages) * self::EVENT;
-        array_walk_recursive($messages, static function (mixed $value) use (&$size): void {
-            $size += is_string($value) ? strlen($value) : 0;
-        });
+        foreach ($messages as $message) {
+            $size += self::textSize($message);
+        }
+
+        return $size;
+    }
+
+    private static function textSize(array $message): int
+    {
+        $size = 0;
+        // @mago-expect analysis:mixed-assignment — fields have any type
+        foreach ($message as $value) {
+            if (is_string($value)) {
+                $size += strlen($value);
+            } elseif (is_array($value)) {
+                $size += self::textSize($value);
+            }
+        }
 
         return $size;
     }

@@ -100,6 +100,9 @@ final readonly class TaskResolver
      */
     private function leavesOf(ResolvableTask $root): array
     {
+        if (!$root instanceof CompositeTask) {
+            return [$root];
+        }
         /** @var \SplObjectStorage<ResolvableTask, null> $leaves */
         $leaves = new \SplObjectStorage();
         self::collectLeaves($root, $leaves);

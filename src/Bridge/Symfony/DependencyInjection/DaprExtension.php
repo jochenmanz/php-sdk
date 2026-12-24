@@ -10,7 +10,7 @@ use Dapr\Actors\ReentrantConfig;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\Internal\ActorSettings;
 use Dapr\Bridge\Internal\CallbackSettings;
-use Dapr\Bridge\Internal\Psr11HandlerResolver;
+use Dapr\Bridge\Psr11\Internal\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\DependencyInjection\Internal\ActorDependencyReferences;

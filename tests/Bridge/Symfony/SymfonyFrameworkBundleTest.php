@@ -30,7 +30,7 @@ class SymfonyFrameworkBundleTest extends TestCase
         self::$sharedKernel ??= self::bootKernel();
         $this->kernel = self::$sharedKernel;
         foreach (['app.topic_handler', 'app.binding_handler', 'app.job_handler', 'app.any_job_handler'] as $id) {
-            $this->service($id)->received = [];
+            $this->service($id)->events = [];
         }
     }
 
@@ -117,7 +117,7 @@ class SymfonyFrameworkBundleTest extends TestCase
         self::assertSame('{"status":"SUCCESS"}', $response->getContent());
         self::assertSame(
             [[$pubsub, $topic]],
-            array_map(static fn($event): array => [$event->pubsubName, $event->topic], $this->service('app.topic_handler')->received),
+            array_map(static fn($event): array => [$event->pubsubName, $event->topic], $this->service('app.topic_handler')->events),
         );
     }
 
@@ -133,8 +133,8 @@ class SymfonyFrameworkBundleTest extends TestCase
     public function testAPathThatOnlyLooksLikeACallbackReachesNoHandler(string $path): void
     {
         self::assertSame(404, $this->send('POST', $path, self::EVENT, 'application/cloudevents+json')->getStatusCode());
-        self::assertSame([], $this->service('app.topic_handler')->received);
-        self::assertSame([], $this->service('app.any_job_handler')->received);
+        self::assertSame([], $this->service('app.topic_handler')->events);
+        self::assertSame([], $this->service('app.any_job_handler')->events);
     }
 
     public function testOtherPathsAreLeftToTheRoutesOfTheApp(): void
@@ -165,7 +165,7 @@ class SymfonyFrameworkBundleTest extends TestCase
 
         self::assertSame(
             [[$name, '{"tick":1}']],
-            array_map(static fn($event): array => [$event->name, $event->body], $this->service('app.binding_handler')->received),
+            array_map(static fn($event): array => [$event->name, $event->body], $this->service('app.binding_handler')->events),
         );
     }
 
@@ -184,8 +184,8 @@ class SymfonyFrameworkBundleTest extends TestCase
 
         self::assertSame(['"x\/y"', '"x\/y"'], [$method->getContent(), $timer->getContent()]);
         self::assertSame([200, 200], [$reminder->getStatusCode(), $deactivation->getStatusCode()]);
-        self::assertSame(['nightly'], array_column($this->service('app.job_handler')->received, 'name'));
-        self::assertSame(['a/b'], array_column($this->service('app.any_job_handler')->received, 'name'));
+        self::assertSame(['nightly'], array_column($this->service('app.job_handler')->events, 'name'));
+        self::assertSame(['a/b'], array_column($this->service('app.any_job_handler')->events, 'name'));
     }
 
     /** The transport only sends, and its exception would end the worker for the others too. */

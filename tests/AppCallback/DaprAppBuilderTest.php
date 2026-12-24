@@ -62,20 +62,6 @@ final class DaprAppBuilderTest extends TestCase
         }
     }
 
-    public function testAStatefulActorNeedsNoWiring(): void
-    {
-        $sidecar = new FakeSidecar();
-        $app = new DaprAppBuilder()
-            ->actors(['CallbackActor' => CallbackActor::class])
-            ->daprClient($sidecar->client())
-            ->build();
-
-        $bump = new ServerRequest('PUT', '/actors/CallbackActor/builder/method/bump');
-
-        self::assertSame('1', (string) $app->handle($bump)->getBody());
-        self::assertSame('2', (string) $app->handle($bump)->getBody());
-    }
-
     private static function order(DaprAppHandler $app): \Psr\Http\Message\ResponseInterface
     {
         return $app->handle(

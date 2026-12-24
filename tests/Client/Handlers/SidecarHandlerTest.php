@@ -12,7 +12,7 @@ use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Exceptions\TaskCancelled;
-use Dapr\Tests\Fixtures\AppCallback\RecordingLogger;
+use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
 use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Tests\Mocks\VirtualSidecar;
 use GuzzleHttp\Psr7\Response;
@@ -76,7 +76,7 @@ final class SidecarHandlerTest extends TestCase
 
     public function testAFailedShutdownIsLoggedBecausePhpIsEndingToo(): void
     {
-        $logger = new RecordingLogger();
+        $logger = new TopicLogger();
         $transport = new MockTransport([new Response(500, [], '{"errorCode":"ERR","message":"still busy"}')]);
 
         new SidecarHandler($transport, $logger)->createShutdownHandler()();
@@ -100,7 +100,7 @@ final class SidecarHandlerTest extends TestCase
     {
         $sidecar = new VirtualSidecar(['bad' => 3, 'outbound' => 1], ['bad', 'outbound'], defaultLatency: 9);
         Scheduler::get()->attach($sidecar);
-        $logger = new RecordingLogger();
+        $logger = new TopicLogger();
         $thrown = null;
         $started = hrtime(true);
 

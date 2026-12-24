@@ -6,15 +6,11 @@ namespace Dapr\Tests;
 
 use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\ConfigurationHandler;
-use Dapr\Client\Handlers\LockHandler;
-use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use PHPUnit\Framework\TestCase;
-use WeakMap;
 
 abstract class DaprTests extends TestCase
 {
@@ -26,20 +22,6 @@ abstract class DaprTests extends TestCase
     public function assertRequestUri(string $expectedUri, \GuzzleHttp\Psr7\Request $request): void
     {
         $this->assertSame($expectedUri, $request->getUri()->getPath());
-    }
-
-    public function assertRequestQueryString(string $expectedQuery, \GuzzleHttp\Psr7\Request $request): void
-    {
-        $this->assertSame($expectedQuery, $request->getUri()->getQuery());
-    }
-
-    public function assertRequestHasHeaders(array $expectedHeaders, \GuzzleHttp\Psr7\Request $request): void
-    {
-        foreach ($expectedHeaders as $name => $header) {
-            $this->assertTrue($request->hasHeader($name), 'Request is missing header ' . $name);
-            $actual = $request->getHeader($name);
-            $this->assertTrue(in_array($header, $actual, strict: true), "Request missing '{$name}: {$header}', found '{$name}: {$actual[0]}'");
-        }
     }
 
     public function assertRequestBody(string $body, \GuzzleHttp\Psr7\Request $request): void
@@ -58,19 +40,6 @@ abstract class DaprTests extends TestCase
         return $container;
     }
 
-    protected function getLastRequest(MockedHttpClientContainer $stack): \GuzzleHttp\Psr7\Request
-    {
-        static $map = null;
-        if ($map === null) {
-            $map = new WeakMap();
-        }
-        $current = $map[$stack] ?? 0;
-        $request = $stack->history[$current++]['request'];
-        $map[$stack] = $current;
-
-        return $request;
-    }
-
     protected function getNewActorHandler(SidecarTransport $httpClient): ActorHandler
     {
         return new ActorHandler($httpClient, new ReentrancyTokenContext());
@@ -79,40 +48,5 @@ abstract class DaprTests extends TestCase
     protected function getNewStateHandler(SidecarTransport $httpClient): StateHandler
     {
         return new StateHandler($httpClient);
-    }
-
-    protected function getNewPubSubHandler(SidecarTransport $httpClient): \Dapr\Client\Handlers\PubSubHandler
-    {
-        return new \Dapr\Client\Handlers\PubSubHandler($httpClient);
-    }
-
-    protected function getNewSecretsHandler(SidecarTransport $httpClient): \Dapr\Client\Handlers\SecretsHandler
-    {
-        return new \Dapr\Client\Handlers\SecretsHandler($httpClient);
-    }
-
-    protected function getNewWorkflowHandler(SidecarTransport $httpClient): \Dapr\Client\Handlers\WorkflowHandler
-    {
-        return new \Dapr\Client\Handlers\WorkflowHandler($httpClient);
-    }
-
-    protected function getNewSidecarHandler(SidecarTransport $httpClient): \Dapr\Client\Handlers\SidecarHandler
-    {
-        return new \Dapr\Client\Handlers\SidecarHandler($httpClient);
-    }
-
-    protected function getNewConfigurationHandler(SidecarTransport $httpClient): ConfigurationHandler
-    {
-        return new ConfigurationHandler($httpClient);
-    }
-
-    protected function getNewLockHandler(SidecarTransport $httpClient): LockHandler
-    {
-        return new LockHandler($httpClient);
-    }
-
-    protected function getNewMetadataHandler(SidecarTransport $httpClient): MetadataHandler
-    {
-        return new MetadataHandler($httpClient);
     }
 }

@@ -10,9 +10,9 @@ use Dapr\Tests\Fixtures\Laravel\AppFormController;
 use Dapr\Tests\Fixtures\Laravel\AppPageController;
 use Dapr\Tests\Fixtures\Laravel\Counter;
 use Dapr\Tests\Fixtures\Laravel\RecordingAnyJobHandler;
-use Dapr\Tests\Fixtures\Laravel\RecordingBindingHandler;
-use Dapr\Tests\Fixtures\Laravel\RecordingJobHandler;
-use Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler;
+use Dapr\Tests\Fixtures\AppCallback\RecordingBindingHandler;
+use Dapr\Tests\Fixtures\AppCallback\RecordingJobHandler;
+use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Support\ServiceProvider;
 use Orchestra\Testbench\TestCase;
@@ -118,10 +118,10 @@ class LaravelFoundationTest extends TestCase
         self::assertSame(200, $topic->getStatusCode());
         self::assertSame('{"status":"SUCCESS"}', $topic->getContent());
         self::assertSame(200, $job->getStatusCode());
-        self::assertCount(1, $this->app->make(RecordingTopicHandler::class)->received);
+        self::assertCount(1, $this->app->make(RecordingTopicHandler::class)->events);
         self::assertSame(
             ['x'],
-            array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->received),
+            array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->events),
         );
     }
 
@@ -165,7 +165,7 @@ class LaravelFoundationTest extends TestCase
         self::assertSame(200, $job->getStatusCode());
         self::assertSame(
             ['a/b'],
-            array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->received),
+            array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->events),
         );
     }
 

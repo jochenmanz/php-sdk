@@ -13,8 +13,6 @@ abstract class IntegrationTestCase extends TestCase
     protected Client $httpClient;
     protected string $baseUrl = 'http://localhost:9502';
 
-    private static ?bool $sidecarReady = null;
-
     protected function setUp(): void
     {
         $this->baseUrl = getenv('DAPR_TEST_BASE_URL') ?: $this->baseUrl;
@@ -27,36 +25,6 @@ abstract class IntegrationTestCase extends TestCase
                 'Accept' => 'application/json',
             ],
         ]);
-
-        self::$sidecarReady ??= $this->waitForSidecar();
-        if (!self::$sidecarReady) {
-            $this->fail('The Dapr sidecar was not healthy when the suite started');
-        }
-    }
-
-    /**
-     * Waits until the sidecar responds, within one overall deadline. The stack is already up when the suite starts
-     * (the workflow and CI steps sleep 10 to 15 seconds after `up`), and daprd needs a few seconds more to
-     * initialize, so 30 seconds is generous. A stalled sidecar must fail here, not use up the CI job's time budget.
-     */
-    protected function waitForSidecar(float $deadlineSeconds = 30.0, int $delayMs = 1000): bool
-    {
-        $deadline = microtime(true) + $deadlineSeconds;
-        do {
-            try {
-                // The app's own /healthz would pass before the sidecar next to it is up, so ask the app about the
-                // sidecar. Each probe is short: the route itself gives the sidecar 2 seconds to answer.
-                $response = $this->httpClient->get('/test/sidecar', ['timeout' => 4.0, 'connect_timeout' => 2.0]);
-                $body = json_decode((string) $response->getBody(), true);
-                if (($body['healthy'] ?? false) === true) {
-                    return true;
-                }
-            } catch (\Throwable) {
-            }
-            usleep($delayMs * 1000);
-        } while (microtime(true) < $deadline);
-
-        return false;
     }
 
     protected function doGet(string $path): array

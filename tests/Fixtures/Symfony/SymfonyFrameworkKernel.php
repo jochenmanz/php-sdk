@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Symfony;
 
+use Dapr\Tests\Fixtures\AppCallback\RecordingBindingHandler;
+use Dapr\Tests\Fixtures\AppCallback\RecordingJobHandler;
+use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
 use Closure;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\DaprBundle;
@@ -61,10 +64,10 @@ final class SymfonyFrameworkKernel extends Kernel
         $services->set('logger', NullLogger::class);
         $services->set(FakeSidecar::class);
         $services->alias(SidecarTransport::class, FakeSidecar::class);
-        $services->set('app.topic_handler', SymfonyRecordingTopicHandler::class);
-        $services->set('app.binding_handler', SymfonyRecordingBindingHandler::class);
-        $services->set('app.job_handler', SymfonyRecordingJobHandler::class);
-        $services->set('app.any_job_handler', SymfonyRecordingJobHandler::class);
+        $services->set('app.topic_handler', RecordingTopicHandler::class);
+        $services->set('app.binding_handler', RecordingBindingHandler::class);
+        $services->set('app.job_handler', RecordingJobHandler::class);
+        $services->set('app.any_job_handler', RecordingJobHandler::class);
         $services->set(SymfonyAppPageController::class, SymfonyAppPageController::class)->public()->tag('controller.service_arguments');
     }
 

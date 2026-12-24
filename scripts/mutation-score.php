@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 const BASELINE = __DIR__ . '/mutation-baseline.json';
 const COVERAGE = 'var/infection/coverage';
+const TEMPORARY = 'var/infection/tmp';
 const TOLERANCE = 2.0;
 
 /** Runs a command with its output on the terminal and stops the script if it fails. */
@@ -42,6 +43,11 @@ if (($unknown = array_diff($areas, $known)) !== []) {
 }
 
 $baseline = is_file(BASELINE) ? json_decode(file_get_contents(BASELINE), true, flags: JSON_THROW_ON_ERROR) : [];
+
+// Mutants that hang are killed and leave their temporary files behind.
+run(['rm', '-rf', TEMPORARY]);
+mkdir(TEMPORARY, 0o700, true);
+putenv('TMPDIR=' . getcwd() . '/' . TEMPORARY);
 
 // All areas use the coverage of one run of the unit tests. Infection stops if it is missing.
 array_map(unlink(...), glob(COVERAGE . '/{junit.xml,coverage-xml/index.xml}', GLOB_BRACE));

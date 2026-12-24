@@ -5,7 +5,7 @@
     },
     "tmpDir": "var/infection",
     // Seconds. A mutant that takes longer counts as detected, because it hangs. All tests of a line together must need clearly
-    // less, or a busy machine raises the score. Infection leaves lines out of the score whose tests take longer than this.
+    // less: otherwise a busy machine raises the score, or Infection leaves the mutant out of it.
     "timeout": 30,
     "testFramework": "phpunit",
     "mutators": { "@default": true }

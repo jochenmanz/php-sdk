@@ -84,7 +84,7 @@ final class ActorHandler
             return;
         }
 
-        $this->write('POST', self::path($actor, 'state'), $transaction->operations());
+        $this->write('POST', self::path($actor, 'state'), $transaction->json());
     }
 
     /**
@@ -132,7 +132,7 @@ final class ActorHandler
 
             return;
         }
-        $this->write('POST', $path, $reminder);
+        $this->write('POST', $path, JsonHelper::encode($reminder));
     }
 
     /**
@@ -205,7 +205,7 @@ final class ActorHandler
      */
     public function createTimer(ActorReference $actor, Timer $timer): void
     {
-        $this->write('POST', self::path($actor, 'timers', $timer->name), $timer);
+        $this->write('POST', self::path($actor, 'timers', $timer->name), JsonHelper::encode($timer));
     }
 
     /**
@@ -249,13 +249,13 @@ final class ActorHandler
     /**
      * Sends a write, which the sidecar must confirm with `204 No Content`.
      *
-     * @param mixed $body JSON-encodable; none when null
+     * @param ?string $body JSON
      *
      * @throws DaprException when the sidecar rejects the request or returns any other status
      */
-    private function write(string $method, string $path, mixed $body = null): void
+    private function write(string $method, string $path, ?string $body = null): void
     {
-        $options = $body === null ? [] : ['body' => JsonHelper::encode($body)];
+        $options = $body === null ? [] : ['body' => $body];
         $response = Await::response($this->transport, $method, $path, $options);
         if ($response->getStatusCode() !== 204) {
             throw DaprException::fromResponse($response);

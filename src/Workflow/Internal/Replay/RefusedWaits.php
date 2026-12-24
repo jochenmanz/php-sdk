@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Workflow\Internal\Replay;
+
+/**
+ * Counts how often a workflow has waited in a turn where it cannot, and stops an endless loop of it.
+ *
+ * A workflow that catches every error and tries again would block the worker for ever. PHP has no error that code cannot
+ * catch, so only the end of the process stops it.
+ *
+ * @internal
+ */
+final class RefusedWaits
+{
+    /** More than any `finally` block needs. */
+    private const int PATIENCE = 1_000;
+
+    private int $count = 0;
+
+    public function __construct(
+        private readonly string $instanceId,
+    ) {}
+
+    /**
+     * @return bool whether the workflow seems to wait in a loop, so that it should get an error now
+     */
+    public function add(): bool
+    {
+        $this->count++;
+        if ($this->count >= (2 * self::PATIENCE)) {
+            $this->endProcess();
+        }
+
+        return $this->count >= self::PATIENCE;
+    }
+
+    private function endProcess(): never
+    {
+        // Not through the logger of the app, which might want to suspend the fiber.
+        error_log(
+            "[dapr] Workflow {$this->instanceId} waits in an endless loop, in a finally block or in another fiber, and catches "
+            . 'every error. This process ends now, because nothing else can stop the loop. Change the workflow so that no '
+            . 'finally block waits in a loop.',
+        );
+        if (!headers_sent()) {
+            http_response_code(500);
+        }
+        exit(1); // no `catch` or `finally` of the workflow runs any more
+    }
+}

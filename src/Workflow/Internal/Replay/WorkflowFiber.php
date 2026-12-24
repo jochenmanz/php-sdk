@@ -19,11 +19,9 @@ use WeakReference;
  *
  * @internal
  */
+// @mago-expect lint:cyclomatic-complexity — a wait can be right, too late, or in the wrong place
 final class WorkflowFiber
 {
-    /** So often may a workflow wait where it cannot, before it is taken for a loop that never ends. */
-    private const int PATIENCE = 1_000;
-
     private WorkflowFiberPhase $phase = WorkflowFiberPhase::Running;
 
     /**
@@ -38,17 +36,16 @@ final class WorkflowFiber
     /** The first wrong way to wait. It fails the workflow, even if the workflow swallows the exception. */
     private ?LogicException $misuse = null;
 
-    private int $refusedWaits = 0;
+    private readonly RefusedWaits $refused;
 
     /**
      * @param Closure(): mixed $workflow
      */
-    public function __construct(
-        private readonly string $instanceId,
-        Closure $workflow,
-    ) {
+    public function __construct(string $instanceId, Closure $workflow)
+    {
         $this->fiber = new Fiber($workflow);
         $this->fiberId = spl_object_id($this->fiber);
+        $this->refused = new RefusedWaits($instanceId);
     }
 
     /**
@@ -60,13 +57,15 @@ final class WorkflowFiber
      */
     public function next(): ?ResolvableTask
     {
+        $fiber = $this->openFiber();
         try {
             // @mago-expect analysis:mixed-assignment — other libraries suspend with values of their own
-            $waitsFor = $this->fiber?->isStarted() ? $this->fiber->resume() : $this->fiber?->start();
-            while ($this->fiber?->isSuspended() && !$waitsFor instanceof ResolvableTask) {
+            $waitsFor = $fiber->isStarted() ? $fiber->resume() : $fiber->start();
+            while ($fiber->isSuspended() && !$waitsFor instanceof ResolvableTask) {
+                $this->refused->add();
                 // The error appears at the call that has suspended the workflow, which an event loop could wake up later.
-                $this->refuse();
-                $waitsFor = $this->fiber->throw($this->misuse(
+                // @mago-expect analysis:mixed-assignment — as above
+                $waitsFor = $fiber->throw($this->misuse(
                     'Something other than await() has suspended the workflow, for example Amp\delay() or a client call '
                     . 'under an event loop. Workflows wait only with await(). Do everything else in an activity.',
                 ));
@@ -89,7 +88,7 @@ final class WorkflowFiber
     public function output(): mixed
     {
         // @mago-expect analysis:mixed-assignment — a workflow may return anything
-        $output = $this->fiber?->getReturn();
+        $output = $this->openFiber()->getReturn();
         if ($output instanceof Generator) {
             throw new LogicException('The workflow has returned a generator. ' . WorkflowFunction::INSTEAD_OF_YIELD);
         }
@@ -107,8 +106,7 @@ final class WorkflowFiber
      */
     public function await(ResolvableTask $task): bool
     {
-        // The workflow must not get its own fiber into a variable here: PHP could not close it at the end of the turn.
-        $isWorkflow = Fiber::getCurrent() !== null && spl_object_id(Fiber::getCurrent()) === $this->fiberId;
+        $isWorkflow = $this->isCurrent();
         if ($isWorkflow && $this->phase === WorkflowFiberPhase::Running) {
             if (!$task->isCompleted()) {
                 Fiber::suspend($task);
@@ -116,11 +114,13 @@ final class WorkflowFiber
 
             return true;
         }
-        $this->refuse();
+        $isLoop = $this->refused->add();
         if ($isWorkflow && $this->phase === WorkflowFiberPhase::Closing) {
-            return $this->refusedWaits < self::PATIENCE
-                ? false
-                : throw new LogicException('A finally block of the workflow waits in a loop, although the turn is over.');
+            return $isLoop
+                ? throw new LogicException(
+                    'A finally block of the workflow waits in a loop, although the turn is over.',
+                )
+                : false;
         }
 
         throw $this->misuse(
@@ -138,11 +138,11 @@ final class WorkflowFiber
     public function close(): void
     {
         $this->phase = WorkflowFiberPhase::Closing;
-        $isOpen = $this->fiber?->isSuspended() === true;
-        $rest = $this->fiber === null ? null : WeakReference::create($this->fiber);
+        $fiber = WeakReference::create($this->openFiber());
+        $isWaiting = $this->openFiber()->isSuspended();
         try {
             $this->fiber = null;
-            if ($isOpen && $rest?->get() !== null) {
+            if ($isWaiting && $fiber->get() !== null) {
                 gc_collect_cycles(); // the workflow holds its own fiber, but its `finally` blocks must run now
             }
         } finally {
@@ -161,23 +161,20 @@ final class WorkflowFiber
     }
 
     /**
-     * Counts the waits that cannot work. A workflow that catches every error and tries again would block the worker for
-     * ever, and PHP has no error that it cannot catch. Only the end of the process stops it.
+     * Not part of await(): the workflow must not get its own fiber into a variable, or PHP could not close it.
      */
-    private function refuse(): void
+    private function isCurrent(): bool
     {
-        if (++$this->refusedWaits < 2 * self::PATIENCE) {
-            return;
-        }
-        // Not through the logger of the app, which might want to suspend this fiber.
-        error_log(
-            "[dapr] Workflow {$this->instanceId} catches every error and waits again in an endless loop, in a finally block or "
-            . 'in another fiber. This process ends now, because nothing else can stop the loop. Correct the workflow: no '
-            . 'finally block may wait in a loop.',
-        );
-        if (!headers_sent()) {
-            http_response_code(500);
-        }
-        exit(1); // no `catch` or `finally` runs any more
+        $current = Fiber::getCurrent();
+
+        return $current !== null && spl_object_id($current) === $this->fiberId;
+    }
+
+    /**
+     * @return Fiber<void, void, mixed, mixed>
+     */
+    private function openFiber(): Fiber
+    {
+        return $this->fiber ?? throw new LogicException('The turn of the workflow is over.');
     }
 }

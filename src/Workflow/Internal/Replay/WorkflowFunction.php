@@ -18,7 +18,7 @@ final class WorkflowFunction
 {
     public const string INSTEAD_OF_YIELD =
         'Workflows do not use "yield". Write $task->await() instead of "yield $task", and declare the type that the '
-        . 'function returns instead of \Generator. Running instances continue after the change.';
+            . 'function returns instead of \Generator. Running instances continue after the change.';
 
     private function __construct() {}
 

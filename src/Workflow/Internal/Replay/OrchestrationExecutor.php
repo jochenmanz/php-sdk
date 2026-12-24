@@ -13,7 +13,6 @@ use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Internal\Action\TerminateOrchestration;
 use Dapr\Workflow\Internal\ContinueAsNewException;
 use Dapr\Workflow\Internal\History\HistoryEvent;
-use Dapr\Workflow\Internal\Task\ResolvableTask;
 use Dapr\Workflow\Internal\Worker\PropagatedHistories;
 use Dapr\Workflow\Internal\Worker\WorkflowVersion;
 use Dapr\Workflow\NonDeterministicWorkflowException;

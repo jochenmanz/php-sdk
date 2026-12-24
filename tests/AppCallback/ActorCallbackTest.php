@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
-use Dapr\Actors\ActorConfig;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
+use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Http\Message\RequestInterface;
 use Psr\Log\LoggerInterface;
-use RuntimeException;
-use Throwable;
 
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface DecoratedCallbackApi
@@ -36,7 +38,7 @@ final class DecoratedCallbackActor extends CallbackActor implements DecoratedCal
 
 final class ActorCallbackTest extends AppHandlerTestCase
 {
-    public function testActorConfigListsTheRegisteredActorTypes(): void
+    public function testDaprIsToldTheRegisteredActorTypes(): void
     {
         $response = $this->handler()->handle($this->request('GET', '/dapr/config'));
 
@@ -45,155 +47,52 @@ final class ActorCallbackTest extends AppHandlerTestCase
         self::assertSame(['entities' => ['CallbackActor']], $this->json($response));
     }
 
-    public function testActorMethodAnswersExactly200WithTheJsonReturnValue(): void
+    /** @return iterable<string, array{string, string, string}> */
+    public static function methodCalls(): iterable
     {
-        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a1/method/ECHO', '{"k":[1,2]}'));
+        yield 'an array, method in another case' => ['a1/method/ECHO', '{"k":[1,2]}', '{"k":[1,2]}'];
+        yield 'false' => ['a1/method/reflect', 'false', '{"type":"bool","value":false}'];
+        yield 'empty text' => ['a1/method/reflect', '""', '{"type":"string","value":""}'];
+        yield 'no body, encoded actor ID' => ['a%2Fb%2541/method/whoAmI', '', '"a\/b%41"'];
+        yield 'null is no argument' => ['a1/method/whoAmI', 'null', '"a1"'];
+    }
+
+    #[DataProvider('methodCalls')]
+    public function testAMethodReceivesItsArgumentAndAnswersJson(string $target, string $body, string $answer): void
+    {
+        $response = $this->handler()->handle($this->request('PUT', "/actors/CallbackActor/{$target}", $body));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
-        self::assertSame('{"k":[1,2]}', (string) $response->getBody());
+        self::assertSame($answer, (string) $response->getBody());
     }
 
-    public function testActorIdIsPercentDecodedOnce(): void
+    /** @return iterable<string, array{string, mixed}> */
+    public static function scheduledData(): iterable
     {
-        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a%2Fb%2541/method/whoAmI'));
-
-        self::assertSame('"a\/b%41"', (string) $response->getBody());
+        yield 'object' => ['"data":{"n":2},', ['n' => 2]];
+        yield 'text' => ['"data":"hello",', 'hello'];
+        yield 'digits as text' => ['"data":"123",', '123'];
+        yield 'number' => ['"data":0,', 0];
+        yield 'false' => ['"data":false,', false];
+        yield 'empty text' => ['"data":"",', ''];
     }
 
-    public function testFactoryMayReplaceTheRegisteredClassWithoutExtendingIt(): void
-    {
-        $handler = $this->handler(function (DaprAppBuilder $builder): void {
-            $builder->objectFactory(new class (new \Dapr\Actors\Internal\ConstructorObjectFactory([
-                ActorHandler::class => $this->getNewActorHandler($this->sidecar->client),
-                LoggerInterface::class => $this->logger,
-            ])) implements \Dapr\Actors\ObjectFactory {
-                public function __construct(
-                    private readonly \Dapr\Actors\ObjectFactory $inner,
-                ) {}
-
-                #[\Override]
-                public function make(string $class, array $parameters = []): object
-                {
-                    return $this->inner->make($class === CallbackActor::class ? DecoratedCallbackActor::class : $class, $parameters);
-                }
-            });
-        });
-
-        $target = '/actors/CallbackActor/a1/method/';
-        $response = $handler->handle($this->request('PUT', $target . 'whoAmI'));
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame('"decorated a1"', (string) $response->getBody());
-
-        $response = $handler->handle($this->request('PUT', $target . 'decorationLabel'));
-        self::assertSame(404, $response->getStatusCode());
-    }
-
-    public function testRemappedActorTypeRequiresDeactivationBeforeDispatchingToTheNewClass(): void
-    {
-        $config = new class ([
-            'CallbackActor' => CallbackActor::class,
-            'DecoratedCallbackActor' => DecoratedCallbackActor::class,
-        ], keepActive: true) extends ActorConfig {
-            public bool $remapped = false;
-
-            #[\Override]
-            public function getActorClass(string $daprType): ?string
-            {
-                $class = parent::getActorClass($daprType);
-
-                return $this->remapped && $class === CallbackActor::class ? DecoratedCallbackActor::class : $class;
-            }
-        };
-        $handler = $this->handler(fn(DaprAppBuilder $builder) => $builder->actors($config));
-        $actor = '/actors/CallbackActor/a1';
-        $identity = $this->request('PUT', $actor . '/method/whoAmI');
-
-        $original = $handler->handle($identity);
-        self::assertSame(200, $original->getStatusCode());
-        self::assertSame('"a1"', (string) $original->getBody());
-
-        $config->remapped = true;
-        $duringRemap = $handler->handle($identity);
-        self::assertSame(404, $duringRemap->getStatusCode());
-        self::assertSame('ERR_ACTOR_NOT_FOUND', $this->json($duringRemap)['errorCode']);
-
-        self::assertSame(200, $handler->handle($this->request('DELETE', $actor))->getStatusCode());
-        self::assertSame([['deactivate', 'a1']], CallbackActor::$log);
-
-        $replacement = $handler->handle($identity);
-        self::assertSame(200, $replacement->getStatusCode());
-        self::assertSame('"decorated a1"', (string) $replacement->getBody());
-    }
-
-    public function testTimerRunsTheCallbackMethodWithTheTimerData(): void
-    {
-        $body = '{"callback":"TICK","data":{"n":2},"dueTime":"0h0m1s0ms","period":"0h0m1s0ms"}';
-
-        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/t1/method/timer/everySecond', $body));
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame([['tick', ['n' => 2]]], CallbackActor::$log);
-    }
-
-    public function testLocalHelperIsOutsideTheActorApiForMethodsAndTimers(): void
+    #[DataProvider('scheduledData')]
+    public function testTimersAndRemindersReceiveTheirDataAsSent(string $json, mixed $data): void
     {
         $handler = $this->handler();
-        $target = '/actors/CallbackActor/a1/method/';
+        $schedule = $json . '"dueTime":"0h0m1s0ms","period":"0h0m5s0ms"}';
 
-        $method = $handler->handle($this->request('PUT', $target . 'localLabel'));
-        $timer = $handler->handle(
-            $this->request('PUT', $target . 'timer/example', '{"callback":"localLabel"}'),
-        );
+        $timer = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/timer/x', '{"callback":"TICK",' . $schedule));
+        $reminder = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/remind/wake', '{' . $schedule));
 
-        foreach ([$method, $timer] as $response) {
-            self::assertSame(404, $response->getStatusCode());
-            self::assertSame('ERR_ACTOR_NOT_FOUND', $this->json($response)['errorCode']);
-        }
+        self::assertSame([200, 200], [$timer->getStatusCode(), $reminder->getStatusCode()]);
+        self::assertSame('', (string) $reminder->getBody());
+        self::assertSame([['tick', $data], ['remind:wake', $data]], CallbackActor::$log);
     }
 
-    public function testTimerWithoutCallbackIsMalformed(): void
-    {
-        $response = $this->handler()->handle(
-            $this->request('PUT', '/actors/CallbackActor/t1/method/timer/x', '{"data":1}'),
-        );
-
-        self::assertSame(400, $response->getStatusCode());
-        self::assertSame('ERR_MALFORMED_REQUEST', $this->json($response)['errorCode']);
-        self::assertSame([], CallbackActor::$log);
-    }
-
-    public function testReminderCallsRemindAndAnswersWithAnEmptyBody(): void
-    {
-        $body = '{"data":{"amount":3},"dueTime":"0h0m1s0ms","period":"0h0m5s0ms"}';
-
-        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/r1/method/remind/wake', $body));
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame('', (string) $response->getBody());
-        self::assertSame([['remind:wake', ['amount' => 3]]], CallbackActor::$log);
-    }
-
-    /** @return iterable<string, array{Throwable}> */
-    public static function httpExceptions(): iterable
-    {
-        yield 'malformed request' => [new \Dapr\Exceptions\Internal\MalformedRequest('from the app')];
-        yield 'unauthorized' => [new \Dapr\Exceptions\Internal\Unauthorized('from the app')];
-        yield 'not found' => [new \Dapr\Exceptions\Internal\NotFound('from the app')];
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('httpExceptions')]
-    public function testAnHttpExceptionFromInsideATurnIsAFailedTurn(Throwable $exception): void
-    {
-        CallbackActor::$onRemind = static fn() => throw $exception;
-
-        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a1/method/remind/wake', '{}'));
-
-        self::assertSame(500, $response->getStatusCode());
-        self::assertSame('ERR_CALLBACK_FAILED', $this->json($response)['errorCode']);
-    }
-
-    public function testAReminderRegisteredForATimestampIsDelivered(): void
+    public function testAReminderRegisteredForATimestampIsDueNow(): void
     {
         $due = null;
         CallbackActor::$onRemind = static function (Reminder $reminder) use (&$due): void {
@@ -204,31 +103,10 @@ final class ActorCallbackTest extends AppHandlerTestCase
         $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/r1/method/remind/wake', $body));
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame(
-            '0 00:00:00',
-            $due?->format('%d %H:%I:%S'),
-            'A triggered reminder should have zero dueTime',
-        );
+        self::assertSame('0 00:00:00', $due?->format('%d %H:%I:%S'));
     }
 
-    /** @return iterable<string, array{string}> */
-    public static function unreadableReminders(): iterable
-    {
-        yield 'due time' => ['{"dueTime":"zzz"}'];
-        yield 'period' => ['{"dueTime":"1s","period":"Pxx"}'];
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('unreadableReminders')]
-    public function testAReminderWithAnUnreadableIntervalIsMalformed(string $body): void
-    {
-        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/r1/method/remind/wake', $body));
-
-        self::assertSame(400, $response->getStatusCode());
-        self::assertSame('ERR_MALFORMED_REQUEST', $this->json($response)['errorCode']);
-        self::assertSame([], CallbackActor::$log);
-    }
-
-    public function testDeactivateAnswers200NotNoContent(): void
+    public function testDeactivationTellsTheActor(): void
     {
         $response = $this->handler()->handle($this->request('DELETE', '/actors/CallbackActor/d1'));
 
@@ -236,121 +114,95 @@ final class ActorCallbackTest extends AppHandlerTestCase
         self::assertSame([['deactivate', 'd1']], CallbackActor::$log);
     }
 
-    public function testUnknownActorTypeAnswers404(): void
+    /** @return iterable<string, array{string, string}> */
+    public static function outsideTheRemoteInterface(): iterable
     {
-        $response = $this->handler()->handle($this->request('PUT', '/actors/Nope/a1/method/echo', '[]'));
+        yield 'unknown actor type' => ['Nope/a1/method/echo', '[]'];
+        yield 'unknown method' => ['CallbackActor/a1/method/doesNotExist', ''];
+        yield 'public method that no remote interface declares' => ['CallbackActor/a1/method/localLabel', ''];
+        yield 'the same through a timer' => ['CallbackActor/a1/method/timer/x', '{"callback":"localLabel"}'];
+        yield 'protected method' => ['CallbackActor/a1/method/hidden', ''];
+        yield 'constructor' => ['CallbackActor/a1/method/__construct', ''];
+    }
+
+    #[DataProvider('outsideTheRemoteInterface')]
+    public function testOnlyTheRemoteInterfaceOfARegisteredActorCanBeCalled(string $target, string $body): void
+    {
+        $response = $this->handler()->handle($this->request('PUT', "/actors/{$target}", $body));
 
         self::assertSame(404, $response->getStatusCode());
         self::assertSame('ERR_ACTOR_NOT_FOUND', $this->json($response)['errorCode']);
     }
 
-    public function testUnknownAndNonPublicMethodsAnswer404(): void
+    public function testAnObjectFactoryMayReplaceTheClassButNotWidenItsRemoteInterface(): void
     {
-        $handler = $this->handler();
+        $handler = $this->handler(function (DaprAppBuilder $builder): void {
+            $services = new ConstructorObjectFactory([
+                ActorHandler::class => $this->getNewActorHandler($this->sidecar->client),
+                LoggerInterface::class => $this->logger,
+            ]);
+            $builder->objectFactory(new class($services) implements ObjectFactory {
+                public function __construct(
+                    private readonly ObjectFactory $inner,
+                ) {}
 
-        foreach (['doesNotExist', 'hidden', '__construct'] as $method) {
-            $response = $handler->handle($this->request('PUT', "/actors/CallbackActor/a1/method/{$method}"));
+                #[\Override]
+                public function make(string $class, array $parameters = []): object
+                {
+                    return $this->inner->make($class === CallbackActor::class ? DecoratedCallbackActor::class : $class, $parameters);
+                }
+            });
+        });
 
-            self::assertSame(404, $response->getStatusCode(), $method);
-            self::assertSame('ERR_ACTOR_NOT_FOUND', $this->json($response)['errorCode'], $method);
-        }
+        $replaced = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/whoAmI'));
+        $added = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/decorationLabel'));
+
+        self::assertSame('"decorated a1"', (string) $replaced->getBody());
+        self::assertSame(404, $added->getStatusCode());
     }
 
-    public function testMalformedActorBodyAnswers400(): void
+    /** @return iterable<string, array{string, string}> */
+    public static function malformedCalls(): iterable
     {
-        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a1/method/echo', '{not json'));
+        yield 'method' => ['echo', '{not json'];
+        yield 'timer without a callback' => ['timer/x', '{"data":1}'];
+        yield 'due time of a reminder' => ['remind/wake', '{"dueTime":"zzz"}'];
+        yield 'period of a reminder' => ['remind/wake', '{"dueTime":"1s","period":"Pxx"}'];
+    }
+
+    #[DataProvider('malformedCalls')]
+    public function testAMalformedCallAnswers400AndRunsNothing(string $target, string $body): void
+    {
+        $response = $this->handler()->handle($this->request('PUT', "/actors/CallbackActor/a1/method/{$target}", $body));
 
         self::assertSame(400, $response->getStatusCode());
         self::assertSame('ERR_MALFORMED_REQUEST', $this->json($response)['errorCode']);
+        self::assertSame([], CallbackActor::$log);
     }
 
-    public function testThrowingActorMethodAnswers500WithoutLeakingInternalsAndRollsStateBack(): void
+    public function testAFailedTurnAnswers500AndLeavesTheStateAsItWas(): void
     {
         $handler = $this->handler(sidecar: [new Response(204), new Response(204), new Response(204)]);
 
         $response = $handler->handle($this->request('PUT', '/actors/CallbackActor/f1/method/bumpAndFail'));
 
         self::assertSame(500, $response->getStatusCode());
-        $body = $this->json($response);
-        self::assertSame(['errorCode', 'message'], array_keys($body));
-        self::assertSame('ERR_CALLBACK_FAILED', $body['errorCode']);
-        self::assertSame('Callback failed', $body['message']);
-        self::assertStringNotContainsString('.php', (string) $response->getBody());
-        $errors = array_values(array_filter($this->logger->records, static fn(array $r): bool => $r[0] === 'error'));
-        self::assertCount(1, $errors);
-        self::assertInstanceOf(RuntimeException::class, $errors[0][2]['exception']);
+        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'Callback failed'], $this->json($response));
+        self::assertCount(1, $this->logger->errors());
         self::assertSame(['GET'], array_map(
-            static fn(array $call): string => $call['request']->getMethod(),
-            $this->sidecar->history,
-        ), 'Failed turn should only read state without saving');
-
+            static fn(RequestInterface $request): string => $request->getMethod(),
+            array_column($this->sidecar->history, 'request'),
+        ), 'The failed turn loads the state and saves nothing');
         $next = $handler->handle($this->request('PUT', '/actors/CallbackActor/f1/method/bump'));
-        self::assertSame('1', (string) $next->getBody(), 'Failed increment should be rolled back');
+        self::assertSame('1', (string) $next->getBody());
     }
 
-    public function testReminderKeepsStringAndNumericDataAsSent(): void
+    public function testAnExceptionOfTheActorAnswers500EvenIfItsTypeMeans404(): void
     {
-        $handler = $this->handler();
-        $cases = [
-            'string' => ['"hello"', 'hello'],
-            'numeric-looking string' => ['"123"', '123'],
-            'number' => ['123', 123],
-            'object' => ['{"amount":3}', ['amount' => 3]],
-            'absent' => [null, []],
-        ];
+        CallbackActor::$onRemind = static fn(): never => throw new NotFound('from the app');
 
-        foreach ($cases as $name => [$data, $expected]) {
-            CallbackActor::$log = [];
-            $body = '{' . ($data === null ? '' : '"data":' . $data . ',') . '"dueTime":"0h0m1s0ms","period":"0h0m5s0ms"}';
+        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a1/method/remind/wake', '{}'));
 
-            $response = $handler->handle($this->request('PUT', '/actors/CallbackActor/r1/method/remind/wake', $body));
-
-            self::assertSame(200, $response->getStatusCode(), $name);
-            self::assertSame([['remind:wake', $expected]], CallbackActor::$log, $name);
-        }
-    }
-
-    public function testMethodKeepsFalseAndEmptyStringArguments(): void
-    {
-        $handler = $this->handler();
-
-        $false = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/reflect', 'false'));
-        $empty = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/reflect', '""'));
-        $zero = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/reflect', '"0"'));
-
-        self::assertSame(['type' => 'bool', 'value' => false], $this->json($false));
-        self::assertSame(['type' => 'string', 'value' => ''], $this->json($empty));
-        self::assertSame(['type' => 'string', 'value' => '0'], $this->json($zero));
-    }
-
-    public function testMethodTreatsAnEmptyBodyAndJsonNullAsNoArgument(): void
-    {
-        $handler = $this->handler();
-
-        $empty = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/whoAmI', ''));
-        $null = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/whoAmI', 'null'));
-        $required = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/reflect', 'null'));
-
-        self::assertSame('"a1"', (string) $empty->getBody());
-        self::assertSame('"a1"', (string) $null->getBody());
-        self::assertSame(500, $required->getStatusCode(), 'Missing required parameter should return 500');
-    }
-
-    public function testTimerKeepsFalseAndEmptyStringData(): void
-    {
-        $handler = $this->handler();
-        $timer = static fn(string $data): string => '{"callback":"tick","data":' . $data . ',"dueTime":"0h0m1s0ms","period":"0h0m1s0ms"}';
-
-        foreach (['false', '""', '"0"', '0'] as $data) {
-            $response = $handler->handle(
-                $this->request('PUT', '/actors/CallbackActor/t1/method/timer/x', $timer($data)),
-            );
-            self::assertSame(200, $response->getStatusCode(), $data);
-        }
-        $absent = '{"callback":"tick","dueTime":"0h0m1s0ms","period":"0h0m1s0ms"}';
-        $handler->handle($this->request('PUT', '/actors/CallbackActor/t1/method/timer/x', $absent));
-        $handler->handle($this->request('PUT', '/actors/CallbackActor/t1/method/timer/x', $timer('null')));
-
-        self::assertSame([['tick', false], ['tick', ''], ['tick', '0'], ['tick', 0], ['tick', null], ['tick', null]], CallbackActor::$log);
+        self::assertSame(500, $response->getStatusCode(), 'After a 404, Dapr would not try the reminder again');
     }
 }

@@ -38,7 +38,8 @@ uses them, add them to your own `composer.json` in step 3.
 ## 2. Rename methods with Rector
 
 All methods, properties and named arguments are now in camelCase. [Rector](https://getrector.com/) renames most methods for
-you. **Do this while 1.2 is still installed**, because Rector needs the old classes to recognize the calls.
+you. **Do this while 1.2 is still installed**, because Rector needs the old classes to recognize the calls. Stay on the PHP
+version that your app runs on now: Composer does not install 1.2 on PHP 8.5.
 
 Install it with `composer require --dev rector/rector`, or in a folder of its own if its requirements conflict with yours. In that
 case, add `--autoload-file vendor/autoload.php` when you run it. Save this as `rector.php`, list all folders with PHP code, and run
@@ -113,6 +114,15 @@ Then rename the classes. Search for the old names, also in configuration files:
 | `Dapr\consistency\…` | the enum `Dapr\Consistency\Consistency`, see [step 6](#6-state) |
 
 ## 3. Update the package
+
+Switch to PHP 8.5. Until 2.0 is released, install it from this repository:
+
+```bash
+composer config repositories.dapr-php-sdk git https://github.com/jochenmanz/php-sdk
+composer require dapr/php-sdk:dev-main -W
+```
+
+After the release, this is enough:
 
 ```bash
 composer require dapr/php-sdk:^2.0 -W

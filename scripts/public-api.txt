@@ -380,23 +380,23 @@ final readonly class Dapr\Client\Conversation\ConversationResponse
     public readonly array $raw
 
 final class Dapr\Client\DaprClient
-    final public private(set) Dapr\Client\Handlers\ActorHandler $actor
-    final public private(set) Dapr\Client\Handlers\BinaryStoreHandler $binaryStore
-    final public private(set) Dapr\Client\Handlers\BindingHandler $binding
-    final public private(set) Dapr\Client\Handlers\ConfigurationHandler $configuration
-    final public private(set) Dapr\Client\Handlers\ConversationHandler $conversation
-    final public private(set) Dapr\Client\Handlers\CryptoHandler $crypto
-    final public private(set) Dapr\Client\Handlers\InvokeHandler $invoke
-    final public private(set) Dapr\Client\Handlers\JobsHandler $jobs
-    final public private(set) Dapr\Client\Handlers\LockHandler $lock
-    final public private(set) Dapr\Client\Handlers\MetadataHandler $metadata
-    final public private(set) Dapr\Client\Handlers\PubSubHandler $pubsub
-    final public private(set) Dapr\Client\Handlers\SearchHandler $search
-    final public private(set) Dapr\Client\Handlers\SecretsHandler $secret
-    final public private(set) Dapr\Client\Handlers\SidecarHandler $sidecar
-    final public private(set) Dapr\Client\Handlers\StateHandler $state
-    final public private(set) Dapr\Client\Handlers\VectorHandler $vector
-    final public private(set) Dapr\Client\Handlers\WorkflowHandler $workflow
+    public Dapr\Client\Handlers\ActorHandler $actor { get; }
+    public Dapr\Client\Handlers\BinaryStoreHandler $binaryStore { get; }
+    public Dapr\Client\Handlers\BindingHandler $binding { get; }
+    public Dapr\Client\Handlers\ConfigurationHandler $configuration { get; }
+    public Dapr\Client\Handlers\ConversationHandler $conversation { get; }
+    public Dapr\Client\Handlers\CryptoHandler $crypto { get; }
+    public Dapr\Client\Handlers\InvokeHandler $invoke { get; }
+    public Dapr\Client\Handlers\JobsHandler $jobs { get; }
+    public Dapr\Client\Handlers\LockHandler $lock { get; }
+    public Dapr\Client\Handlers\MetadataHandler $metadata { get; }
+    public Dapr\Client\Handlers\PubSubHandler $pubsub { get; }
+    public Dapr\Client\Handlers\SearchHandler $search { get; }
+    public Dapr\Client\Handlers\SecretsHandler $secret { get; }
+    public Dapr\Client\Handlers\SidecarHandler $sidecar { get; }
+    public Dapr\Client\Handlers\StateHandler $state { get; }
+    public Dapr\Client\Handlers\VectorHandler $vector { get; }
+    public Dapr\Client\Handlers\WorkflowHandler $workflow { get; }
     public static function create(?Dapr\Client\SidecarConfig $sidecar = NULL, ?Psr\Log\LoggerInterface $logger = NULL, ?float $timeout = 60.0, float $connectTimeout = 5.0, int $retries = 0): Dapr\Client\DaprClient
 
 final class Dapr\Client\DeleteTransactionRequest extends Dapr\Client\StateTransactionRequest

@@ -160,8 +160,6 @@ final class HistoryEventMapper
         // Truncate sub-microsecond precision, which DateTimeImmutable cannot represent.
         return $time === null
             ? null
-            : new \DateTimeImmutable('@' . $time['seconds'])->modify(
-                '+' . intdiv($time['nanos'], 1000) . ' microseconds',
-            );
+            : \DateTimeImmutable::createFromTimestamp($time['seconds'])->setMicrosecond(intdiv($time['nanos'], 1000));
     }
 }

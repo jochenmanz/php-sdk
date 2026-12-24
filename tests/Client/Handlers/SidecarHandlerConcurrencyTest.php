@@ -100,43 +100,6 @@ final class SidecarHandlerConcurrencyTest extends TestCase
         self::assertSame(0, $sidecar->blockingWaits, 'No call should block');
     }
 
-    public function testASubclassHookDecidesWhatReadinessMeansAndItsFailureIsTheCause(): void
-    {
-        $sidecar = new VirtualSidecar();
-        $handler = new class($sidecar) extends SidecarHandler {
-            public int $probes = 0;
-
-            #[\Override]
-            protected function probeHealth(string $path): bool
-            {
-                if (++$this->probes < 3) {
-                    throw new SidecarUnavailable('probe ' . $this->probes);
-                }
-
-                return true;
-            }
-        };
-
-        $handler->awaitStarted(retryIntervalMs: 0, maxAttempts: 5);
-
-        self::assertSame(3, $handler->probes, 'Readiness poll should invoke the overridable hook');
-        self::assertTrue($handler->isHealthy(), 'isHealthy() should invoke the overridable hook');
-
-        $never = new class($sidecar) extends SidecarHandler {
-            #[\Override]
-            protected function probeHealth(string $path): bool
-            {
-                throw new SidecarUnavailable('still down');
-            }
-        };
-        try {
-            $never->awaitStarted(retryIntervalMs: 0, maxAttempts: 2);
-            self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
-        } catch (SidecarUnavailable $failure) {
-            self::assertSame('still down', $failure->getPrevious()?->getMessage(), 'Last cause should be preserved');
-        }
-    }
-
     public function testAFailureElsewhereInterruptsTheReadinessPollPromptly(): void
     {
         $sidecar = new VirtualSidecar(['bad' => 1], ['bad', 'outbound']);

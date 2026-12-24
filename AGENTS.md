@@ -56,8 +56,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   may take or return them. Everything else is public API: put a new class into `Internal` unless applications need
   it. When other parts of the SDK need more of a public class than applications do, move that into an internal class and hand
   it out through one `@internal` method (`Registry::handlers()`, `StateManager::objects()`). Value
-  objects are `final`, and `readonly` unless callers change them after construction. A class stays open only as an extension point or because applications replace it in tests
-  (the client handlers, `ActorProxy`). `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
+  objects are `final`, and `readonly` unless callers change them after construction. A class stays open only as an extension
+  point; tests use `FakeSidecar` instead of mocks. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.
 - **Actor proxies.** `ActorProxy::get()` returns an instance of a class that `Actors\Internal\ProxyClass` generates
   once per interface (methods by `ProxyMethod`) and `ProxyCache` writes to a PHP file and `require`s, so opcache keeps

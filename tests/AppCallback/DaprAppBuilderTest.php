@@ -10,21 +10,10 @@ use Dapr\Actors\Cache\MemoryCache;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\BindingHandler;
-use Dapr\Client\Handlers\ConfigurationHandler;
-use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Client\Handlers\LockHandler;
-use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PubSubHandler;
-use Dapr\Client\Handlers\SecretsHandler;
-use Dapr\Client\Handlers\SidecarHandler;
-use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
-use Dapr\Tests\Fixtures\AppCallback\NeedsActorHandler;
 use GuzzleHttp\Psr7\Response;
 use LogicException;
 
@@ -34,7 +23,7 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
     {
         $context = new ReentrancyTokenContext();
         $this->sidecar = $this->getHttpClientStack([new Response(200, [], '"other"')]);
-        $client = $this->daprClientWith(new ActorHandler($this->sidecar->client, $context));
+        $client = DaprClient::create(reentrancyTokenContext: $context, transport: $this->sidecar->client);
         $handler = new DaprAppBuilder()
             ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
             ->daprClient($client)
@@ -57,24 +46,11 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
         self::assertFalse($context->hasToken());
     }
 
-    public function testActorsReceiveTheActorHandlerOfTheReplacementClientAsItIs(): void
-    {
-        $own = new class($this->getHttpClientStack()->client, new ReentrancyTokenContext()) extends ActorHandler {
-            public string $name = 'own';
-        };
-        $factory = new \ReflectionProperty(\Dapr\Actors\Internal\Activation::class, 'factory');
-
-        $handler = new DaprAppBuilder()->daprClient($this->daprClientWith($own))->build();
-        $runtime = new \ReflectionProperty($handler, 'runtime')->getValue($handler);
-        $activation = new \ReflectionProperty($runtime, 'activation')->getValue($runtime);
-        $made = $factory->getValue($activation)->make(NeedsActorHandler::class);
-
-        self::assertSame($own, $made->actors);
-    }
-
     public function testBuildRejectsAReplacementClientWithoutAReentrancyContext(): void
     {
-        $client = $this->daprClientWith(new ActorHandler($this->getHttpClientStack()->client));
+        $client = $this->make(DaprClient::class, [
+            'actor' => new ActorHandler($this->getHttpClientStack()->client),
+        ]);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('without a ReentrancyTokenContext');
@@ -84,9 +60,7 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
 
     public function testBuildRejectsAContextThatDiffersFromTheReplacementClients(): void
     {
-        $client = $this->daprClientWith(
-            new ActorHandler($this->getHttpClientStack()->client, new ReentrancyTokenContext()),
-        );
+        $client = DaprClient::create(transport: $this->getHttpClientStack()->client);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('differs from the context');
@@ -119,13 +93,10 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
 
     public function testBuildRejectsTwoReplacementClients(): void
     {
-        $context = new ReentrancyTokenContext();
-        $actors = new ActorHandler($this->getHttpClientStack()->client, $context);
-
         $this->expectException(LogicException::class);
 
         new DaprAppBuilder()
-            ->daprClient($this->daprClientWith($actors))
+            ->daprClient(DaprClient::create(transport: $this->getHttpClientStack()->client))
             ->transport($this->getHttpClientStack()->client)
             ->build();
     }
@@ -159,29 +130,6 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
         self::assertSame(200, $config->getStatusCode());
         self::assertSame(['entities' => []], $this->json($config));
         self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
-    }
-
-    private function daprClientWith(ActorHandler $actors): DaprClient
-    {
-        return new DaprClient(
-            state: $this->createStub(StateHandler::class),
-            actor: $actors,
-            pubsub: $this->createStub(PubSubHandler::class),
-            secret: $this->createStub(SecretsHandler::class),
-            binding: $this->createStub(BindingHandler::class),
-            invoke: $this->createStub(InvokeHandler::class),
-            sidecar: $this->createStub(SidecarHandler::class),
-            workflow: $this->createStub(WorkflowHandler::class),
-            configuration: $this->createStub(ConfigurationHandler::class),
-            lock: $this->createStub(LockHandler::class),
-            metadata: $this->createStub(MetadataHandler::class),
-            jobs: $this->createStub(\Dapr\Client\Handlers\JobsHandler::class),
-            crypto: $this->createStub(\Dapr\Client\Handlers\CryptoHandler::class),
-            conversation: $this->createStub(\Dapr\Client\Handlers\ConversationHandler::class),
-            binaryStore: $this->createStub(\Dapr\Client\Handlers\BinaryStoreHandler::class),
-            search: $this->createStub(\Dapr\Client\Handlers\SearchHandler::class),
-            vector: $this->createStub(\Dapr\Client\Handlers\VectorHandler::class),
-        );
     }
 
     private static function removeFileCache(string $actorId): void

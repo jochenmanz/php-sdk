@@ -719,7 +719,8 @@ A state object needs two arguments, `new CartState($sidecar->client()->actor, ne
 ## 11. Other classes
 
 Value objects such as `StateItem`, `Subscription`, `Reminder`, `Timer`, `AppId` and `BindingRequest` are final and
-read-only: create a new object instead of changing one. The default middleware, `Topic` and most exceptions are final too, so wrap
+read-only: create a new object instead of changing one. The parts of the client and `ActorProxy` are final: use `FakeSidecar` instead
+of mocks in your tests, see [step 10](#10-tests). The default middleware, `Topic` and most exceptions are final too, so wrap
 them instead of extending them. You can still extend `AbstractActor`, `ActorState`, `TransactionalState`, `StateManager`,
 `HealthCheck` and the cache classes.
 

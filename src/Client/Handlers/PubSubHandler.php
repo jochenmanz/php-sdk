@@ -18,7 +18,7 @@ use Dapr\PubSub\CloudEvent;
 use Psr\Http\Message\ResponseInterface;
 
 // @mago-expect lint:cyclomatic-complexity — reads failed entries from both success and error responses
-class PubSubHandler
+final class PubSubHandler
 {
     // Dapr wraps any other content type into a CloudEvent of its own.
     private const string CLOUD_EVENT = 'application/cloudevents+json';

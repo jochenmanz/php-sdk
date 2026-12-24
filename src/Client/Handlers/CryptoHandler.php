@@ -12,7 +12,7 @@ use Dapr\Tracing\Internal\TracedCall;
 use Psr\Http\Message\StreamInterface;
 
 // @mago-expect lint:excessive-parameter-list — maps to Dapr crypto API headers
-class CryptoHandler
+final class CryptoHandler
 {
     public function __construct(
         private SidecarTransport $transport,

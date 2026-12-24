@@ -12,7 +12,7 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\Internal\MetadataQuery;
 
-class SecretsHandler
+final class SecretsHandler
 {
     public function __construct(
         private SidecarTransport $transport,

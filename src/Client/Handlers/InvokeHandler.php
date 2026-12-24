@@ -17,7 +17,7 @@ use Dapr\Tracing\Internal\TracedCall;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 
-class InvokeHandler
+final class InvokeHandler
 {
     public function __construct(
         private SidecarTransport $transport,

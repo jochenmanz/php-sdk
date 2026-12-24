@@ -16,7 +16,7 @@ use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 
 /** Dapr 1.19 search API (alpha1). Query/options arrays use protobuf JSON field names. */
-class SearchHandler
+final class SearchHandler
 {
     public function __construct(
         private SidecarTransport $transport,

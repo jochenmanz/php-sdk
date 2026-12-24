@@ -11,7 +11,7 @@ use Dapr\Tracing\Internal\TracedCall;
 use Psr\Http\Message\StreamInterface;
 
 /** Dapr 1.19 binary store API (alpha1). File bodies are raw bytes. */
-class BinaryStoreHandler
+final class BinaryStoreHandler
 {
     public function __construct(
         private SidecarTransport $transport,

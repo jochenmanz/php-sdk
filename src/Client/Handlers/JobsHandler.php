@@ -21,7 +21,7 @@ use Dapr\Grpc\Internal\AnyValue;
 use Dapr\Helpers\Internal\JsonHelper;
 
 // @mago-expect lint:excessive-parameter-list — maps to Dapr jobs API request body fields
-class JobsHandler
+final class JobsHandler
 {
     private RpcTransport $rpc;
 

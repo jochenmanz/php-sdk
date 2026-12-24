@@ -15,7 +15,7 @@ class ActorReferenceTest extends DaprTests
         $actor = new ActorClass(
             'my-id',
             new \Dapr\Tests\Fixtures\Actors\TestActorState(
-                $this->createStub(\Dapr\Client\Handlers\ActorHandler::class),
+                $this->getNewActorHandler($this->getHttpClientStack()->client),
                 new \Psr\Log\NullLogger(),
             ),
         );

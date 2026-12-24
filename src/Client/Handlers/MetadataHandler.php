@@ -13,7 +13,7 @@ use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 
-class MetadataHandler
+final class MetadataHandler
 {
     public function __construct(
         private SidecarTransport $transport,

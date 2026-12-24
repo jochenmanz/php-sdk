@@ -19,7 +19,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\ResponseInterface;
 
-class ConfigurationHandler
+final class ConfigurationHandler
 {
     public function __construct(
         private SidecarTransport $transport,

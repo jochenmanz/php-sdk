@@ -330,7 +330,7 @@ class SubscriberTest extends TestCase
         $handler = new DaprAppBuilder()
             ->logger($logger)
             ->invocation('orders', static fn(InvocationEvent $call): string => $call->dataAs(SubscriberOrder::class)->id)
-            ->invocation('broken', static fn(): never => throw new MalformedPayload('from elsewhere'))
+            ->invocation('broken', static fn(): never => throw new \Dapr\Exceptions\Internal\MalformedRequest('from elsewhere'))
             ->build();
 
         self::assertSame(

@@ -12,8 +12,8 @@ use Swoole\Timer;
 /**
  * Falls back to the scheduler's pump loop only outside a coroutine or when Swoole refuses to create the timer.
  *
- * Swoole's cURL hooks (`SWOOLE_HOOK_CURL` and `SWOOLE_HOOK_NATIVE_CURL`) replace the cURL functions the SDK relies on; keep both disabled:
- * `Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL & ~(SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL)])`.
+ * Keep Swoole's hooks off: `Coroutine::set(['hook_flags' => 0])`. Its cURL hooks replace functions that the SDK relies on, and any
+ * other one that suspends the coroutine inside a task crashes the process.
  *
  * @experimental the scheduler behind it may be replaced in a minor release
  */

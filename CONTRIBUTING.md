@@ -6,6 +6,7 @@ The architecture and coding conventions are described in [AGENTS.md](AGENTS.md).
 
 ```bash
 composer test          # PHPUnit unit tests
+composer test:parallel # the same in two processes; add "-- -j4" for four, or "-- tests/State" for a part
 composer lint          # Mago linter
 composer analyze       # Mago static analysis
 composer format        # Mago formatter

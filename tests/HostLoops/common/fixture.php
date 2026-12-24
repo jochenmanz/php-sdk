@@ -13,6 +13,7 @@ declare(strict_types=1);
  *   GET /v1.0/state/{store}/delay-{ms}-*    responds after {ms} ms (for argument-order checks)
  *   GET /v1.0/state/{store}/*               responds after 0.3 s
  *   GET, POST /v1.0/actors/{type}/{id}/state the state of an actor, after 0.3 s
+ *   POST /v1.0/actors/{type}/{id}/method/*  the reentrancy token of the call, after 0.3 s
  *
  * Every response closes the connection, so no keep-alive reuse can distort a measurement.
  */
@@ -103,6 +104,11 @@ function answer(string $request): array
     $path = (string) parse_url(explode(' ', $request, 3)[1] ?? '/', PHP_URL_PATH);
     if (preg_match('#^/v1\.0/actors/([^/]+/[^/]+)/state/?(.*)$#', $path, $m)) {
         return answerActor($m[1], $m[2], explode("\r\n\r\n", $request, 2)[1]);
+    }
+    if (preg_match('#^/v1\.0/actors/[^/]+/[^/]+/method/#', $path)) {
+        preg_match('/^Dapr-Reentrancy-Id: (.*?)\r$/im', $request, $m);
+
+        return [0.3, response(200, (string) json_encode($m[1] ?? null))];
     }
     if (!preg_match('#^/v1\.0/state/[^/]+/(.+)$#', $path, $m)) {
         return [0.0, response(404, '{}')];

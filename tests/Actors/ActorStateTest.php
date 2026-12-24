@@ -385,6 +385,21 @@ final class ActorStateTest extends TestCase
         );
     }
 
+    public function testAChangeThroughAReferenceAfterAnEarlySaveIsSaved(): void
+    {
+        $this->turn(static function (Cart $cart, Closure $save): void {
+            $cart->items = [['sku' => 'first']];
+            $sku = &$cart->items[0]['sku'];
+            $save();
+            $sku = 'second';
+        });
+
+        self::assertSame(
+            [[['upsert', 'items', [['sku' => 'first']]]], [['upsert', 'items', [['sku' => 'second']]]]],
+            array_map(self::simplify(...), $this->commits),
+        );
+    }
+
     /** The store may have the value of a save that failed, so going back to the old value is a change. */
     public function testAValueThatIsSetBackAfterAFailedEarlySaveIsWritten(): void
     {

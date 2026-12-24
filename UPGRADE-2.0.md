@@ -660,9 +660,10 @@ class Cart extends \Dapr\Actors\Actor implements ICart
 
 The stored data stays as it is: the keys and their JSON are the same. In your code:
 
-1. **Remove `extends ActorState`** and the constructor of the state class. Defaults belong on the properties.
+1. **Remove `extends ActorState`** and the constructor of the state class. Give every property its default, for example
+   `public ?string $coupon = null;`. Without one, 1.x returned `null`, and 2.0 throws until the property has a value.
 2. **Remove the state from the constructor of the actor**, and replace `$this->state->` by `$this->state(CartState::class)->`. An actor
-   can use several classes.
+   can use several classes, but no two with the same property.
 3. **Replace** `$this->state->save_state()` by `$this->saveState()`, and `$this->state->roll_back()` by `$this->rollBack()`.
 4. **Rename** methods of your actors that are called `state()`, `saveState()` or `rollBack()`: these names belong to the SDK now.
 5. **Check the types of the properties** against real data. 1.x did not check them, so an `int` property may have stored `"many"`. Now
@@ -678,8 +679,8 @@ What behaves differently:
 | After `unset($state->count)`, reading the property gave the value that was still stored. | It throws until the deletion is saved. After that, the property has its default. |
 | Assigning a property that the class does not declare, for example because of a typing error, threw an exception. | PHP only reports a deprecation, and the value is not saved. |
 
-`readonly` properties are refused. As in all of 2.0, an `array` property holds decoded JSON after loading. Dapr shortens long
-fractions, so store decimals as strings.
+Properties that are `readonly` or have hooks are refused. As in all of 2.0, an `array` property holds decoded JSON after loading.
+Dapr shortens long fractions, so store decimals as strings.
 
 If an actor method throws, all its changes are rolled back, including those of nested calls.
 

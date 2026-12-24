@@ -266,8 +266,8 @@ Register the class: `->actors(['Counter' => Counter::class])`, or `actors` in th
 
 `$this->state(CounterState::class)` loads all public properties and returns the same object for the whole call. Never inject a state
 class into the constructor: it would not be saved. Every change is saved, also `$state->items[] = $item` and
-`$state->due->modify(...)`; prefer `DateTimeImmutable`. Properties must be public, declared and not `readonly`, with defaults on the
-property. Store decimals as strings. Put large or rarely used values into a second state class: only the classes that a call asks
+`$state->due->modify(...)`; prefer `DateTimeImmutable`. Properties must be public, declared, without hooks and not `readonly`, each
+with a default on the property. Store decimals as strings. Put large or rarely used values into a second state class with other properties: only the classes that a call asks
 for are loaded, and all are saved together. `$this->saveState()` saves before the call returns, `$this->rollBack()` undoes unsaved
 changes.
 

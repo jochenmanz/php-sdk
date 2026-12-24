@@ -123,10 +123,12 @@ class Cart extends Actor implements ICart
   If the call throws, nothing is written. A property that has the same value as before is not written.
 - **Every change counts.** `$cart->due->modify('+30 days')` changes the stored date, even if you only wanted to compute one. Use
   `DateTimeImmutable`, or `clone` first.
-- **Defaults** belong on the property, not in the constructor. They are not stored. `unset($cart->total)` deletes the key. Reading
-  the property in the same call then throws; from the next save on, it has its default again.
-- **Properties:** they are public and not `readonly`. Private ones are not saved, and neither is a property that the class does not
-  declare, for example because of a typing error.
+- **Defaults** belong on the property, not in the constructor. Give every property one, because reading a property without a value
+  throws. Defaults are not stored.
+- **Deleting:** `unset($cart->total)` deletes the key. Reading the property in the same call then throws; from the next save on, it
+  has its default again.
+- **Properties:** they are public, not `readonly`, and have no hooks. Properties that only compute a value from others are fine.
+  Private ones are not saved, and neither is a property that the class does not declare, for example because of a typing error.
 - **Types** must fit the stored data. If one value does not, every call that loads the class fails with an error that names the property.
 - **Decimals:** store amounts as strings, such as `'19.90'`. Dapr shortens long fractions: `0.1234567890123` comes back as
   `0.123457`.
@@ -143,7 +145,7 @@ $history = $this->state(HistoryState::class); // loaded only by the calls that a
 ```
 
 The changes of all classes are still saved together. The keys are only the names of the properties, so you can move a property to another
-class without touching the stored data. Two classes must not change the same key in one call.
+class without touching the stored data. Two classes of an actor cannot declare the same property.
 
 ### Saving early and undoing changes
 

@@ -158,7 +158,8 @@ that were saved last. The same happens when a [nested call](#an-actor-that-calls
 After that, take nested objects from the state again: `$address = $cart->address` from before is no longer a part of it.
 
 With [concurrent tasks](concurrency.md), a task can write while the call is already being saved at its end. This write comes too late:
-it is undone, and the log has an error that names the property. The call still succeeds. So wait for all tasks before the
+it is undone, and the log has an error that names the property. The call still succeeds. (If an inner call of the actor still runs,
+the write is saved with that one.) So wait for all tasks before the
 method returns, as `Concurrent::all()` does.
 
 ## Timers and reminders
@@ -251,13 +252,15 @@ changes itself. So load a state that both change only after the call that may co
 
 In the same process, the changes of both are saved when the outer call ends. If it ends while the inner one still runs, for
 example because it stopped waiting for B, this also saves what the inner call has changed so far. That part stays, even if the
-inner call fails later. If the outer call fails while the inner one still runs, the inner one fails too, and neither is saved.
+inner call fails later. If the outer call fails while the inner one still runs, the inner one fails too, and what
+neither has saved yet is lost.
 
 ### Busy actors
 
 Dapr normally holds back a second call until the first one has ended. If Dapr has given up on the first call, for example
 because its caller disconnected, the second one arrives while the first still runs. The SDK then rejects it before it does
-anything, with `503 ERR_ACTOR_BUSY`, and it can be repeated.
+anything, with `503 ERR_ACTOR_BUSY`, and it can be repeated. The same happens to any call that arrives while the changes of another
+one are being saved.
 
 An exception in an actor method gives the caller a `500 ERR_CALLBACK_FAILED`. The details are only in the log of the app that
 hosts the actor.

@@ -64,6 +64,8 @@ interface ScheduledActorApi
 
     public function save(string $key): void;
 
+    public function saveAndFail(string $key): void;
+
     public function read(): ScheduledState;
 }
 
@@ -134,6 +136,15 @@ final class ScheduledActor extends Actor implements ScheduledActorApi
     {
         $this->state(ScheduledState::class)->{$key} = new SlowText('saved');
         $this->saveState();
+    }
+
+    #[\Override]
+    public function saveAndFail(string $key): void
+    {
+        $this->save($key);
+        $this->state(ScheduledState::class)->nested = new SlowText('must not be saved');
+
+        throw new RuntimeException('fails after it has written');
     }
 
     #[\Override]
@@ -315,6 +326,20 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
 
         self::assertSame([200, 200], $statuses);
         self::assertSame(['a' => ['text' => 'saved'], 'b' => ['text' => 'saved']], $this->store);
+    }
+
+    public function testACallThatWaitsToBeSavedDoesNotSaveTheChangesOfAFailedOne(): void
+    {
+        $this->app = $this->app(keepActive: true);
+        self::assertSame(200, $this->send('read')->getStatusCode());
+
+        $statuses = Concurrent::all(
+            fn(): int => $this->send('write', 'a', 'chain')->getStatusCode(),
+            fn(): int => $this->send('saveAndFail', 'b', 'chain')->getStatusCode(),
+        );
+
+        self::assertSame([500, 500], $statuses);
+        self::assertArrayNotHasKey('nested', $this->store);
     }
 
     /** @return iterable<string, array{string, bool}> */

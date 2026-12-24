@@ -83,8 +83,13 @@ final readonly class Active implements Slot
         return clone($this, ['openTurns' => $openTurns]);
     }
 
+    /** Poison also discards the states, so that no turn, open or committing, saves the changes of a failed one. */
     public function withRetentionRaisedTo(Retention $retention): self
     {
+        if ($retention === Retention::Poison) {
+            $this->states->discard();
+        }
+
         return clone($this, ['retention' => $this->retention->raise($retention)]);
     }
 

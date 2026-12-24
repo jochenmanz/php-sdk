@@ -199,13 +199,14 @@ final class KeyLedger
     }
 
     /**
+     * The states are rolled back. After a failed rollback, {@see unwind()} poisons the activation instead.
+     *
      * @throws IllegalStateTransition When the ticket is stale
      */
-    // @mago-expect lint:no-boolean-flag-parameter — outcome of the finished phase
-    public function finishNestedRollback(NestedRollbackTicket $ticket, bool $ok): void
+    public function finishNestedRollback(NestedRollbackTicket $ticket): void
     {
         $slot = $this->requireSlot($ticket, RollingBackNested::class, 'finishNestedRollback');
-        $this->continueWith($ticket->key, $slot->rolledBack($ok));
+        $this->continueWith($ticket->key, $slot->rolledBack());
     }
 
     /**
@@ -325,9 +326,6 @@ final class KeyLedger
     private function continueWith(string $key, ?Slot $next): void
     {
         if ($next !== null) {
-            if ($next instanceof Active && $next->retention === Retention::Poison) {
-                $next->states->discard();
-            }
             $this->slots[$key] = $next;
 
             return;

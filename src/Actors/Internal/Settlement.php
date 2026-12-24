@@ -35,7 +35,9 @@ final readonly class Settlement
         }
 
         try {
-            $this->ledger->finishNestedRollback($decision, $this->rollBack($decision->states));
+            if ($this->rollBack($decision->states)) {
+                $this->ledger->finishNestedRollback($decision);
+            }
         } finally {
             $this->ledger->unwind($decision);
         }

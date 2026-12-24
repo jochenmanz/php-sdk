@@ -124,7 +124,8 @@ function members(ReflectionClass $class): array
             : modifiers($constant) . " const {$constant->getName()} = " . value($constant->getValue());
     }
     foreach ($class->isEnum() ? [] : array_filter($class->getProperties(), $isPublic) as $property) {
-        $members[] = modifiers($property) . " {$property->getType()} \${$property->getName()}";
+        $hooks = $property->isVirtual() ? ' { ' . implode('; ', array_keys($property->getHooks())) . '; }' : '';
+        $members[] = modifiers($property) . " {$property->getType()} \${$property->getName()}$hooks";
     }
     foreach (array_filter($class->getMethods(), $isPublic) as $method) {
         // A public trait lists its members itself.
@@ -170,13 +171,16 @@ function declaration(ReflectionClass $class): string
 /** @return list<string> */
 function symfonySettings(NodeInterface $node, string $path): array
 {
+    $default = $node->hasDefaultValue() ? ' = ' . value($node->getDefaultValue()) : '';
+    $setting = $path . ($node->isRequired() ? ' (required)' : $default);
     if ($node instanceof PrototypedArrayNode) {
+        // A list of settings has a line for each of them, a list of values has one.
         $prototype = $node->getPrototype();
 
-        return $prototype instanceof ArrayNode ? symfonySettings($prototype, "$path.*") : ["$path.*"];
+        return $prototype instanceof ArrayNode ? symfonySettings($prototype, "$path.*") : [$setting];
     }
     if (!$node instanceof ArrayNode) {
-        return [$node->hasDefaultValue() ? "$path = " . value($node->getDefaultValue()) : $path];
+        return [$setting];
     }
 
     return array_merge(...array_values(array_map(

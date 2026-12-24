@@ -141,7 +141,12 @@ final class JsonPayload
     private static function arrayWithDurations(array $value, array &$active, int $nextDepth): array
     {
         $converted = [];
-        foreach (array_keys($value) as $key) {
+        // @mago-expect analysis:mixed-assignment — JSON values have any type
+        foreach ($value as $key => $entry) {
+            if (!is_array($entry) && !is_object($entry)) {
+                $converted[$key] = $entry; // only arrays and objects can contain a duration or themselves
+                continue;
+            }
             $refId = \ReflectionReference::fromArrayElement($value, $key)?->getId();
             $converted[$key] = self::guardCycle($refId, $active, static function () use (
                 $value,

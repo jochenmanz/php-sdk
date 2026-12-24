@@ -336,10 +336,9 @@ class TopicWorkerTest extends TestCase
         $address = (string) stream_socket_get_name($socket, false);
         fclose($socket);
         $seen = (string) tempnam(sys_get_temp_dir(), 'topic');
-        $null = ['file', '/dev/null', 'w'];
         $server = proc_open(
             [PHP_BINARY, '-S', $address, __DIR__ . '/../Fixtures/topic-app.php'],
-            [1 => $null, 2 => $null],
+            [['null'], ['null'], ['null']],
             $pipes,
             env_vars: ['APP_API_TOKEN' => 'secret', 'SEEN' => $seen] + getenv(),
         );

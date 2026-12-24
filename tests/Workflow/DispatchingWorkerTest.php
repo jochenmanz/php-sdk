@@ -69,7 +69,7 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
         // The app has just started, so initial connection attempts fail and are retried.
         $app = proc_open(
             [PHP_BINARY, '-S', $address, __DIR__ . '/../Fixtures/workflow-app.php'],
-            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            [['null'], ['null'], ['null']],
             $pipes,
             env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
         );

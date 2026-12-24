@@ -12,6 +12,33 @@ composer format        # Mago formatter
 composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
 ```
 
+## Mutation testing
+
+[Infection](https://infection.github.io) changes the code in small ways and runs the tests that cover it. If a test fails,
+the change (a mutant) is detected. The score is the share of detected mutants.
+
+```bash
+composer mutation:changed      # only the lines that differ from origin/main
+composer mutation              # everything, area by area: takes three to four hours with -j2
+composer mutation -- State -j2 # one area (a folder of src/) with two processes
+```
+
+All three need PCOV or Xdebug. The first ignores new files until you `git add` them, and renamed files unless you run `git
+config diff.renames false`. CI runs it for pull requests: the log lists every surviving mutant, and the first ten on tested
+lines are warnings in the diff. The second prints the scores and fails if one is more than two points below
+`scripts/mutation-baseline.json`. Keep every area within these two points when you remove tests. `--record` writes new
+scores to that file.
+
+The score is a hint where to look, not a goal, and CI requires no minimum. A surviving mutant is a diff that no test noticed;
+the script lists them in `var/infection/<area>.txt`. Ask whether a user or the business would notice if the diff were real:
+
+- **Yes:** add a test one level above the changed code, at the seam that callers use. It checks input and output, or the
+  outcome, and still passes when someone rewrites the code below it.
+- **No**, for example a log text or a cast of a value that has that type already: leave it alone, or remove code that does
+  nothing. A test of how a function works inside only describes the code and breaks with every change.
+
+"Not covered" means that no unit test runs the line. Some code runs only in the integration tests or with Swoole.
+
 ## Maintainability
 
 CI also runs `bca check` from [big-code-analysis](https://github.com/dekobon/big-code-analysis) (version 2.6.0). It fails when

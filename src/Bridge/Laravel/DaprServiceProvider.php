@@ -28,6 +28,7 @@ use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Internal\Transport\RpcTransport;
 use Dapr\Client\Internal\Transport\SidecarTransport;
+use Dapr\Helpers\Internal\Environment;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
 use Illuminate\Contracts\Container\Container;
@@ -67,6 +68,7 @@ final class DaprServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/Resources/config/dapr.php', 'dapr');
+        Environment::fallBackTo(ProviderSettings::environment($this->app));
 
         $this->registerTransports();
         $this->registerSingletons();

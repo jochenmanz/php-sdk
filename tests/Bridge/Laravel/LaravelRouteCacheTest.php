@@ -48,6 +48,34 @@ class LaravelRouteCacheTest extends TestCase
     }
 
     /**
+     * Laravel does not read the `.env` file once the configuration is cached. A token from the real environment wins, because
+     * the cache may be older.
+     */
+    public function testTheTokenOfTheEnvFileStaysInForceWhenTheConfigurationIsCached(): void
+    {
+        $env = self::$app . '/.env';
+        file_put_contents($env, "APP_API_TOKEN=from-file\n");
+        $requests = json_encode([
+            'none' => ['method' => 'GET', 'uri' => '/dapr/config'],
+            'file' => ['method' => 'GET', 'uri' => '/dapr/config', 'token' => 'from-file'],
+            'environment' => ['method' => 'GET', 'uri' => '/dapr/config', 'token' => 'from-environment'],
+        ]);
+        $statuses = fn(array $environment = []): array => array_column(
+            json_decode($this->php(['serve.php'], $requests, $environment), true, flags: JSON_THROW_ON_ERROR)['responses'],
+            'status',
+        );
+        try {
+            self::assertSame([401, 200, 401], $statuses());
+            $this->php(['artisan', 'config:cache']);
+            self::assertSame([401, 200, 401], $statuses());
+            self::assertSame([401, 401, 200], $statuses(['APP_API_TOKEN' => 'from-environment']));
+        } finally {
+            $this->php(['artisan', 'config:clear']);
+            unlink($env);
+        }
+    }
+
+    /**
      * @return array<string, array{method: string, uri: string, body?: string, contentType?: string}>
      */
     private static function requests(): array
@@ -80,10 +108,11 @@ class LaravelRouteCacheTest extends TestCase
 
     /**
      * @param list<string> $arguments
+     * @param array<string, string> $environment
      */
-    private function php(array $arguments, ?string $input = null): string
+    private function php(array $arguments, ?string $input = null, array $environment = []): string
     {
-        $process = new Process([PHP_BINARY, ...$arguments], self::$app, self::environment(), $input);
+        $process = new Process([PHP_BINARY, ...$arguments], self::$app, [...self::environment(), ...$environment], $input);
         $process->run();
         self::assertTrue($process->isSuccessful(), $process->getErrorOutput() . $process->getOutput());
 
@@ -156,6 +185,9 @@ class LaravelRouteCacheTest extends TestCase
                     $request = Illuminate\Http\Request::create($spec['uri'], $spec['method'], content: $spec['body'] ?? '');
                     if (isset($spec['contentType'])) {
                         $request->headers->set('Content-Type', $spec['contentType']);
+                    }
+                    if (isset($spec['token'])) {
+                        $request->headers->set('dapr-api-token', $spec['token']);
                     }
                     $response = $kernel->handle($request);
                     $responses[$name] = ['status' => $response->getStatusCode(), 'body' => (string) $response->getContent()];

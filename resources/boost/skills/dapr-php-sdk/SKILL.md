@@ -401,8 +401,9 @@ $sidecar->respond('POST', '/v1.0/actors/Counter/customer-7/reminders/expire', nu
 $counter->init($client->actor, new \Dapr\Actors\ActorReference('customer-7', 'Counter'));
 ```
 
-`$sidecar->requests` lists every call: `->method`, `->path`, `->query`, `->headers`, and `->json()` for the body. Actor state is
-not simulated, so test an actor as an object, not through its callback route.
+`$sidecar->requests` lists every call: `->method`, `->path`, `->query`, `->headers`, and `->json()` for the body. The state of
+hosted actors is kept too: to test what an actor saves, send its calls to the `DaprAppHandler`, such as
+`new ServerRequest('PUT', '/actors/Counter/customer-7/method/increment', body: '5')`.
 
 To test routing, build the `DaprAppHandler` and call `handle(new ServerRequest('POST', '/dapr/pubsub/pubsub/orders', ...))`.
 

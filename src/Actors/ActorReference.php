@@ -11,12 +11,6 @@ final readonly class ActorReference implements \JsonSerializable
         public string $actorType,
     ) {}
 
-    /** @internal */
-    public static function get(Actor $actor): self
-    {
-        return new self(id: $actor->getId(), actorType: $actor->getType());
-    }
-
     /**
      * @internal
      *

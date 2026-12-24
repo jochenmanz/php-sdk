@@ -139,7 +139,6 @@ class ActorHelpersTest extends DaprTests
         $actor->init($this->getNewActorHandler($this->getHttpClientStack()->client), new ActorReference('7', 'ShoppingCart'));
 
         $this->assertSame('ShoppingCart', $actor->getType());
-        $this->assertEquals(new ActorReference('7', 'ShoppingCart'), ActorReference::get($actor));
     }
 }
 

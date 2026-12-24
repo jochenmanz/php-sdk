@@ -59,7 +59,7 @@ class ActorRuntime
      * @throws NotFound when lookup, registration, callback admission, or activation fails (a `NotFound` thrown by
      *                  `$loan` itself propagates unchanged)
      * @throws TaskCancelled when cancelled while `onActivation()` awaits a call (the activation is dropped first)
-     * @throws ActorBusy while the actor is activating, rolling back a nested turn, committing, or evicting, or runs a turn of another call chain; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
+     * @throws ActorBusy while the actor is activating, rolling back a nested turn or committing, or runs a turn of another call chain; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
      */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
@@ -184,49 +184,16 @@ class ActorRuntime
     /**
      * Deactivates the actor: `onDeactivation()` runs (at most once per live activation).
      *
-     * A held instance runs deactivation as a turn under its bound inbound reference so writes made by
-     * `onDeactivation()` are committed. An unheld instance on a vacant key holds `Evicting` while `onDeactivation()`
-     * runs; if another live activation owns the target key, the hook runs on the unheld instance and that activation
-     * is kept.
+     * It runs as a turn under the reference of the activation, so writes made by `onDeactivation()` are committed.
      *
-     * @throws ActorBusy While the instance's activation or the vacant target key is in an exclusive phase
+     * @throws ActorBusy While the activation is in an exclusive phase
      */
-    public function deactivateActor(Actor $actor, ?string $actorType = null): void
+    public function deactivateActor(Actor $actor): void
     {
-        $fallbackReference = $this->deactivationFallbackReference($actor, $actorType);
-        try {
-            $decision = $this->ledger->beginDeactivateInstance($actor, $fallbackReference);
-        } catch (\JsonException $exception) {
-            throw $this->log->notLocated($exception, $fallbackReference);
+        $ticket = $this->ledger->beginDeactivateInstance($actor);
+        if ($ticket !== null) {
+            $this->executeTurn($ticket, static fn(): null => null);
         }
-        if ($decision instanceof TurnTicket) {
-            $this->executeTurn($decision, static fn(): null => null);
-
-            return;
-        }
-
-        try {
-            $actor->onDeactivation();
-        } finally {
-            $this->ledger->unwind($decision);
-        }
-        if ($decision instanceof UnheldLiveCollision) {
-            $this->log->keptWhileDeactivating($decision->reference);
-        }
-    }
-
-    private function deactivationFallbackReference(Actor $actor, ?string $actorType): ActorReference
-    {
-        $holder = $this->ledger->holderOf($actor);
-        if ($holder instanceof ActivationTicket) {
-            return $holder->reference;
-        }
-
-        // `getId()` and `getType()` are user code that may suspend while an activation binds this instance;
-        // `beginDeactivateInstance()` checks the holder of the instance again, so any newly bound activation wins.
-        $declared = ActorReference::get($actor);
-
-        return new ActorReference($declared->id, $actorType ?? $declared->actorType);
     }
 
     /**

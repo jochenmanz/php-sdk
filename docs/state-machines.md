@@ -151,7 +151,7 @@ Invariants: a lease that the Sidecar may have granted can be released; one key h
 `Activation` and `Settlement` do the work between two transitions while they hold a ticket.
 
 States, one per Actor: vacant, or a `Slot`: `Activating`, `Active` (with the open Turns, and a `Retention` of Keep < Drop
-< Poison), `RollingBackNested`, `Settling`, `Evicting`.
+< Poison), `RollingBackNested`, `Settling`.
 
 The outermost Turn is the one that started while no other was open. The others are Nested turns as long as it is open. It may
 leave first, for example when it gave up waiting for a call that leads back to the Actor. From then until no Turn is open, each
@@ -164,8 +164,6 @@ ticket up in any way leaves the key usable: vacant, or open to the remaining Tur
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
 | vacant | `admitTurn()` | | Activating | |
-| vacant | deactivate an instance without Activation | | Evicting | |
-| Activating, Active, RollingBackNested, Settling | deactivate another instance of the Actor | | unchanged | only that instance's hook runs |
 | Activating | instance bound | | Activating | an instance held elsewhere is refused |
 | Activating | succeed | bound | Active, one Turn | |
 | Activating | fail | | vacant | |
@@ -184,7 +182,6 @@ ticket up in any way leaves the key usable: vacant, or open to the remaining Tur
 | Settling | saved | Keep, or Turns are open | Active | |
 | Settling | saved | otherwise | vacant | |
 | Settling | not saved | | vacant, or Active with Poison while Turns are open | |
-| Evicting | finished | | vacant | |
 | any | the holder unwinds | | vacant, or Active with Poison while Turns are open | |
 
 Not allowed: a call to an exclusive slot, or of another call chain, is refused with `ActorBusy` and has no effect. A stale

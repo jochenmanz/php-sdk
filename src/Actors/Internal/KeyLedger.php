@@ -23,14 +23,13 @@ use WeakMap;
  * @internal
  */
 // @mago-expect lint:too-many-methods — one method per transition
-// @mago-expect lint:cyclomatic-complexity — cohesive single-key transition table covering all six slot variants
-// @mago-expect lint:kan-defect — single authoritative ownership ledger
+// @mago-expect lint:cyclomatic-complexity — cohesive single-key transition table covering all slot variants
 final class KeyLedger
 {
     /** @var array<string, Slot> */
     private array $slots = [];
 
-    /** @var WeakMap<Actor, ActivationTicket|EvictTicket|UnheldLiveCollision> what each instance is in use for */
+    /** @var WeakMap<Actor, ActivationTicket> the activation of each instance */
     private WeakMap $holders;
 
     private int $nextTurnId = 1;
@@ -230,21 +229,19 @@ final class KeyLedger
     }
 
     /**
-     * @throws JsonException When `$fallbackReference` cannot be encoded as a canonical key
-     * @throws ActorBusy When the instance's activation, or the eviction of the key of `$fallbackReference`, is in an
-     *                   exclusive phase, or when the instance is being deactivated without an activation already
+     * @return ?TurnTicket null when the activation of the actor has ended already
+     *
+     * @throws ActorBusy When the activation is in an exclusive phase
      */
-    public function beginDeactivateInstance(
-        Actor $actor,
-        ActorReference $fallbackReference,
-    ): TurnTicket|EvictTicket|UnheldLiveCollision {
+    public function beginDeactivateInstance(Actor $actor): ?TurnTicket
+    {
         $holder = $this->holderOf($actor);
         if ($holder === null) {
-            return $this->beginDeactivateUnheldInstance($actor, $fallbackReference);
+            return null;
         }
 
         $slot = $this->slots[$holder->key] ?? null;
-        if ($holder instanceof ActivationTicket && $slot instanceof Active) {
+        if ($slot instanceof Active) {
             $retiring = $slot->withRetentionRaisedTo(Retention::Drop);
 
             return $this->openTurn($holder->key, $retiring, chain: null, calls: null, isDeactivationTurn: true);
@@ -253,42 +250,12 @@ final class KeyLedger
         throw new ActorBusy($holder->reference);
     }
 
-    private function beginDeactivateUnheldInstance(
-        Actor $actor,
-        ActorReference $reference,
-    ): EvictTicket|UnheldLiveCollision {
-        $key = self::keyOf($reference);
-        $slot = $this->slots[$key] ?? null;
-        if ($slot instanceof Evicting) {
-            throw new ActorBusy($reference);
-        }
-
-        $ticket = $slot === null
-            ? new EvictTicket($key, $reference)
-            : new UnheldLiveCollision($key, $reference, $actor);
-        if ($ticket instanceof EvictTicket) {
-            $this->slots[$key] = new Evicting($ticket, $actor);
-        }
-        $this->holders[$actor] = $ticket;
-
-        return $ticket;
-    }
-
     /**
-     * Ends an activation that failed or a deactivation without an activation, and gives up any other phase or turn that
-     * was not finished, for example because its Fiber was destroyed. Does nothing for a stale ticket, so callers can
-     * always unwind in a `finally` block.
+     * Ends an activation that failed, and gives up any other phase or turn that was not finished, for example because its
+     * Fiber was destroyed. Does nothing for a stale ticket, so callers can always unwind in a `finally` block.
      */
-    public function unwind(ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket|UnheldLiveCollision $ticket): void
+    public function unwind(ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket $ticket): void
     {
-        if ($ticket instanceof UnheldLiveCollision) {
-            if ($this->holderOf($ticket->actor) === $ticket) {
-                unset($this->holders[$ticket->actor]);
-            }
-
-            return;
-        }
-
         $slot = $this->slotHeldBy($ticket);
         if ($slot === null) {
             return;
@@ -302,7 +269,7 @@ final class KeyLedger
         return $this->slots[$key] ?? null;
     }
 
-    public function holderOf(Actor $actor): ActivationTicket|EvictTicket|UnheldLiveCollision|null
+    private function holderOf(Actor $actor): ?ActivationTicket
     {
         return $this->holders[$actor] ?? null;
     }
@@ -360,7 +327,7 @@ final class KeyLedger
         unset($this->slots[$key]);
     }
 
-    private function slotHeldBy(ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket $ticket): ?Slot
+    private function slotHeldBy(ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket $ticket): ?Slot
     {
         $slot = $this->slot($ticket->key);
 
@@ -377,7 +344,7 @@ final class KeyLedger
      * @throws IllegalStateTransition When the ticket is stale
      */
     private function requireSlot(
-        ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket $ticket,
+        ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket $ticket,
         string $expected,
         string $trigger,
     ): Slot {

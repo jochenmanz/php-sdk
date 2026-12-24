@@ -289,7 +289,7 @@ The correlation ID assigned by the **Sidecar** to a call chain and propagated wi
 _Avoid_: Request ID, lock token
 
 **Busy**:
-The transient state of an **Actor** whose **Activation** is activating, committing, rolling back or evicting, preventing a new **Turn** from starting. The rejected call had no effect and may be retried.
+The transient state of an **Actor** whose **Activation** is activating, committing or rolling back, preventing a new **Turn** from starting. The rejected call had no effect and may be retried.
 _Avoid_: Locked, blocked
 
 **Actor state**:

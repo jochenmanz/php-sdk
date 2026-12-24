@@ -146,7 +146,7 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()->workflows($registry)->build()
 - An activity that ends with a `500` five times fails with the error type `AppCrashed`.
 - A step of the workflow function itself that ends in a fatal PHP error, such as the memory limit with a long history, does not
   fail the instance: a broken deployment would otherwise end every running workflow. The worker tries it five times and then
-  reconnects, which also interrupts the activities in progress. After five such rounds in a row it exits, so one such instance
+  reconnects, which also interrupts the activities in progress. After five such rounds in quick succession it exits, so one such instance
   holds up all others. Find it in the error log of the web server, then deploy a fix or call
   `$client->workflow->terminate($id)`.
 - Switch `display_errors` off, as in every production setup. With it, PHP answers a fatal error with `200`, and the worker stops

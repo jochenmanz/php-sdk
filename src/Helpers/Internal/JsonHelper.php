@@ -11,10 +11,20 @@ final class JsonHelper
 {
     public static function encode(mixed $value): string
     {
-        return json_encode(
-            self::normalize($value, new \SplObjectStorage()),
-            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE,
-        );
+        return self::encodeNormalized(self::normalized($value));
+    }
+
+    /**
+     * A copy of the value with what {@see encode()} writes for its dates, intervals and other objects.
+     */
+    public static function normalized(mixed $value): mixed
+    {
+        return is_array($value) || is_object($value) ? self::normalize($value, new \SplObjectStorage()) : $value;
+    }
+
+    public static function encodeNormalized(mixed $value): string
+    {
+        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     }
 
     public static function decode(string $json): mixed
@@ -37,7 +47,9 @@ final class JsonHelper
             $result = [];
             // @mago-expect analysis:mixed-assignment — JSON values are intentionally heterogeneous and are normalized recursively.
             foreach ($value as $key => $entry) {
-                $result[$key] = self::normalize($entry, $ancestors, $depth + 1);
+                $result[$key] = is_array($entry) || is_object($entry)
+                    ? self::normalize($entry, $ancestors, $depth + 1)
+                    : $entry;
             }
             return $result;
         }

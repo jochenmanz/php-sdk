@@ -6,7 +6,6 @@ namespace Dapr\Actors\Internal;
 
 use Closure;
 use Dapr\Helpers\Internal\Hydrator;
-use Dapr\Helpers\Internal\JsonHelper;
 use DateException;
 use InvalidArgumentException;
 use ReflectionProperty;
@@ -22,11 +21,7 @@ final class StateProperty
 {
     public readonly string $name;
 
-    /**
-     * @var array{array, string}|null an array as it came from the store, with its JSON. It contains no objects, so while it is
-     *                                identical, it has not changed. PHP sees that at once.
-     */
-    private ?array $untouched = null;
+    private ?PropertySnapshot $latest = null;
 
     public function __construct(
         private readonly object $state,
@@ -41,11 +36,11 @@ final class StateProperty
     }
 
     /**
-     * @return ?string null without a value
+     * @return ?PropertySnapshot null without a value
      *
      * @throws \JsonException when the value has no JSON
      */
-    public function json(): ?string
+    public function snapshot(): ?PropertySnapshot
     {
         if (!$this->hasValue()) {
             return null;
@@ -54,9 +49,7 @@ final class StateProperty
         // @mago-expect analysis:mixed-assignment — properties have any type
         $value = $this->property->getValue($this->state);
 
-        return $this->untouched !== null && $value === $this->untouched[0]
-            ? $this->untouched[1]
-            : JsonHelper::encode($value);
+        return $this->latest?->isKnownToBe($value) ? $this->latest : ($this->latest = PropertySnapshot::of($value));
     }
 
     /**
@@ -71,9 +64,7 @@ final class StateProperty
         try {
             // @mago-expect analysis:mixed-assignment — properties have any type
             $typed = Hydrator::resolveFromProperty($this->property, $value);
-            if (is_array($typed)) {
-                $this->untouched = [$typed, json_encode($typed, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)];
-            }
+            $this->latest = is_array($typed) ? PropertySnapshot::ofStored($typed) : null;
             $this->property->setValue($this->state, $typed);
         } catch (TypeError|ValueError|DateException|InvalidArgumentException $mismatch) {
             throw new InvalidArgumentException(

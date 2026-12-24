@@ -682,7 +682,7 @@ What behaves differently:
 Properties that are `readonly` or have hooks are refused. As in all of 2.0, an `array` property holds decoded JSON after loading.
 Dapr shortens long fractions, so store decimals as strings.
 
-If an actor method throws, all its changes are rolled back, including those of nested calls.
+If an actor method throws, all its unsaved changes are rolled back, including those of nested calls in the same PHP process.
 
 ### Proxies and other parts
 

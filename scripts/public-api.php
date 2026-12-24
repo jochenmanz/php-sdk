@@ -11,8 +11,9 @@ declare(strict_types=1);
  * - every setting: environment variables, the configuration of the Symfony bundle and of Laravel, and the options of
  *   their commands.
  *
- * What is marked `@internal` is left out. The list is kept in `public-api.txt`, so that a change of the public API is a
- * decision that a reviewer sees. It has no types from PHPDoc; `composer types` checks those.
+ * Values of constants, enum cases and defaults are shown but do not count. What is marked `@internal` is left out.
+ * The list is kept in `public-api.txt`, so that a change of the public API is a decision that a reviewer sees. It has
+ * no types from PHPDoc; `composer types` checks those.
  *
  *     composer api             # fails if the source and the list differ
  *     composer api -- --update # writes the list
@@ -80,16 +81,26 @@ function modifiers(ReflectionMethod|ReflectionProperty|ReflectionClassConstant $
     return implode(' ', array_diff($names, $implied));
 }
 
+/** The value of a constant, a default or a setting. Objects are shown as they are written in the code. */
+function value(mixed $value): string
+{
+    return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+}
+
+function parameter(ReflectionParameter $parameter): string
+{
+    // PHP describes it as `Parameter #0 [ <optional> int $limit = 5 ]`, and names the constant that a default comes from.
+    $code = preg_replace(['/^Parameter #\d+ \[ <\w+> /', '/ \]$/'], '', (string) $parameter);
+    $isNamedValue = $parameter->isDefaultValueAvailable()
+        && $parameter->isDefaultValueConstant()
+        && !is_object($parameter->getDefaultValue());
+
+    return $isNamedValue ? explode(' = ', $code)[0] . ' = ' . value($parameter->getDefaultValue()) : $code;
+}
+
 function method(ReflectionMethod $method): string
 {
-    $parameters = array_map(
-        static fn(ReflectionParameter $parameter): string => preg_replace(
-            ['/^Parameter #\d+ \[ <\w+> /', '/ \]$/', '/ or NULL(?= )/'],
-            '',
-            (string) $parameter,
-        ),
-        $method->getParameters(),
-    );
+    $parameters = array_map(parameter(...), $method->getParameters());
     $type = $method->getReturnType() ?? $method->getTentativeReturnType();
 
     return modifiers($method) . " function {$method->getName()}(" . implode(', ', $parameters) . ')'
@@ -109,8 +120,8 @@ function members(ReflectionClass $class): array
     $members = [];
     foreach (array_filter($class->getReflectionConstants(), $isPublic) as $constant) {
         $members[] = $constant->isEnumCase()
-            ? "case {$constant->getName()}"
-            : modifiers($constant) . " const {$constant->getName()}";
+            ? "case {$constant->getName()}" . ($constant->getValue() instanceof BackedEnum ? ' = ' . value($constant->getValue()->value) : '')
+            : modifiers($constant) . " const {$constant->getName()} = " . value($constant->getValue());
     }
     foreach ($class->isEnum() ? [] : array_filter($class->getProperties(), $isPublic) as $property) {
         $members[] = modifiers($property) . " {$property->getType()} \${$property->getName()}";
@@ -146,8 +157,14 @@ function declaration(ReflectionClass $class): string
     $interfaces = array_diff($class->getInterfaceNames(), ['Stringable', 'Throwable', 'UnitEnum', 'BackedEnum']);
     sort($interfaces);
 
-    return "$kind {$class->getName()}" . ($parent ? " extends {$parent->getName()}" : '')
-        . ($interfaces === [] ? '' : ' implements ' . implode(', ', $interfaces));
+    $traits = array_filter($class->getTraits(), static fn(ReflectionClass $trait): bool => !isInternal($trait));
+    // Where an attribute may stand, as the number that PHP gives to `Attribute::TARGET_...`.
+    $attribute = $class->getAttributes(Attribute::class)[0] ?? null;
+
+    return ($attribute === null ? '' : "#[Attribute({$attribute->newInstance()->flags})] ")
+        . "$kind {$class->getName()}" . ($parent ? " extends {$parent->getName()}" : '')
+        . ($interfaces === [] ? '' : ' implements ' . implode(', ', $interfaces))
+        . ($traits === [] ? '' : ' uses ' . implode(', ', array_keys($traits)));
 }
 
 /** @return list<string> */
@@ -159,7 +176,7 @@ function symfonySettings(NodeInterface $node, string $path): array
         return $prototype instanceof ArrayNode ? symfonySettings($prototype, "$path.*") : ["$path.*"];
     }
     if (!$node instanceof ArrayNode) {
-        return [$path];
+        return [$node->hasDefaultValue() ? "$path = " . value($node->getDefaultValue()) : $path];
     }
 
     return array_merge(...array_values(array_map(
@@ -174,7 +191,7 @@ function laravelSettings(array $config, string $path): array
     $settings = [];
     foreach ($config as $key => $value) {
         $isGroup = is_array($value) && $value !== [] && !array_is_list($value);
-        array_push($settings, ...($isGroup ? laravelSettings($value, "$path.$key") : ["$path.$key"]));
+        array_push($settings, ...($isGroup ? laravelSettings($value, "$path.$key") : ["$path.$key = " . value($value)]));
     }
 
     return $settings;
@@ -193,7 +210,7 @@ function commands(array $classes, string $bridge): array
         $class->getParentClass()->getConstructor()->invoke($command); // reads the definition, needs no service
         $commands[] = $command->getName();
         foreach ([...$command->getDefinition()->getArguments(), ...$command->getDefinition()->getOptions()] as $input) {
-            $commands[] = "{$command->getName()} --{$input->getName()}";
+            $commands[] = "{$command->getName()} --{$input->getName()} = " . value($input->getDefault());
         }
     }
 

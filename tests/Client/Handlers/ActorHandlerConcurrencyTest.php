@@ -17,7 +17,7 @@ use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;

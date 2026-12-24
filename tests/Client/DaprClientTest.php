@@ -19,7 +19,7 @@ class DaprClientTest extends TestCase
             new Response(204),
         ]);
         $history = &$transport->history;
-        $context = new \Dapr\Client\ReentrancyTokenContext();
+        $context = new \Dapr\Client\Internal\ReentrancyTokenContext();
 
         $client = DaprClient::create(transport: $transport, reentrancyTokenContext: $context);
 

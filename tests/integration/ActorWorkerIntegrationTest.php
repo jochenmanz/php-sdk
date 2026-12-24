@@ -15,7 +15,7 @@ use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\DaprClient;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Concurrent;

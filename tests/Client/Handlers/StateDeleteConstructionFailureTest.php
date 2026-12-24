@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use PHPUnit\Framework\TestCase;

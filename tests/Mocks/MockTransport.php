@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Mocks;
 
 use Closure;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;

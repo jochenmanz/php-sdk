@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Tests\Client\Transport;
+namespace Dapr\Tests\Client\Internal\Transport;
 
 use Closure;
 use Dapr\Client\AppId;
@@ -11,7 +11,7 @@ use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\CurlCalls;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;

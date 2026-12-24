@@ -10,7 +10,7 @@ use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\GrpcTransport;
+use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Grpc\Internal\Codec;

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Closure;
+use Dapr\AppCallback\Internal\AppToken;
 use Dapr\AppCallback\Internal\ConfigurationPayload;
 use Dapr\AppCallback\Internal\JsonResponses;
 use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\Unauthorized;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Internal\ErrorLogger;
 use InvalidArgumentException;
@@ -23,10 +25,10 @@ use Throwable;
  *
  * Matches any `POST /configuration/{store}/...` path because Dapr 1.19 appends raw keys without escaping `/`, `?`,
  * or `#`; keys are read from the JSON body instead. Mount as {@see DaprAppHandler}'s fallback or as a framework route.
- * Unmatched paths delegate to `$fallback` (or return `404`). Authentication is left to host middleware.
+ * Unmatched paths delegate to `$fallback` (or return `404`).
  *
  * Responses: `200` on success, `500` on handler exception (Dapr 1.19 logs and does not redeliver), `400` on malformed
- * payloads, and `405` on non-POST methods.
+ * payloads, `401` without the token in `APP_API_TOKEN`, and `405` on non-POST methods.
  */
 final class ConfigurationReceiver implements RequestHandlerInterface
 {
@@ -64,6 +66,12 @@ final class ConfigurationReceiver implements RequestHandlerInterface
             }
 
             return JsonResponses::error(404, 'ERR_NOT_FOUND', "No route for {$path}");
+        }
+
+        try {
+            AppToken::check($request);
+        } catch (Unauthorized) {
+            return JsonResponses::error(401, 'ERR_UNAUTHORIZED', 'Unauthorized');
         }
 
         if (strtoupper($request->getMethod()) !== 'POST') {

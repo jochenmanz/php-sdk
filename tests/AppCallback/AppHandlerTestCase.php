@@ -8,7 +8,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;

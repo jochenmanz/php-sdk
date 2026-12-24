@@ -6,7 +6,7 @@ namespace Dapr\Tests\Concurrency;
 
 use Closure;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Tests\Client\Transport;
+namespace Dapr\Tests\Client\Internal\Transport;
 
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\ConnectionFailed;

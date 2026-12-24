@@ -61,7 +61,7 @@ class SymfonyBundleTest extends TestCase
         unset($_SERVER['DAPR_HTTP_PORT'], $_ENV['DAPR_HTTP_PORT']);
         try {
             $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
-                $container->setAlias('test.transport', \Dapr\Client\Transport\SidecarTransport::class)->setPublic(true);
+                $container->setAlias('test.transport', \Dapr\Client\Internal\Transport\SidecarTransport::class)->setPublic(true);
             });
             $this->kernels[] = $kernel;
             $kernel->boot();
@@ -86,7 +86,7 @@ class SymfonyBundleTest extends TestCase
         $kernel = new SymfonyBridgeKernel(
             ['client' => ['timeout' => 7, 'connect_timeout' => 1.5]],
             static function (ContainerBuilder $container): void {
-                $container->setAlias('test.rpc', \Dapr\Client\Transport\RpcTransport::class)->setPublic(true);
+                $container->setAlias('test.rpc', \Dapr\Client\Internal\Transport\RpcTransport::class)->setPublic(true);
                 $container->setAlias('test.client', \Dapr\Client\DaprClient::class)->setPublic(true);
             },
         );
@@ -94,7 +94,7 @@ class SymfonyBundleTest extends TestCase
         $kernel->boot();
         $rpc = $kernel->getContainer()->get('test.rpc');
         self::assertEquals(
-            new \Dapr\Client\Transport\GrpcTransport(\Dapr\Client\SidecarConfig::fromEnvironment(), 7.0, 1.5),
+            new \Dapr\Client\Internal\Transport\GrpcTransport(\Dapr\Client\SidecarConfig::fromEnvironment(), 7.0, 1.5),
             $rpc,
         );
 
@@ -110,7 +110,7 @@ class SymfonyBundleTest extends TestCase
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         try {
             $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
-                $container->setAlias('test.transport', \Dapr\Client\Transport\SidecarTransport::class)->setPublic(true);
+                $container->setAlias('test.transport', \Dapr\Client\Internal\Transport\SidecarTransport::class)->setPublic(true);
             });
             $this->kernels[] = $kernel;
             $kernel->boot();
@@ -446,7 +446,7 @@ class SymfonyBundleTest extends TestCase
                 'actor_config' => ActorConfig::class,
                 'app_handler' => \Dapr\AppCallback\DaprAppHandler::class,
                 'actor_proxy' => \Dapr\Actors\ActorProxy::class,
-                'transport' => \Dapr\Client\Transport\SidecarTransport::class,
+                'transport' => \Dapr\Client\Internal\Transport\SidecarTransport::class,
                 'proxy_warmer' => \Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer::class,
             ] as $alias => $id) {
                 $container->setAlias("test.{$alias}", $id)->setPublic(true);

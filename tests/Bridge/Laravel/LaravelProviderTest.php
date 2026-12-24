@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Laravel;
 
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Actors\ActorConfig;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
@@ -70,8 +70,8 @@ class LaravelProviderTest extends TestCase
     {
         $app = $this->app(['client' => ['timeout' => 7, 'connect_timeout' => 1.5]]);
         self::assertEquals(
-            new \Dapr\Client\Transport\GrpcTransport(\Dapr\Client\SidecarConfig::fromEnvironment(), 7.0, 1.5),
-            $app->make(\Dapr\Client\Transport\RpcTransport::class),
+            new \Dapr\Client\Internal\Transport\GrpcTransport(\Dapr\Client\SidecarConfig::fromEnvironment(), 7.0, 1.5),
+            $app->make(\Dapr\Client\Internal\Transport\RpcTransport::class),
         );
 
         $app = $this->app([]);
@@ -79,7 +79,7 @@ class LaravelProviderTest extends TestCase
         $fake->respondToRpc('dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType', []);
         $fake->respondToRpc('dapr.proto.runtime.v1.Dapr/ListJobs', []);
         $fake->respondToRpc('TaskHubSidecarService/GetInstanceHistory', []);
-        $app->instance(\Dapr\Client\Transport\RpcTransport::class, $fake);
+        $app->instance(\Dapr\Client\Internal\Transport\RpcTransport::class, $fake);
         $client = $app->make(\Dapr\Client\DaprClient::class);
         $client->actor->deleteReminders('Demo');
         $client->jobs->list();

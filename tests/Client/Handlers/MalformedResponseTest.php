@@ -9,7 +9,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Client\Handlers\ConversationHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\SearchHandler;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Exceptions\MalformedResponse;
@@ -34,7 +34,7 @@ class MalformedResponseTest extends DaprTests
         yield 'actor reminder' => [
             static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
                 $client,
-                new \Dapr\Client\ReentrancyTokenContext(),
+                new \Dapr\Client\Internal\ReentrancyTokenContext(),
             )->getReminder(new ActorReference('1', 'Type'), 'reminder'),
             '5',
         ];
@@ -133,14 +133,14 @@ class MalformedResponseTest extends DaprTests
         yield 'actor state, not JSON' => [
             static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
                 $client,
-                new \Dapr\Client\ReentrancyTokenContext(),
+                new \Dapr\Client\Internal\ReentrancyTokenContext(),
             )->getState(new ActorReference('1', 'Type'), 'key'),
             'not json at all',
         ];
         yield 'actor method, not JSON' => [
             static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
                 $client,
-                new \Dapr\Client\ReentrancyTokenContext(),
+                new \Dapr\Client\Internal\ReentrancyTokenContext(),
             )->invoke('GET', new ActorReference('1', 'Type'), 'm'),
             'not json at all',
         ];

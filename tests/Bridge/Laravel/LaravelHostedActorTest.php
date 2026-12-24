@@ -7,7 +7,7 @@ namespace Dapr\Tests\Bridge\Laravel;
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\Reminder;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use DateInterval;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;

@@ -11,7 +11,7 @@ use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Bridge\Laravel\LaravelObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Tests\Fixtures\ClockedWidget;
 use Dapr\Tests\Fixtures\ClockService;

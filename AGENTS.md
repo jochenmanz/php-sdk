@@ -11,7 +11,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 - **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery (including routing-rule paths), input bindings, jobs and invoked methods. The topic, binding and invocation callbacks (`TopicCallbacks`, `BindingCallbacks`, `InvocationCallbacks`) register their own routes. Its constructor is internal: applications use the builder, the bridges wire it as a service. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
 - **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. It offers its `DaprClient` and logger to handler and actor classes; the default logger is `Helpers\Internal\ErrorLogger`. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
 - **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
-- **`CurlTransport`** (`src/Client/Transport/CurlTransport.php`): Sends the requests with `ext-curl`, with a default 60 s
+- **`CurlTransport`** (`src/Client/Internal/Transport/CurlTransport.php`): Sends the requests with `ext-curl`, with a default 60 s
   timeout, 5 s connect timeout, opt-in retries of idempotent calls and request logging. It takes the endpoint and the API
   token from a `SidecarConfig`. `CurlCalls` keeps the calls in flight, `CurlAttempt` is one request with its answer,
   `CallPolicy` decides on retries, the log and the outcome, and `StreamedCall` serves answers that the caller reads itself.
@@ -21,11 +21,11 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 - **Errors.** Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. A `SidecarTransport` turns an error
   response into `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and a request without a response
   into `SidecarUnavailable`, or `ConnectionFailed` when nothing was sent.
-- **Transport.** Handlers depend only on `Client\Transport\SidecarTransport::request($method, $path, $options)` with
+- **Transport.** Handlers depend only on `Client\Internal\Transport\SidecarTransport::request($method, $path, $options)` with
   the SDK's own options (`body`, `query`, `headers`, `stream`); `CurlTransport` is the default.
   Guzzle's HTTP client is no dependency (only the tests use it), but its promises (`GuzzleHttp\Promise`) and PSR-7 classes
   (`GuzzleHttp\Psr7`) are. An operation without an HTTP API
-  goes through `Client\Transport\RpcTransport::call($method, $request)`, which the handler takes as an optional last
+  goes through `Client\Internal\Transport\RpcTransport::call($method, $request)`, which the handler takes as an optional last
   argument; `GrpcTransport` is the default and opens a connection per call.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
   (`CurlTransport`) and for gRPC (`GrpcTransport`, `Grpc\Internal\Channel`).

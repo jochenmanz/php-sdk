@@ -22,7 +22,7 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\TokenAuth;
@@ -53,7 +53,7 @@ return [
         get('dapr.log.handler'),
         get('dapr.log.processor'),
     ),
-    \Dapr\Client\Transport\SidecarTransport::class => fn(ContainerInterface $container): \Dapr\Client\Transport\SidecarTransport => new \Dapr\Client\Transport\CurlTransport(
+    \Dapr\Client\Internal\Transport\SidecarTransport::class => fn(ContainerInterface $container): \Dapr\Client\Internal\Transport\SidecarTransport => new \Dapr\Client\Internal\Transport\CurlTransport(
         \Dapr\Client\SidecarConfig::fromEnvironment($container->get('dapr.port')),
     ),
     StateHandler::class => autowire(),

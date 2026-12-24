@@ -21,7 +21,7 @@ use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Consistency\Consistency;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
@@ -207,7 +207,7 @@ function topic_recorder(string $source): Closure
 }
 
 $logger = new Logger('APP', [new ErrorLogHandler(level: Level::Warning)]);
-$transport = new \Dapr\Client\Transport\CurlTransport(\Dapr\Client\SidecarConfig::fromEnvironment());
+$transport = new \Dapr\Client\Internal\Transport\CurlTransport(\Dapr\Client\SidecarConfig::fromEnvironment());
 $tokenContext = new ReentrancyTokenContext();
 $actorProxy = new ActorProxy(new ActorHandler($transport, $tokenContext), $logger);
 $stateHandler = new StateHandler($transport);

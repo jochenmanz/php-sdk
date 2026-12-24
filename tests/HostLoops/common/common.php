@@ -7,9 +7,9 @@ namespace Dapr\Tests\HostLoops;
 
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\CurlCalls;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;

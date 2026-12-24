@@ -9,6 +9,7 @@ use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\AppCallback\Internal\ActorCallbacks;
 use Dapr\AppCallback\Internal\AppCallbacks;
+use Dapr\AppCallback\Internal\AppToken;
 use Dapr\AppCallback\Internal\BindingCallbacks;
 use Dapr\AppCallback\Internal\CallbackFailed;
 use Dapr\AppCallback\Internal\InvocationCallbacks;
@@ -17,13 +18,11 @@ use Dapr\AppCallback\Internal\JsonResponses;
 use Dapr\AppCallback\Internal\RouteTable;
 use Dapr\AppCallback\Internal\TopicCallbacks;
 use Dapr\AppCallback\Internal\WorkflowCallbacks;
-use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Exceptions\Http\Unauthorized;
 use Dapr\Exceptions\TaskCancelled;
-use Dapr\Middleware\Defaults\Tracing;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Tracing\Internal\TracedCallback;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
@@ -49,10 +48,8 @@ final class DaprAppHandler implements RequestHandlerInterface
     /**
      * @internal use {@see DaprAppBuilder}; only the framework bridges call this directly
      *
-     * @param ReentrancyTokenContext|null $reentrancyTokenContext context shared with the outbound actor handler;
-     *                                                            always cleared after each request
-     *
-     * @internal use {@see DaprAppBuilder}; framework bridges call this directly
+     * @param ReentrancyTokenContext $reentrancy the one of the client that the actors use: a call that comes back to an actor
+     *                                           must carry the token of the request, or it waits for itself
      */
     // @mago-expect lint:excessive-parameter-list — the handler's collaborators, which DaprAppBuilder provides
     public function __construct(
@@ -60,11 +57,10 @@ final class DaprAppHandler implements RequestHandlerInterface
         ActorConfig $actorConfig,
         HealthCheck $healthCheck,
         private readonly LoggerInterface $logger,
-        private readonly HttpMiddlewareConfiguration $middleware,
         AppCallbacks $callbacks,
         HandlerResolver $handlerResolver,
+        private readonly ReentrancyTokenContext $reentrancy,
         private readonly ?RequestHandlerInterface $fallback = null,
-        private readonly ?ReentrancyTokenContext $reentrancyTokenContext = null,
     ) {
         $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck);
         $topics = new TopicCallbacks($callbacks->topics(), $handlerResolver, $logger);
@@ -137,33 +133,39 @@ final class DaprAppHandler implements RequestHandlerInterface
 
     private function answer(ServerRequestInterface $request): ResponseInterface
     {
+        $this->reentrancy->setToken($request->getHeader('Dapr-Reentrancy-Id'));
         try {
-            try {
-                foreach ($this->middleware->requestMiddleware as $middleware) {
-                    $request = $middleware->request($request);
-                }
-                $response = $this->dispatch($request);
-            } catch (TaskCancelled $cancelled) {
-                throw $cancelled;
-            } catch (Throwable $exception) {
-                $response = $this->errorResponse($exception);
-            }
-
-            $response = $this->propagateTraceHeaders($request, $response);
-            foreach ($this->middleware->responseMiddleware as $middleware) {
-                try {
-                    $response = $middleware->response($response);
-                } catch (TaskCancelled $cancelled) {
-                    throw $cancelled;
-                } catch (Throwable $exception) {
-                    $response = $this->propagateTraceHeaders($request, $this->failedResponse($exception));
-                }
-            }
-
-            return $response;
+            AppToken::check($request);
+            $response = $this->dispatch($request);
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (Throwable $exception) {
+            $response = $this->errorResponse($exception);
         } finally {
-            $this->reentrancyTokenContext?->clearToken();
+            $this->reentrancy->clearToken();
         }
+
+        return self::complete($request, $response);
+    }
+
+    /**
+     * Repeats the headers of the request that Dapr wants back, and names the default content type.
+     */
+    private static function complete(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        $repeated = [
+            'Dapr-Reentrancy-Id',
+            ...($request->hasHeader('traceparent') ? ['traceparent', 'tracestate'] : []),
+        ];
+        foreach ($repeated as $name) {
+            if ($request->hasHeader($name)) {
+                $response = $response->withHeader($name, $request->getHeader($name));
+            }
+        }
+
+        return $response->hasHeader('Content-Type')
+            ? $response
+            : $response->withHeader('Content-Type', 'application/json');
     }
 
     private function dispatch(ServerRequestInterface $request): ResponseInterface
@@ -215,22 +217,5 @@ final class DaprAppHandler implements RequestHandlerInterface
         ]);
 
         return JsonResponses::error(500, 'ERR_CALLBACK_FAILED', 'Callback failed');
-    }
-
-    private function propagateTraceHeaders(
-        ServerRequestInterface $request,
-        ResponseInterface $response,
-    ): ResponseInterface {
-        // @mago-expect analysis:mixed-assignment — request attributes are untyped; they are cast to string below
-        $traceParent = $request->getAttribute(Tracing::TRACE_PARENT_KEY);
-        if ($traceParent === null) {
-            return $response;
-        }
-
-        $response = $response->withHeader('traceparent', (string) $traceParent);
-        // @mago-expect analysis:mixed-assignment — request attributes are untyped; they are cast to string below
-        $traceState = $request->getAttribute(Tracing::TRACE_STATE_KEY);
-
-        return $traceState === null ? $response : $response->withHeader('tracestate', (string) $traceState);
     }
 }

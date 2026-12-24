@@ -10,7 +10,7 @@ use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\HeaderFields;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Grpc\GrpcStatus;

@@ -80,11 +80,16 @@ def serve(connection):
         echo = base64.b64encode(head + b"\r\n\r\n" + body)
         answer = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(echo) + echo
     if isinstance(answer, tuple):
-        connection.sendall(answer[0])
+        connection.sendall(closes(answer[0]))
         time.sleep(answer[1])
-        connection.sendall(answer[2])
+        connection.sendall(closes(answer[2]))
     else:
-        connection.sendall(answer)
+        connection.sendall(closes(answer))
+
+
+def closes(answer):
+    """Says that the connection ends, as it does. cURL could otherwise send the next request into it, and get no answer."""
+    return re.sub(rb"^(HTTP/1\.1 [2-9].*?\r\n)", rb"\1Connection: close\r\n", answer, count=1, flags=re.M)
 
 
 def read_all(connection):

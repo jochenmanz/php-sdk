@@ -129,10 +129,13 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
         $this->work([[
             self::turn('a', $patched, []),
             self::turn('a', self::scheduled(1), self::completed(1, 1), known: 2),
+            // Without the workflow, the instance waits for a worker that has it.
+            self::turn('b', [$patched[0], ['executionStarted' => ['name' => 'Gone']]], []),
+            self::turn('b', self::scheduled(1), self::completed(1, 1), known: 2),
         ]], $workflow);
 
-        self::assertSame(['scheduleTask', 'failed'], $this->outcomes());
-        self::assertSame([['fraud-check'], ['fraud-check']], array_map(static fn(array $a): array => $a['version']['patches'], $this->reported));
+        self::assertSame(['scheduleTask', 'failed', 'workflowVersionNotAvailable', 'workflowVersionNotAvailable'], $this->outcomes());
+        self::assertSame(array_fill(0, 4, ['fraud-check']), array_map(static fn(array $a): array => $a['version']['patches'], $this->reported));
     }
 
     public function testTheLeastRecentlyUsedHistoryIsForgottenFirst(): void

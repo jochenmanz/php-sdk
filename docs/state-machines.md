@@ -388,7 +388,7 @@ kinds add:
 - `WhenAllTask`, `WhenAnyTask`: resolve from their children in the order of history, not of the arguments.
 
 Invariants: outcomes apply in the order of history; sequence IDs are allocated in the same order on every replay.
-`tests/Mocks/ReplayHarnessTest.php` replays histories cut at every position.
+Most workflow tests replay their history cut after every turn, with `tests/Mocks/ReplayHarness.php`.
 
 ### Fiber of a workflow turn
 
@@ -438,7 +438,7 @@ Implicit on purpose, because an enum would only repeat the data that decides:
 - `StopSignals`: the workers in its two lists are needed anyway. Which list is empty, and the time of the stop, are the
   state.
 - `SignalHandlers`: what to restore differs per signal. `tests/Fixtures/signalled-worker.php` pins the behavior.
-- `Activating`: `tests/Actors/Internal/KeyLedgerModelTest.php` runs its steps in every order, and each one is safe.
+- `Activating`: `tests/Actors/Internal/TurnScheduleTest.php` sends calls in every order, also while the actor activates.
 - `ActorStream`: the number of running Turns is the state; the time of the stop only limits it.
 - `EventWaitTask`: a timer without a deadline is the only combination that makes no sense, and nothing creates one.
 - `OrchestrationExecutor::answer()`: the order of its conditions is the table above.

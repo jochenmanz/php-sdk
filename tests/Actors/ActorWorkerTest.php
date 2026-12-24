@@ -94,7 +94,7 @@ final class StreamedActorHost extends Actor implements StreamedActor
     #[\Override]
     public function remind(string $name, Reminder $data): void
     {
-        self::$log[] = "reminder {$name} " . json_encode($data->data, JSON_THROW_ON_ERROR);
+        self::$log[] = "reminder {$name} in {$data->dueTime->s} s, then every {$data->period?->h} h: " . json_encode($data->data, JSON_THROW_ON_ERROR);
     }
 
     #[\Override]
@@ -140,6 +140,7 @@ class ActorWorkerTest extends TestCase
             ['reminder_request' => [
                 ...self::actor('2'),
                 'name' => 'wake up',
+                'due_time' => '30s',
                 'period' => '1h0m0s',
                 'data' => self::bytes('{"why":"ü"}'),
             ]],
@@ -154,7 +155,7 @@ class ActorWorkerTest extends TestCase
         ]);
 
         self::assertSame(
-            ['double a/b %41', 'reminder wake up {"why":"\u00fc"}', 'timer [1]', 'timer null', 'deactivated one'],
+            ['double a/b %41', 'reminder wake up in 30 s, then every 1 h: {"why":"\u00fc"}', 'timer [1]', 'timer null', 'deactivated one'],
             StreamedActorHost::$log,
         );
         self::assertSame('42', $this->answers['1']['invoke_response']['data']);

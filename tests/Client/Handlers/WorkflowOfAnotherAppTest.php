@@ -99,6 +99,7 @@ class WorkflowOfAnotherAppTest extends TestCase
         $id = $this->workflows->forApp('orders')->schedule(
             'Checkout',
             ['item' => 'book'],
+            instanceId: 'order-1',
             startAt: new \DateTime('2027-01-01T02:30:00.250+02:00'),
         );
 
@@ -106,6 +107,6 @@ class WorkflowOfAnotherAppTest extends TestCase
         self::assertSame([], $this->sidecar->requests, 'the HTTP API cannot say when');
         $message = $this->sidecar->rpcs[0]['request'];
         self::assertSame(['dapr.workflow.start_time' => '2027-01-01T00:30:00.250000Z'], $message['options'] ?? null);
-        self::assertSame(['Checkout', '{"item":"book"}', 'orders'], [$message['workflow_name'] ?? null, $message['input'] ?? null, $message['app_id'] ?? null]);
+        self::assertSame(['order-1', 'Checkout', '{"item":"book"}', 'orders'], [$message['instance_id'] ?? null, $message['workflow_name'] ?? null, $message['input'] ?? null, $message['app_id'] ?? null]);
     }
 }

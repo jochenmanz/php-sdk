@@ -11,24 +11,28 @@ class SidecarConfigTest extends TestCase
 {
     use \Dapr\Tests\Mocks\CleanDaprEnvironment;
 
-    public function testPortAndTokenComeFromTheEnvironment(): void
+    public function testPortsAndTokenComeFromTheEnvironment(): void
     {
         self::assertEquals(new SidecarConfig(), SidecarConfig::fromEnvironment());
 
         putenv('DAPR_HTTP_PORT=3601');
+        putenv('DAPR_GRPC_PORT=50003');
         putenv('DAPR_API_TOKEN=secret');
 
-        self::assertEquals(new SidecarConfig('http://localhost:3601', 'secret'), SidecarConfig::fromEnvironment());
+        self::assertEquals(new SidecarConfig('http://localhost:3601', 'secret', 'localhost:50003'), SidecarConfig::fromEnvironment());
     }
 
     public function testEndpointsWinOverPorts(): void
     {
         putenv('DAPR_HTTP_PORT=3601');
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com:8443/');
+        putenv('DAPR_GRPC_PORT=50003');
+        putenv('DAPR_GRPC_ENDPOINT=https://dapr.example.com:9443');
 
         $config = SidecarConfig::fromEnvironment();
 
         self::assertSame('https://dapr.example.com:8443', $config->httpEndpoint);
+        self::assertSame('https://dapr.example.com:9443', $config->grpcEndpoint);
     }
 
     /** A framework's `.env` loader may fill only `$_SERVER` and `$_ENV`. */

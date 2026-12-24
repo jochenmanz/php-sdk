@@ -154,8 +154,10 @@ final class ActorStateTest extends TestCase
     {
         $this->store = ['count' => '3', 'owner' => '"ada"'];
         $app = $this->app(keepActive: true);
-        $this->turn(static function (Cart $cart): void {
+        $this->turn(static function (Cart $cart, Closure $save): void {
             unset($cart->count, $cart->owner);
+            $save();
+            self::assertSame(0, $cart->count, 'in the same call');
         }, $app);
         $after = $this->turn(static fn(Cart $cart): array => [$cart->count, isset($cart->owner)], $app);
 

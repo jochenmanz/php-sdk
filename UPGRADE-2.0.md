@@ -729,7 +729,7 @@ These classes are gone as well:
 | `Dapr\SecretManager` | `$client->secret` |
 | `Dapr\Client\BindingRequest`, `BindingResponse::$request` | the arguments of `binding->send()` |
 | `Dapr\Client\UpsertTransactionRequest`, `DeleteTransactionRequest` | `StateTransactionRequest::upsert()` and `::delete()` |
-| `Dapr\Client\AppId`, `HttpMethod` | strings, such as `'app.namespace'` and `'GET'` |
+| `Dapr\Client\AppId` | a string; `'app.namespace'` for an app in another namespace |
 | `Dapr\State\StateManagerOld`, `TransactionalStateOld` | `StateManager`, `TransactionalState` |
 | `get_consistency()`, `get_concurrency()` of the consistency classes | no replacement; pass the enum on |
 | `Tracing::$trace_parent`, `$trace_state` | read the headers `traceparent` and `tracestate` of the request |

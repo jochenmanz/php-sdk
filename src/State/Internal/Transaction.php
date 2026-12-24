@@ -37,14 +37,14 @@ final class Transaction
 
     /**
      * @return list<array{operation: 'upsert'|'delete', request: array{key: string, value?: mixed}}> the operations as
-     *         the sidecar reads them; an upsert always has a `value`
+     *         the sidecar reads them, apart from an {@see EncodedJson}; an upsert always has a `value`
      */
     public function operations(): array
     {
         return array_values($this->operations);
     }
 
-    /** The JSON of {@see operations()}. */
+    /** The operations as JSON, with each {@see EncodedJson} as it is. */
     public function json(): string
     {
         $json = [];

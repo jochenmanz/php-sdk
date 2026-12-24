@@ -423,6 +423,23 @@ final class ActorStateTest extends TestCase
         self::assertSame(['count' => '1', 'price' => '"2.00"'], $this->store);
     }
 
+    public function testADeletedKeyHasItsDefaultAgainAfterAWriteDuringTheSaveIsUndone(): void
+    {
+        $this->store = ['count' => '7'];
+        $count = $this->turn(static function (Cart $cart, Closure $save, Closure $state, Closure $rollBack): int {
+            unset($cart->count);
+            Concurrent::all($save, static function () use ($cart): void {
+                $cart->count = 5;
+            });
+            $rollBack();
+
+            return $cart->count;
+        });
+
+        self::assertSame(0, $count);
+        self::assertSame([], $this->store);
+    }
+
     public function testAWriteWhileARollbackReadsTheStoreIsKept(): void
     {
         $this->store = ['count' => '1'];

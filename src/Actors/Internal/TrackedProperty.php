@@ -65,10 +65,10 @@ final class TrackedProperty
     /** The store has what {@see stage()} has added. After `unset()`, the property has its default again. */
     public function saved(): void
     {
-        $this->saved = $this->sent;
+        $this->saved = $this->sent ?? $this->default;
         $this->isUncertain = false;
         if ($this->sent === null && !$this->property->hasValue()) {
-            $this->reset();
+            $this->rollBack();
         }
     }
 

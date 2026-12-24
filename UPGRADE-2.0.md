@@ -115,17 +115,17 @@ Then rename the classes. Search for the old names, also in configuration files:
 
 ## 3. Update the package
 
-Switch to PHP 8.5, then run:
-
-```bash
-composer require dapr/php-sdk:^2.0 -W
-```
-
-Until 2.0 is released, install it from this repository instead:
+Switch to PHP 8.5. Until 2.0 is released, install it from this repository:
 
 ```bash
 composer config repositories.dapr-php-sdk git https://github.com/jochenmanz/php-sdk
 composer require dapr/php-sdk:dev-main -W
+```
+
+After the release, this is enough:
+
+```bash
+composer require dapr/php-sdk:^2.0 -W
 ```
 
 If you keep php-di and FastRoute for your own routes, as step 7 shows, add them and whatever else you used through the SDK:

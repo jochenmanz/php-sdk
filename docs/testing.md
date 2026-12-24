@@ -16,7 +16,8 @@ self::assertSame(['id' => 'order-1'], $sidecar->published('orders')[0]->data);
 ```
 
 `client()` returns a real `DaprClient`, so encoding, typed results and exceptions are those of production. In Symfony and
-Laravel, put it into the container in place of `Dapr\Client\DaprClient`.
+Laravel, put it into the container in place of `Dapr\Client\DaprClient`. In Symfony, do this in the test container and before the
+client is used.
 
 ## What the fake sidecar does
 

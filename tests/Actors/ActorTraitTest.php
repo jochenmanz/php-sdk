@@ -8,7 +8,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Actor;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
-use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\DaprTests;
 use DateInterval;
 use GuzzleHttp\Psr7\Response;
@@ -22,14 +21,6 @@ interface TraitTestCalendar
 
 class ActorTraitTest extends DaprTests
 {
-    private function createActor(): TraitTestActor
-    {
-        $actor = new TraitTestActor('test-id');
-        $reference = new ActorReference('test-id', 'TraitTest');
-        $actor->init($this->createStub(ActorHandler::class), $reference);
-        return $actor;
-    }
-
     public function testCreateReminderDelegatesToHandler(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -207,7 +198,7 @@ class TraitTestActor implements Actor
     public function testAnActorHasTheTypeItIsRegisteredUnder(): void
     {
         $actor = new class('7') extends \Dapr\Actors\AbstractActor {};
-        $actor->init($this->createStub(ActorHandler::class), new ActorReference('7', 'ShoppingCart'));
+        $actor->init($this->getNewActorHandler($this->getHttpClientStack()->client), new ActorReference('7', 'ShoppingCart'));
 
         $this->assertSame('ShoppingCart', $actor->getType());
         $this->assertEquals(new ActorReference('7', 'ShoppingCart'), ActorReference::get($actor));

@@ -72,7 +72,7 @@ final readonly class Activation
 
             throw $exception instanceof NotFound || $exception instanceof TaskCancelled
                 ? $exception
-                : $this->log->notLocated($exception);
+                : $this->log->notLocated($exception, $ticket->reference);
         } finally {
             $this->ledger->unwind($ticket);
         }

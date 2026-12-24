@@ -14,12 +14,14 @@ use Dapr\Actors\Timer;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Testing\FakeSidecar;
+use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
 use Dapr\Tests\Fixtures\HostedActors\HostedReusingFactory;
 use DateInterval;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use RuntimeException;
 
@@ -146,13 +148,16 @@ class ActorLifecycleTest extends TestCase
     public function testAnActorWhoseActivationFailedIsActivatedAgainByTheNextCall(): void
     {
         LifecycleActor::$onActivation = static fn(): never => throw new RuntimeException('no');
-        $app = $this->app();
+        $logger = new TopicLogger();
+        $app = $this->app(logger: $logger);
 
         $response = $this->put($app, 'A/1', 'lost');
 
         self::assertSame(404, $response->getStatusCode());
         self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $response->getBody());
         self::assertSame([], $this->saved());
+        [, , $logged] = $logger->records[0];
+        self::assertSame(['A', '1', 'no'], [$logged['type'], $logged['id'], $logged['exception']->getMessage()]);
         LifecycleActor::$onActivation = null;
         self::assertSame(200, $this->put($app, 'A/1', 'saved')->getStatusCode());
         self::assertSame(['A/1' => 'saved'], $this->saved());
@@ -207,11 +212,11 @@ class ActorLifecycleTest extends TestCase
         self::assertSame(['A/1' => 'nothing'], $this->saved());
     }
 
-    private function app(?ObjectFactory $factory = null): DaprAppHandler
+    private function app(?ObjectFactory $factory = null, LoggerInterface $logger = new NullLogger()): DaprAppHandler
     {
         $builder = new DaprAppBuilder()
             ->daprClient($this->sidecar->client())
-            ->logger(new NullLogger())
+            ->logger($logger)
             ->actors(new ActorConfig([
                 'A' => LifecycleActor::class,
                 'B' => LifecycleActor::class,

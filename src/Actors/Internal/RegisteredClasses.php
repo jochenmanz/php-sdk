@@ -45,7 +45,7 @@ final class RegisteredClasses
             throw $passThrough;
         } catch (\Throwable $exception) {
             // A host override of ActorConfig may fail during lookup; report the actor as not found.
-            throw $this->log->notLocated($exception);
+            throw $this->log->notLocated($exception, $reference);
         }
     }
 

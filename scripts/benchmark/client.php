@@ -71,6 +71,7 @@ $dapr->state->get('s', 'k');
 bench('state->get()', 200, $get);
 bench('state->save()', 200, static fn() => $dapr->state->save('s', new StateItem('k', ['a' => 1])));
 bench('pubsub->publish()', 200, static fn() => $dapr->pubsub->publish('p', 't', ['a' => 1]));
+bench('invoke->invoke()', 200, static fn() => $dapr->invoke->invoke('app', 'method', ['a' => 1]));
 $retrying = $client($fast, 3);
 bench('state->get() with retries: 3', 200, static fn() => $retrying->state->get('s', 'k'));
 bench('state->get() inside all()', 200, static fn() => Concurrent::all($get));

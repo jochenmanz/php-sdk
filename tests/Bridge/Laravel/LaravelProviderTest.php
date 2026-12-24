@@ -121,7 +121,7 @@ class LaravelProviderTest extends TestCase
     /** With several processes, an actor that stays in memory may work with an old state. */
     public function testActorsStayInMemoryOnlyIfConfigured(): void
     {
-        self::assertFalse($this->app([])->make(ActorConfig::class)->keepsActive());
+        self::assertFalse($this->app(['actors_config' => ['idle_timeout' => 60]])->make(ActorConfig::class)->keepsActive());
         self::assertTrue($this->app(['actors_config' => ['keep_active' => true]])->make(ActorConfig::class)->keepsActive());
     }
 

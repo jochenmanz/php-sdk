@@ -11,6 +11,7 @@ use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\CallbackLoan;
 use Dapr\Actors\Reminder;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Exceptions\Internal\HttpException;
 use Dapr\Exceptions\Internal\MalformedRequest;
@@ -33,6 +34,7 @@ final readonly class ActorCallbacks
         private ActorRuntime $runtime,
         private ActorConfig $config,
         private HealthCheck $health,
+        private ReentrancyTokenContext $reentrancy,
     ) {}
 
     public function config(): ResponseInterface
@@ -167,6 +169,7 @@ final readonly class ActorCallbacks
             $method,
             $deactivating,
             $request->getHeaderLine('Dapr-Reentrancy-Id'),
+            $deactivating ? null : $this->reentrancy->recordOutgoingCalls(),
         );
 
         try {

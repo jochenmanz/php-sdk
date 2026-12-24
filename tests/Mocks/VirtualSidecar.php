@@ -96,7 +96,10 @@ final class VirtualSidecar implements PollableTransport, Ticker
                 ));
                 continue;
             }
-            $call['promise']->resolve($this->respond($call));
+            $response = $this->respond($call);
+            $response->getStatusCode() < 400
+                ? $call['promise']->resolve($response)
+                : $call['promise']->reject(DaprException::fromResponse($response));
         }
     }
 

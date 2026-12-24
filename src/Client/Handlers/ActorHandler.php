@@ -23,6 +23,7 @@ use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\State\Internal\Transaction;
 use Dapr\Tracing\Internal\TracedCall;
+use Psr\Http\Message\ResponseInterface;
 
 // @mago-expect lint:too-many-methods — one method per actor operation
 // @mago-expect lint:cyclomatic-complexity — one small method per actor operation
@@ -65,7 +66,10 @@ final class ActorHandler
             $options['headers']['Dapr-Reentrancy-Id'] = $token;
         }
         $options['body'] = JsonHelper::encode($parameter);
-        $response = Await::response($this->transport, 'POST', self::path($actor, 'method', $method), $options);
+        $path = self::path($actor, 'method', $method);
+        $send = fn(): ResponseInterface => Await::response($this->transport, 'POST', $path, $options);
+        $calls = $this->reentrancy->outgoingCalls();
+        $response = $calls === null ? $send() : $calls->track($send);
         $body = $response->getBody()->getContents();
 
         // Actors in other SDKs return an empty body for void methods.

@@ -6,6 +6,7 @@ namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
+use Dapr\Client\Internal\OutgoingCalls;
 
 /**
  * An activation that runs turns, or waits for the next one.
@@ -15,7 +16,7 @@ use Dapr\Actors\ActorReference;
 final readonly class Active implements Slot
 {
     /**
-     * @param array<int, true> $openTurns by turn ID
+     * @param array<int, ?OutgoingCalls> $openTurns the calls that each one makes, by turn ID
      * @param ?string $chain reentrancy token of the outermost turn; null when it did not come from the sidecar
      * @param int $outermostTurn ID of the turn that started while no other was open; it may have left before the others
      */
@@ -66,10 +67,10 @@ final readonly class Active implements Slot
     }
 
     /** The outermost turn decides which call chain may nest. */
-    public function withTurn(int $turnId, ?string $chain): self
+    public function withTurn(int $turnId, ?string $chain, ?OutgoingCalls $calls): self
     {
         return clone($this, [
-            'openTurns' => $this->openTurns + [$turnId => true],
+            'openTurns' => $this->openTurns + [$turnId => $calls],
             'chain' => $this->isIdle() ? $chain : $this->chain,
             'outermostTurn' => $this->isIdle() ? $turnId : $this->outermostTurn,
         ]);

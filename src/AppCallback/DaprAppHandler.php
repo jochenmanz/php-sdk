@@ -68,7 +68,7 @@ final class DaprAppHandler implements RequestHandlerInterface
         private readonly ?RequestHandlerInterface $fallback = null,
     ) {
         $this->reentrancy = $client->reentrancy;
-        $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck);
+        $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck, $client->reentrancy);
         $topics = new TopicCallbacks($callbacks->topics(), $handlerResolver, $logger);
         $bindings = new BindingCallbacks($callbacks->bindings(), $handlerResolver);
         $jobs = new JobCallbacks($callbacks->jobs(), $handlerResolver, $logger);

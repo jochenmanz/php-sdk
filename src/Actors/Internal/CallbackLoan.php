@@ -7,6 +7,7 @@ namespace Dapr\Actors\Internal;
 use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
+use Dapr\Client\Internal\OutgoingCalls;
 use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Exceptions\Internal\NotFound;
 
@@ -24,13 +25,16 @@ final class CallbackLoan
     /**
      * @param Closure(Actor): mixed $loan
      * @param string $chain reentrancy token of the call, empty without one
+     * @param ?OutgoingCalls $outgoingCalls null for a deactivation, which reports no result to a caller
      */
+    // @mago-expect lint:excessive-parameter-list — readonly facts about one callback
     public function __construct(
         public readonly ActorReference $reference,
         private readonly Closure $loan,
         public readonly ?string $method = null,
         public readonly bool $deactivating = false,
         public readonly string $chain = '',
+        public readonly ?OutgoingCalls $outgoingCalls = null,
     ) {}
 
     public function __invoke(Actor $actor): mixed

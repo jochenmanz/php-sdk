@@ -70,7 +70,7 @@ class ActorRuntime
             $this->checkAdmission($key, $class, $callback);
             // A deactivation may overlap a turn: it runs as a nested one.
             $chain = $callback === null || $callback->deactivating ? null : $callback->chain;
-            $admitted = $this->ledger->admitTurn($reference, $chain);
+            $admitted = $this->ledger->admitTurn($reference, $chain, $callback?->outgoingCalls);
             $turnTicket = $admitted instanceof ActivationTicket ? $this->activation->run($class, $admitted) : $admitted;
         } catch (ActorBusy $busy) {
             $callback?->refuse($reference, $busy);

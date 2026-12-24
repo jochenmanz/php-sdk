@@ -5,8 +5,8 @@
 Please do not open a public issue, pull request or discussion for a security problem.
 
 Report it through GitHub instead: open the [Security tab](https://github.com/jochenmanz/php-sdk/security) of this
-repository and choose **Report a vulnerability**. Only the maintainers can read the report. If the button is missing, open an
-issue that asks for a private contact and contains no details.
+repository and choose **Report a vulnerability**. Only the maintainers can read the report. You need a
+GitHub account for it.
 
 Please include:
 

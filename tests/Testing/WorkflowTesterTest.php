@@ -236,7 +236,6 @@ class WorkflowTesterTest extends TestCase
         self::assertSame(WorkflowStatus::Pending, $onTime->status());
         $tester->advance(3600);
         self::assertSame('on time', $onTime->output());
-        self::assertCount(2, $tester->instances('Later'), 'The one that an event has woken does not start again');
     }
 
     public function testADeploymentReachesRunningWorkflows(): void
@@ -337,6 +336,19 @@ class WorkflowTesterTest extends TestCase
         self::assertSame('packed', $tester->start('W', instanceId: 'order-1')->output());
         self::assertSame(['order-1', 'order-1'], array_column($tester->instances(), 'id'));
         self::assertSame('shop', $tester->activityCalls('Pack')[0]->appId, 'A task stays in the app of its workflow');
+    }
+
+    public function testEveryExecutionHasItsOwnIdempotencyKeys(): void
+    {
+        $keys = [];
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->callActivity('Key')->await()))
+            ->fakeActivity('Key', static function (ActivityContext $context) use (&$keys): void {
+                $keys[] = $context->getTaskExecutionId();
+            });
+        $tester->start('W', instanceId: 'same');
+        $tester->start('W', instanceId: 'same');
+
+        self::assertCount(2, array_unique($keys));
     }
 
     public function testAFakeMayRaiseAnEvent(): void

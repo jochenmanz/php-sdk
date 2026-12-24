@@ -9,48 +9,49 @@ use Dapr\Concurrency\Concurrent;
 use Fiber;
 use PHPUnit\Framework\TestCase;
 
+/** Without the reentrancy token of its caller, an actor call waits for the turn that it is part of. */
 final class ContextTest extends TestCase
 {
-    public function testABoundClosureCarriesTheTokenIntoAFiberTheSdkDidNotCreate(): void
+    public function testTasksInheritTheTokenAndKeepTheirOwnToThemselves(): void
     {
         $tokens = new ReentrancyTokenContext();
-        $tokens->setToken(['request-1']);
+        $read = $tokens->getToken(...);
+        $fiber = new Fiber(static function () use ($tokens, $read): array {
+            $tokens->setToken(['caller']);
+            $own = static function () use ($tokens, $read): array {
+                $tokens->setToken(['own']);
 
-        $fiber = new Fiber(Concurrent::bind(static fn(): array => $tokens->getToken()));
+                return $read();
+            };
+
+            return [...Concurrent::all($read, $own, static fn(): array => Concurrent::all($read)), $read()];
+        });
         $fiber->start();
 
-        self::assertSame(['request-1'], $fiber->getReturn());
+        self::assertSame([['caller'], ['own'], [['caller']], ['caller']], $fiber->getReturn());
+        self::assertSame([], $read());
     }
 
-    public function testWithoutItAForeignFiberHasNoToken(): void
-    {
-        $tokens = new ReentrancyTokenContext();
-        $tokens->setToken(['request-1']);
-
-        $fiber = new Fiber(static fn(): array => $tokens->getToken());
-        $fiber->start();
-
-        self::assertSame([], $fiber->getReturn());
-    }
-
-    public function testABoundClosureRestoresWhatTheFiberHadBeforeEvenWhenTheClosureThrows(): void
+    public function testABoundClosureCarriesTheTokenIntoAForeignFiberOnlyWhileItRuns(): void
     {
         $tokens = new ReentrancyTokenContext();
         $tokens->setToken(['captured']);
-        $work = Concurrent::bind(static function (): never {
+        $seen = [];
+        $work = Concurrent::bind(static function () use ($tokens, &$seen): never {
+            $seen[] = $tokens->getToken();
             throw new \RuntimeException('boom');
         });
 
-        $fiber = new Fiber(static function () use ($tokens, $work): array {
+        new Fiber(static function () use ($tokens, $work, &$seen): void {
+            $seen[] = $tokens->getToken();
             $tokens->setToken(['mine']);
             try {
                 $work();
             } catch (\RuntimeException) {
             }
-            return $tokens->getToken();
-        });
-        $fiber->start();
+            $seen[] = $tokens->getToken();
+        })->start();
 
-        self::assertSame(['mine'], $fiber->getReturn());
+        self::assertSame([[], ['captured'], ['mine']], $seen);
     }
 }

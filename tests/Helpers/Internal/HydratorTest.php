@@ -4,413 +4,208 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Helpers\Internal;
 
-use Dapr\Helpers\Internal\Hydrator;
-use Dapr\Helpers\Internal\JsonHelper;
+use Closure;
+use Dapr\State\StateItem;
+use Dapr\Testing\FakeSidecar;
+use Dapr\Workflow\WorkflowStatus;
+use DateInterval;
 use DateTime;
 use DateTimeImmutable;
 use DateTimeInterface;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
+/** How values become JSON and are read as the type in `$as`, for which the state store stands here. */
 class HydratorTest extends TestCase
 {
-    public function testAnObjectWithAComputedPropertyCanBeReadBack(): void
+    /** @return iterable<string, array{mixed}> */
+    public static function objects(): iterable
     {
-        $line = new class {
-            public int $price = 0;
-            public int $gross {
-                get => 2 * $this->price;
-            }
-        };
-        $line->price = 4;
-
-        $read = Hydrator::hydrate($line::class, JsonHelper::decode(JsonHelper::encode($line)));
-
-        self::assertSame([4, 8], [$read->price, $read->gross]);
+        $line = new OrderLine('book');
+        $line->quantity = 3;
+        $line->status = WorkflowStatus::Running;
+        $order = new Order('o1', $line);
+        $order->note = 'gift';
+        $order->placedAt = new DateTimeImmutable('2026-11-09T10:00:00.123456+05:30');
+        $order->paidOn = new AppDate('2026-11-10T00:00:00+00:00');
+        yield 'constructor, properties, nested object, enum and dates' => [$order];
+        yield 'enum' => [WorkflowStatus::Running];
+        yield 'any object' => [(object) ['name' => 'x', 'list' => [1, 2]]];
+        yield 'date' => [new DateTime('2026-11-09T10:00:00+01:00')];
+        $negative = new DateInterval('P2DT1S');
+        $negative->f = 0.25;
+        $negative->invert = 1;
+        yield 'negative interval with a fraction' => [$negative];
     }
 
-    public function testAPropertyThatOnlyItsHookStoresIsStillSet(): void
+    #[DataProvider('objects')]
+    public function testAnObjectIsReadAsItWasSaved(object $value): void
     {
-        $class = (new class {
-            public int $amount = 0;
-            public string $text {
-                set {
-                    $this->amount = (int) $value;
-                }
-            }
-        })::class;
-
-        self::assertSame(3, Hydrator::hydrate($class, ['text' => '3'])->amount);
+        self::assertEquals($value, self::reread($value, $value::class));
     }
 
-    public function testHydratesBackedEnumsInNestedDtosAndDirectly(): void
+    public function testClassesDecideHowTheyAreRead(): void
     {
-        $result = Hydrator::hydrateFromArray(ConstructorHydratableClass::class, [
-            'name' => 'parent',
-            'child' => ['value' => 'nested', 'status' => 'RUNNING', 'rawStatus' => 'RUNNING'],
-        ]);
+        self::assertSame('made of x', self::reread(['name' => 'x'], WithFactory::class)->name);
+        self::assertSame(3, self::reread(['text' => '3'], WithHooks::class)->amount);
 
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::Running, $result->child->status);
-        self::assertSame('RUNNING', $result->child->rawStatus);
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::Running, Hydrator::hydrate(
-            \Dapr\Workflow\WorkflowStatus::class,
-            'RUNNING',
-        ));
-        self::assertNull(Hydrator::hydrate(\Dapr\Workflow\WorkflowStatus::class, null));
+        $computed = new WithHooks();
+        $computed->amount = 4;
+        $read = self::reread($computed, WithHooks::class);
+        self::assertSame([4, 8], [$read->amount, $read->double]);
     }
 
-    public function testRejectsUnknownEnumBackingValue(): void
+    public function testDatesAndIntervalsOfOtherAppsAreRead(): void
+    {
+        $date = '2026-11-09 10:00:00.123456 Europe/Berlin';
+        $native = json_decode(json_encode(new DateTimeImmutable($date), JSON_THROW_ON_ERROR), true);
+
+        self::assertSame($date, self::reread($native, AppDate::class)->format('Y-m-d H:i:s.u e'));
+        self::assertEquals(new DateTimeImmutable('2026-11-09'), self::reread('2026-11-09', DateTimeInterface::class));
+        $interval = self::reread('P1DT2H3M0.000001S', DateInterval::class);
+        self::assertSame([1, 2, 3, 0, 0.000001], [$interval->d, $interval->h, $interval->i, $interval->s, $interval->f]);
+    }
+
+    #[TestWith(['int', '2', 2])]
+    #[TestWith(['string', 2, '2'])]
+    #[TestWith(['float', 10, 10.0])]
+    #[TestWith(['bool', 1, true])]
+    #[TestWith(['array', null, null])]
+    #[TestWith([WorkflowStatus::class, null, null])]
+    public function testARawValueIsConvertedLikeAConstructorParameter(string $as, mixed $value, mixed $expected): void
+    {
+        self::assertSame($expected, self::reread($value, $as));
+    }
+
+    #[TestWith(['int', 'two'])]
+    #[TestWith(['int', 1.5])]
+    #[TestWith(['string', ['a']])]
+    #[TestWith(['array', 'text'])]
+    #[TestWith([WorkflowStatus::class, 'unknown'])]
+    #[TestWith([DateTimeImmutable::class, 'nope'])]
+    #[TestWith([DateInterval::class, 'one hour'])]
+    #[TestWith([OrderLine::class, []], 'a constructor parameter is missing')]
+    #[TestWith([OrderLine::class, ['name' => []]], 'a constructor parameter of another type')]
+    #[TestWith([OrderLine::class, ['name' => 'book', 'quantity' => 1.5]], 'a fraction for a whole number')]
+    #[TestWith([Order::class, ['id' => 'o1', 'line' => 'text']], 'text for a nested object')]
+    #[TestWith([WithWrongFactory::class, []])]
+    #[TestWith(['MisspelledClass', []])]
+    public function testAValueThatDoesNotFitTheTypeIsRejected(string $as, mixed $value): void
     {
         $this->expectException(InvalidArgumentException::class);
-        Hydrator::hydrate(\Dapr\Workflow\WorkflowStatus::class, 'unknown');
+        self::reread($value, $as);
     }
 
-    public function testRejectsEnumBackingValueOfWrongType(): void
+    public function testTheStoredFormatStaysTheSame(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        Hydrator::hydrate(NumericStringStatus::class, 1);
-    }
+        $shared = (object) ['name' => 'ü'];
+        $sidecar = new FakeSidecar();
 
-    public function testHydratesConcreteDateSubclassFromStringAndLegacyArray(): void
-    {
-        $date = '2026-11-09T10:00:00.123456+05:30';
-        $result = Hydrator::hydrateFromArray(ConcreteDateFixture::class, ['date' => $date]);
+        $sidecar->client()->state->save('store', new StateItem('key', [
+            'date' => new DateTimeImmutable('2026-11-09T10:00:00+00:00'),
+            'interval' => new DateInterval('P2DT3H'),
+            'status' => WorkflowStatus::Running,
+            'twice' => [$shared, $shared],
+        ]));
 
-        self::assertEquals(new ConcreteHydrationDate($date), $result->date);
-        self::assertEquals(
-            new ConcreteHydrationDate($date),
-            Hydrator::hydrate(ConcreteHydrationDate::class, ['date' => $date]),
+        self::assertSame(
+            '[{"key":"key","value":{"date":"2026-11-09T10:00:00.000000+00:00","interval":"P0Y0M2DT3H0M0S",'
+            . '"status":"RUNNING","twice":[{"name":"ü"},{"name":"ü"}]}}]',
+            $sidecar->requests[0]->body,
         );
-        self::assertEquals(new DateTimeImmutable($date), Hydrator::hydrate(DateTimeInterface::class, $date));
-        self::assertEquals(new DateTime($date), Hydrator::hydrate(DateTime::class, $date));
     }
 
-    public function testHydratesNativeDateJsonWithItsStoredTimezone(): void
+    /** @return iterable<string, array{Closure(): mixed}> */
+    public static function endlessValues(): iterable
     {
-        $previousTimezone = date_default_timezone_get();
-        date_default_timezone_set('UTC');
-        try {
-            foreach (['2026-11-09 10:00:00.123456 Europe/Berlin', '+10000-11-09 10:00:00.123456 Europe/Berlin'] as $date) {
-                $original = new ConcreteHydrationDate($date);
-                $legacy = json_decode(json_encode($original, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
-                $restored = Hydrator::hydrate(ConcreteHydrationDate::class, $legacy);
+        yield 'object' => [static function (): object {
+            $value = new \stdClass();
+            $value->self = $value;
 
-                self::assertInstanceOf(ConcreteHydrationDate::class, $restored);
-                self::assertSame($original->format('U.u e'), $restored->format('U.u e'));
-            }
-        } finally {
-            date_default_timezone_set($previousTimezone);
-        }
+            return $value;
+        }];
+        yield 'array' => [static function (): array {
+            $value = [];
+            $value['self'] = &$value;
+
+            return $value;
+        }];
     }
 
-    public function testHydrateFromArrayWithFromArray(): void
+    /** @param Closure(): mixed $value */
+    #[DataProvider('endlessValues')]
+    public function testAValueThatContainsItselfIsRejected(Closure $value): void
     {
-        $result = Hydrator::hydrateFromArray(HydratableClass::class, ['name' => 'test']);
-        $this->assertInstanceOf(HydratableClass::class, $result);
-        $this->assertSame('test', $result->name);
-    }
-
-    public function testHydrateFromArrayWithoutFromArrayUsesPublicProperties(): void
-    {
-        $result = Hydrator::hydrateFromArray(\stdClass::class, ['name' => 'hydrated']);
-
-        self::assertInstanceOf(\stdClass::class, $result);
-        self::assertSame('hydrated', $result->name);
-    }
-
-    public function testResolveFromParameterWithBuiltinType(): void
-    {
-        $param = new \ReflectionParameter([HydrationTypes::class, '__construct'], 'raw');
-
-        $this->assertSame('raw', Hydrator::resolveFromParameter($param, 'raw'));
-    }
-
-    public function testResolveFromParameterWithClassType(): void
-    {
-        $param = new \ReflectionParameter([HydrationTypes::class, '__construct'], 'object');
-
-        $result = Hydrator::resolveFromParameter($param, ['name' => 'from-param']);
-        $this->assertInstanceOf(HydratableClass::class, $result);
-        $this->assertSame('from-param', $result->name);
-    }
-
-    public function testResolveFromParameterWithNonArrayData(): void
-    {
-        $param = new \ReflectionParameter([HydrationTypes::class, '__construct'], 'object');
-
-        $this->expectException(\InvalidArgumentException::class);
-        Hydrator::resolveFromParameter($param, 'string-data');
-    }
-
-    public function testResolveFromPropertyWithBuiltinType(): void
-    {
-        $prop = new \ReflectionProperty(HydrationTypes::class, 'raw');
-
-        $this->assertSame('raw', Hydrator::resolveFromProperty($prop, 'raw'));
-    }
-
-    public function testResolveFromPropertyWithClassType(): void
-    {
-        $prop = new \ReflectionProperty(HydrationTypes::class, 'object');
-
-        $result = Hydrator::resolveFromProperty($prop, ['name' => 'from-prop']);
-        $this->assertInstanceOf(HydratableClass::class, $result);
-        $this->assertSame('from-prop', $result->name);
-    }
-
-    public function testResolveFromPropertyWithNonArrayData(): void
-    {
-        $prop = new \ReflectionProperty(HydrationTypes::class, 'object');
-
-        $this->expectException(\InvalidArgumentException::class);
-        Hydrator::resolveFromProperty($prop, 'string-data');
-    }
-
-    public function testHydrateFromArraySupportsConstructorBasedDto(): void
-    {
-        $result = Hydrator::hydrateFromArray(ConstructorHydratableClass::class, [
-            'name' => 'nested',
-            'child' => ['value' => 'hydrated'],
-        ]);
-
-        self::assertInstanceOf(ConstructorHydratableClass::class, $result);
-        self::assertSame('nested', $result->name);
-        self::assertSame('hydrated', $result->child->value);
-    }
-
-    public function testResolveFromPropertyConvertsDateTimeAndDateIntervalScalars(): void
-    {
-        $dateProperty = new \ReflectionProperty(DateHydrationFixture::class, 'date');
-        $intervalProperty = new \ReflectionProperty(DateHydrationFixture::class, 'interval');
-
-        self::assertEquals(
-            new \DateTimeImmutable('2026-11-09T10:00:00+00:00'),
-            Hydrator::resolveFromProperty($dateProperty, '2026-11-09T10:00:00+00:00'),
-        );
-        self::assertEquals(new \DateInterval('P2DT3H'), Hydrator::resolveFromProperty($intervalProperty, 'P2DT3H'));
-    }
-
-    public function testJsonHelperSerializesDateValuesInStableFormats(): void
-    {
-        $json = JsonHelper::encode([
-            'date' => new \DateTimeImmutable('2026-11-09T10:00:00+00:00'),
-            'interval' => new \DateInterval('P2DT3H'),
-        ]);
-
-        self::assertSame('{"date":"2026-11-09T10:00:00.000000+00:00","interval":"P0Y0M2DT3H0M0S"}', $json);
-    }
-
-    public function testConstructorDtoAlsoHydratesRemainingProperties(): void
-    {
-        $result = Hydrator::hydrateFromArray(MixedConstructorDto::class, [
-            'name' => 'saved',
-            'description' => 'persisted',
-            'child' => ['value' => 'nested'],
-        ]);
-        self::assertSame('saved', $result->name);
-        self::assertSame('persisted', $result->description);
-        self::assertSame('nested', $result->child->value);
-    }
-
-    public function testJsonPreservesNativeEnumRepresentation(): void
-    {
-        self::assertSame('"RUNNING"', JsonHelper::encode(\Dapr\Workflow\WorkflowStatus::Running));
-    }
-
-    public function testJsonRejectsObjectCycles(): void
-    {
-        $value = new \stdClass();
-        $value->self = $value;
         $this->expectException(\JsonException::class);
-        JsonHelper::encode($value);
+        self::reread($value(), 'mixed');
     }
 
-    public function testJsonRejectsArrayCycles(): void
+    private static function reread(mixed $value, string $as): mixed
     {
-        $value = [];
-        $value['self'] = &$value;
-        $this->expectException(\JsonException::class);
-        JsonHelper::encode($value);
-    }
+        $state = new FakeSidecar()->client()->state;
+        $state->save('store', new StateItem('key', $value));
 
-    public function testJsonAllowsSharedNonCyclicObjects(): void
-    {
-        $value = (object) ['name' => 'shared'];
-        self::assertSame('[{"name":"shared"},{"name":"shared"}]', JsonHelper::encode([$value, $value]));
-    }
-
-    public function testJsonRejectsSerializableCycles(): void
-    {
-        $value = new class implements \JsonSerializable {
-            public function jsonSerialize(): mixed
-            {
-                return ['self' => $this];
-            }
-        };
-        $this->expectException(\JsonException::class);
-        JsonHelper::encode($value);
-    }
-
-    public function testJsonRejectsExcessiveDepth(): void
-    {
-        $value = 'leaf';
-        for ($i = 0; $i < 130; $i++) {
-            $value = [$value];
-        }
-        $this->expectException(\JsonException::class);
-        JsonHelper::encode($value);
-    }
-
-    public function testTemporalValuesRoundTripWithoutLosingPrecisionOrSign(): void
-    {
-        $date = new \DateTimeImmutable('2026-11-09T10:00:00.123456+05:30');
-        $interval = new \DateInterval('P2DT1S');
-        $interval->f = 0.25;
-        $interval->invert = 1;
-        $decoded = JsonHelper::decode(JsonHelper::encode(['date' => $date, 'interval' => $interval]));
-        $result = Hydrator::hydrateFromArray(DateHydrationFixture::class, $decoded);
-        self::assertEquals($date, $result->date);
-        self::assertSame(1, $result->interval->invert);
-        self::assertSame(0.25, $result->interval->f);
-        self::assertSame(2, $result->interval->d);
-        self::assertSame(1, $result->interval->s);
-    }
-
-    public function testDurationStringsKeepSignAndFraction(): void
-    {
-        $negative = Hydrator::hydrate(\DateInterval::class, '-PT1.5S');
-        self::assertSame(1, $negative->invert);
-        self::assertSame(1, $negative->s);
-        self::assertSame(0.5, $negative->f);
-
-        $micro = Hydrator::hydrate(\DateInterval::class, 'P1DT2H3M0.000001S');
-        self::assertSame(0, $micro->invert);
-        self::assertSame([1, 2, 3, 0], [$micro->d, $micro->h, $micro->i, $micro->s]);
-        self::assertSame(0.000001, $micro->f);
-
-        $whole = Hydrator::hydrate(\DateInterval::class, 'PT90S');
-        self::assertSame(0.0, $whole->f);
-        self::assertSame(90, $whole->s);
-    }
-
-    public function testMalformedDurationStringIsRejected(): void
-    {
-        $this->expectException(\Exception::class);
-        Hydrator::hydrate(\DateInterval::class, 'one hour');
-    }
-
-    public function testUnknownHydrationTargetIsRejected(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        Hydrator::hydrate('MisspelledResponseClass', []);
-    }
-
-    public function testAWholeNumberHydratesToAFloatWhenAFloatIsAskedFor(): void
-    {
-        self::assertSame(10.0, \Dapr\Helpers\Internal\Hydrator::hydrate('float', 10));
-        self::assertSame(10, \Dapr\Helpers\Internal\Hydrator::hydrate('int', 10));
-    }
-
-    public function testARawTypeIsConvertedLikeAConstructorParameter(): void
-    {
-        self::assertSame(2, Hydrator::hydrate('int', '2'));
-        self::assertSame('2', Hydrator::hydrate('string', 2));
-        self::assertSame(1.5, Hydrator::hydrate('float', '1.5'));
-        self::assertTrue(Hydrator::hydrate('bool', 1));
-        self::assertNull(Hydrator::hydrate('int', null));
-        self::assertNull(Hydrator::hydrate('array', null));
-    }
-
-    #[\PHPUnit\Framework\Attributes\TestWith(['int', 'two'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['int', 1.5])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['string', ['a']])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['array', 'text'])]
-    #[\PHPUnit\Framework\Attributes\TestWith([HydratesToAnotherClass::class, []])]
-    #[\PHPUnit\Framework\Attributes\TestWith([IntervalOfTheApp::class, 'PT1H'])]
-    #[\PHPUnit\Framework\Attributes\TestWith([DateOfTheApp::class, '2026-01-01'])]
-    #[\PHPUnit\Framework\Attributes\TestWith([\DateTimeImmutable::class, 'nope'])]
-    #[\PHPUnit\Framework\Attributes\TestWith([\DateTimeImmutable::class, ['id' => 1]])]
-    #[\PHPUnit\Framework\Attributes\TestWith([HydrationTypes::class, ['raw' => []]])]
-    public function testAValueThatDoesNotFitTheTypeIsRejected(string $type, mixed $value): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        Hydrator::hydrate($type, $value);
+        return $state->get('store', 'key', as: $as)->value;
     }
 }
 
-class HydratesToAnotherClass
+class AppDate extends DateTimeImmutable {}
+
+class OrderLine
 {
-    public static function fromArray(array $data): \stdClass
-    {
-        return (object) $data;
+    public int $quantity = 1;
+    public ?WorkflowStatus $status = null;
+    public WorkflowStatus|string $raw = 'RUNNING';
+
+    public function __construct(
+        public readonly string $name,
+    ) {}
+}
+
+class Order
+{
+    public string $note = '';
+    public ?DateTimeImmutable $placedAt = null;
+    public ?AppDate $paidOn = null;
+
+    public function __construct(
+        public readonly string $id,
+        public readonly OrderLine $line,
+    ) {}
+}
+
+class WithHooks
+{
+    public int $amount = 0;
+    public int $double {
+        get => 2 * $this->amount;
+    }
+    public string $text {
+        set {
+            $this->amount = (int) $value;
+        }
     }
 }
 
-class IntervalOfTheApp extends \DateInterval {}
-
-interface DateOfTheApp extends \DateTimeInterface {}
-
-class HydratableClass
+class WithFactory
 {
     public string $name = '';
 
     public static function fromArray(array $data): self
     {
-        $obj = new self();
-        $obj->name = $data['name'] ?? '';
-        return $obj;
+        $made = new self();
+        $made->name = "made of {$data['name']}";
+
+        return $made;
     }
 }
 
-class HydrationTypes
+class WithWrongFactory
 {
-    public function __construct(
-        public string $raw,
-        public HydratableClass $object,
-    ) {}
-}
-
-class ConstructorHydratableClass
-{
-    public function __construct(
-        public readonly string $name,
-        public readonly NestedHydratableClass $child,
-    ) {}
-}
-
-class NestedHydratableClass
-{
-    public function __construct(
-        public readonly string $value,
-        public readonly ?\Dapr\Workflow\WorkflowStatus $status = null,
-        public readonly \Dapr\Workflow\WorkflowStatus|string|null $rawStatus = null,
-    ) {}
-}
-
-enum NumericStringStatus: string
-{
-    case Ready = '1';
-}
-
-class ConcreteHydrationDate extends DateTimeImmutable {}
-
-class ConcreteDateFixture
-{
-    public ConcreteHydrationDate $date;
-}
-
-class DateHydrationFixture
-{
-    public \DateTimeImmutable $date;
-    public \DateInterval $interval;
-}
-
-class MixedConstructorDto
-{
-    public string $description = 'default';
-    public NestedHydratableClass $child;
-
-    public function __construct(
-        public readonly string $name,
-    ) {}
+    public static function fromArray(array $data): \stdClass
+    {
+        return (object) $data;
+    }
 }

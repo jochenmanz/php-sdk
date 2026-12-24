@@ -12,7 +12,7 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\Internal\MetadataQuery;
 
-class SecretsHandler
+final class SecretsHandler
 {
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}

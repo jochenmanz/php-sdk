@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\Symfony\Messenger;
 
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
-use Dapr\Client\Handlers\PubSubHandler;
+use Dapr\Testing\FakeSidecar;
+use Dapr\Testing\PublishedEvent;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Envelope;
@@ -14,7 +15,7 @@ class DaprPubSubTransportFactoryTest extends TestCase
 {
     public function testSupportsDaprDsn(): void
     {
-        $factory = new DaprPubSubTransportFactory($this->createStub(PubSubHandler::class));
+        $factory = new DaprPubSubTransportFactory(new FakeSidecar()->client()->pubsub);
 
         $this->assertTrue($factory->supports('dapr://default', []));
         $this->assertFalse($factory->supports('amqp://localhost', []));
@@ -34,13 +35,17 @@ class DaprPubSubTransportFactoryTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('destinations')]
     public function testCreatedTransportPublishesToDestination(string $dsn, array $options, string $pubsubName, string $topic): void
     {
-        $pubsub = $this->createMock(PubSubHandler::class);
-        $pubsub->expects($this->once())->method('publish')->with($pubsubName, $topic, 'payload', ['kind' => 'test']);
+        $sidecar = new FakeSidecar();
         $serializer = $this->createStub(SerializerInterface::class);
         $serializer->method('encode')->willReturn(['body' => 'payload', 'headers' => ['kind' => 'test']]);
         $envelope = new Envelope(new \stdClass());
-        $transport = (new DaprPubSubTransportFactory($pubsub))->createTransport($dsn, $options, $serializer);
+        $transport = new DaprPubSubTransportFactory($sidecar->client()->pubsub)
+            ->createTransport($dsn, $options, $serializer);
         self::assertSame($envelope, $transport->send($envelope));
+        self::assertEquals(
+            [new PublishedEvent($pubsubName, $topic, 'payload', metadata: ['kind' => 'test'])],
+            $sidecar->published(),
+        );
     }
 
     /** @return iterable<string, array{array<string, mixed>, string}> */
@@ -58,7 +63,7 @@ class DaprPubSubTransportFactoryTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('nonStringOptions')]
     public function testNonStringOptionIsRejected(array $options, string $message): void
     {
-        $factory = new DaprPubSubTransportFactory($this->createStub(PubSubHandler::class));
+        $factory = new DaprPubSubTransportFactory(new FakeSidecar()->client()->pubsub);
 
         $this->expectException(\TypeError::class);
         $this->expectExceptionMessage($message);

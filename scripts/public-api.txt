@@ -31,7 +31,7 @@ class Dapr\Actors\ActorConfig implements JsonSerializable
     public function getSupportedActors(): array
     public function keepsActive(): bool
 
-class Dapr\Actors\ActorProxy
+final class Dapr\Actors\ActorProxy
     public function __construct(Dapr\Client\Handlers\ActorHandler $actorHandler, Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger(), ?string $proxyCacheDir = NULL)
     public function get(string $interface, string $id, ?string $actorType = NULL): object
 
@@ -407,7 +407,7 @@ final class Dapr\Client\DeleteTransactionRequest extends Dapr\Client\StateTransa
     public readonly string $key
     public string $operationType
 
-class Dapr\Client\Handlers\ActorHandler
+final class Dapr\Client\Handlers\ActorHandler
     public function createReminder(Dapr\Actors\ActorReference $actor, Dapr\Actors\Reminder $reminder): void
     public function createTimer(Dapr\Actors\ActorReference $actor, Dapr\Actors\Timer $timer): void
     public function deleteReminder(Dapr\Actors\ActorReference $actor, string $name): void
@@ -421,53 +421,53 @@ class Dapr\Client\Handlers\ActorHandler
     public function listTimers(Dapr\Actors\ActorReference $actor): array
     public function saveState(Dapr\Actors\ActorReference $actor, Dapr\State\Transaction $transaction): void
 
-class Dapr\Client\Handlers\BinaryStoreHandler
+final class Dapr\Client\Handlers\BinaryStoreHandler
     public function delete(string $storeName, string $fileName): void
     public function get(string $storeName, string $fileName): string
     public function getStream(string $storeName, string $fileName): Psr\Http\Message\StreamInterface
     public function set(string $storeName, string $fileName, Psr\Http\Message\StreamInterface|string $data, bool $overwrite = false): void
 
-class Dapr\Client\Handlers\BindingHandler
+final class Dapr\Client\Handlers\BindingHandler
     public function send(Dapr\Client\BindingRequest $bindingRequest, string $as = 'mixed'): Dapr\Client\BindingResponse
 
-class Dapr\Client\Handlers\ConfigurationHandler
+final class Dapr\Client\Handlers\ConfigurationHandler
     public function get(string $storeName, array $keys = [], array $metadata = []): array
     public function register(string $storeName, array $keys = [], array $metadata = []): Dapr\Client\ConfigurationSubscription
     public function unsubscribe(string $storeName, string $subscriptionId): bool
 
-class Dapr\Client\Handlers\ConversationHandler
+final class Dapr\Client\Handlers\ConversationHandler
     public function converse(string $componentName, array $inputs, ?string $contextId = NULL, ?float $temperature = NULL, bool $scrubPii = false, array $parameters = [], array $metadata = [], ?array $tools = NULL, ?string $toolChoice = NULL, ?int $maxTokens = NULL, ?array $responseFormat = NULL): Dapr\Client\Conversation\ConversationResponse
 
-class Dapr\Client\Handlers\CryptoHandler
+final class Dapr\Client\Handlers\CryptoHandler
     public function decrypt(string $storeName, string $keyName, string $data): string
     public function decryptStream(string $storeName, string $keyName, Psr\Http\Message\StreamInterface $data): Psr\Http\Message\StreamInterface
     public function encrypt(string $storeName, string $keyName, string $data, string $keyWrapAlgorithm, ?string $cipher = NULL, ?string $decryptionKeyName = NULL, ?bool $omitDecryptionKeyName = NULL): string
     public function encryptStream(string $storeName, string $keyName, Psr\Http\Message\StreamInterface $data, string $keyWrapAlgorithm, ?string $cipher = NULL, ?string $decryptionKeyName = NULL, ?bool $omitDecryptionKeyName = NULL): Psr\Http\Message\StreamInterface
 
-class Dapr\Client\Handlers\InvokeHandler
+final class Dapr\Client\Handlers\InvokeHandler
     public function invoke(Dapr\Client\AppId|string $appId, string $methodName, mixed $data = NULL, Dapr\Client\HttpMethod|string $httpMethod = \Dapr\Client\HttpMethod::Post, string $as = 'mixed', array $headers = [], array $query = []): mixed
     public function invokeMethod(Dapr\Client\HttpMethod|string $httpMethod, Dapr\Client\AppId|string $appId, string $methodName, mixed $data = NULL, array $headers = [], array $query = [], ?string $contentType = NULL): Psr\Http\Message\ResponseInterface
 
-class Dapr\Client\Handlers\JobsHandler
+final class Dapr\Client\Handlers\JobsHandler
     public function delete(string $name): void
     public function deleteByPrefix(string $prefix): void
     public function get(string $name): ?Dapr\Client\Job
     public function list(): array
     public function schedule(string $name, mixed $data = NULL, ?string $schedule = NULL, ?string $dueTime = NULL, ?int $repeats = NULL, ?string $ttl = NULL, ?bool $overwrite = NULL, Dapr\Client\JobFailurePolicy|array|null $failurePolicy = NULL): void
 
-class Dapr\Client\Handlers\LockHandler
+final class Dapr\Client\Handlers\LockHandler
     public function lock(string $storeName, string $resourceId, string $lockOwner, int $expiryInSeconds): bool
     public function unlock(string $storeName, string $resourceId, string $lockOwner): Dapr\Client\UnlockStatus
 
-class Dapr\Client\Handlers\MetadataHandler
+final class Dapr\Client\Handlers\MetadataHandler
     public function get(): Dapr\Client\MetadataResponse
     public function set(string $key, string $value): void
 
-class Dapr\Client\Handlers\PubSubHandler
+final class Dapr\Client\Handlers\PubSubHandler
     public function publish(string $pubsubName, string $topicName, mixed $data, array $metadata = [], string $contentType = 'application/json'): void
     public function publishBulk(string $pubsubName, string $topicName, array $messages, array $metadata = []): Dapr\Client\BulkPublishResponse
 
-class Dapr\Client\Handlers\SearchHandler
+final class Dapr\Client\Handlers\SearchHandler
     public function createIndex(string $storeName, string $index, array $metadata = []): void
     public function deleteDocuments(string $storeName, string $index, array $ids, ?array $options = NULL, array $metadata = []): Dapr\Client\Search\IndexWriteResult
     public function deleteIndex(string $storeName, string $index, array $metadata = []): void
@@ -477,18 +477,17 @@ class Dapr\Client\Handlers\SearchHandler
     public function listIndexes(string $storeName, array $metadata = []): array
     public function search(string $storeName, string $index, ?array $query = NULL, array $metadata = []): Dapr\Client\Search\SearchResult
 
-class Dapr\Client\Handlers\SecretsHandler
+final class Dapr\Client\Handlers\SecretsHandler
     public function get(string $storeName, string $key, array $metadata = []): ?array
     public function getBulk(string $storeName, array $metadata = []): array
 
-class Dapr\Client\Handlers\SidecarHandler
-    protected function probeHealth(string $path): bool
+final class Dapr\Client\Handlers\SidecarHandler
     public function awaitStarted(int $retryIntervalMs = 500, int $maxAttempts = 10): void
     public function createShutdownHandler(): Closure
     public function isHealthy(): bool
     public function shutdown(): void
 
-class Dapr\Client\Handlers\StateHandler
+final class Dapr\Client\Handlers\StateHandler
     public function delete(string $storeName, Dapr\Client\DeleteTransactionRequest|string ...$keys): void
     public function get(string $storeName, string $key, string $as = 'mixed', ?Dapr\Consistency\Consistency $consistency = NULL, array $metadata = []): Dapr\State\StateItem
     public function getBulk(string $storeName, array $keys, int $parallelism = 10, array $metadata = []): array
@@ -496,7 +495,7 @@ class Dapr\Client\Handlers\StateHandler
     public function save(string $storeName, Dapr\State\StateItem ...$items): void
     public function transaction(string $storeName, array $operations, array $metadata = []): void
 
-class Dapr\Client\Handlers\VectorHandler
+final class Dapr\Client\Handlers\VectorHandler
     public function batchQueryVectors(string $storeName, string $collection, array $queries, array $metadata = []): array
     public function createCollection(string $storeName, string $collection, int $dimensions, string $metric = 'DISTANCE_METRIC_UNSPECIFIED', array $metadata = []): void
     public function deleteCollection(string $storeName, string $collection, array $metadata = []): void
@@ -507,7 +506,7 @@ class Dapr\Client\Handlers\VectorHandler
     public function queryVectors(string $storeName, string $collection, array $query, array $metadata = []): Dapr\Client\Vector\VectorQueryResult
     public function upsertVectors(string $storeName, string $collection, array $records, ?array $options = NULL, array $metadata = []): Dapr\Client\Search\IndexWriteResult
 
-class Dapr\Client\Handlers\WorkflowHandler
+final class Dapr\Client\Handlers\WorkflowHandler
     public function forApp(string $appId): static
     public function getHistory(string $instanceId): array
     public function getState(string $instanceId): Dapr\Workflow\WorkflowState

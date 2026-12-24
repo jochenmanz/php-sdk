@@ -25,7 +25,7 @@ use Dapr\State\Transaction;
 
 // @mago-expect lint:too-many-methods — one method per actor operation
 // @mago-expect lint:cyclomatic-complexity — one small method per actor operation
-class ActorHandler
+final class ActorHandler
 {
     private RpcTransport $rpc;
 

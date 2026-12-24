@@ -7,7 +7,11 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\LockHandler;
+use Dapr\Client\SidecarConfig;
+use Dapr\Client\Internal\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\UnlockStatus;
+use GuzzleHttp\Promise\PromiseInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
@@ -94,22 +98,20 @@ class LockIntegrationTest extends TestCase
     public function testSymfonyRejectsASidecarReplyAfterTheLocalDeadline(bool $combined): void
     {
         $handler = DaprClient::create(timeout: 2.0)->lock;
-        $delayedHandler = $this->createMock(LockHandler::class);
-        $delayedHandler
-            ->expects($this->once())
-            ->method('lock')
-            ->willReturnCallback(static function (string $store, string $resource, string $owner, int $ttl) use (
-                $handler,
-            ): bool {
-                $acquired = $handler->lock($store, $resource, $owner, $ttl);
-                usleep(1_020_000);
-                return $acquired;
-            });
-        $delayedHandler
-            ->expects($this->once())
-            ->method('unlock')
-            ->willReturnCallback($handler->unlock(...));
-        $store = new DaprLockStore($delayedHandler, leaseSeconds: 1);
+        $delayed = new class implements SidecarTransport {
+            #[\Override]
+            public function request(string $method, string $path, array $options = []): PromiseInterface
+            {
+                $answer = new CurlTransport(SidecarConfig::fromEnvironment(), timeout: 2.0)->request($method, $path, $options);
+                if (str_contains($path, '/lock/')) {
+                    $answer->wait();
+                    usleep(1_020_000);
+                }
+
+                return $answer;
+            }
+        };
+        $store = new DaprLockStore(new LockHandler($delayed), leaseSeconds: 1);
         $factory = new LockFactory(
             $combined ? new CombinedStore([$store, new InMemoryStore()], new UnanimousStrategy()) : $store,
         );

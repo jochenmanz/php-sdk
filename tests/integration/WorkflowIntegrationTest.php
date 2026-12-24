@@ -5,7 +5,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
-use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Client\SidecarConfig;
 use Dapr\Workflow\HistoryEvent;
 use Dapr\Workflow\WorkflowState;

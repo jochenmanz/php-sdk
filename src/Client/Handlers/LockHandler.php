@@ -11,7 +11,7 @@ use Dapr\Client\UnlockStatus;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Helpers\Internal\JsonHelper;
 
-class LockHandler
+final class LockHandler
 {
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}

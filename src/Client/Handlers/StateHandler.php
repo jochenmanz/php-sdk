@@ -29,7 +29,7 @@ use Dapr\Tracing\Internal\TracedCall;
 
 // @mago-expect lint:cyclomatic-complexity — Dapr state operations form one cohesive building block
 // @mago-expect lint:too-many-methods — one method per state operation, and the helpers they share
-class StateHandler
+final class StateHandler
 {
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}

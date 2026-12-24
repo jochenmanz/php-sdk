@@ -12,7 +12,7 @@ use Dapr\Exceptions\SidecarUnavailable;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-class SidecarHandler
+final class SidecarHandler
 {
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}
@@ -39,13 +39,9 @@ class SidecarHandler
     }
 
     /**
-     * Performs a single health probe. Both {@see isHealthy()} and {@see awaitStarted()} delegate here so
-     * subclasses can customize readiness checks (throw {@see DaprException} when unreachable; the last failure is
-     * attached as the timeout's previous exception).
-     *
      * @throws DaprException when the sidecar is unreachable or returns an error status
      */
-    protected function probeHealth(string $path): bool
+    private function probeHealth(string $path): bool
     {
         return Await::response($this->transport, 'GET', $path)->getStatusCode() === 204;
     }

@@ -17,7 +17,7 @@ use Dapr\Tracing\Internal\TracedCall;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 
-class InvokeHandler
+final class InvokeHandler
 {
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}

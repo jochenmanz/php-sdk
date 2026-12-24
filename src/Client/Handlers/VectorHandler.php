@@ -17,7 +17,7 @@ use Dapr\Client\Vector\VectorRecord;
 use Dapr\Concurrency\Internal\Await;
 
 /** Dapr 1.19 vector API (alpha1). Query/options arrays use protobuf JSON field names. */
-class VectorHandler
+final class VectorHandler
 {
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}

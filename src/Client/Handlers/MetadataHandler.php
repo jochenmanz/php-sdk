@@ -13,7 +13,7 @@ use Dapr\Client\RegisteredComponent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 
-class MetadataHandler
+final class MetadataHandler
 {
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}

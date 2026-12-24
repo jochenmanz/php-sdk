@@ -9,22 +9,9 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\DaprClient;
-use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\BindingHandler;
-use Dapr\Client\Handlers\ConfigurationHandler;
-use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Client\Handlers\LockHandler;
-use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PubSubHandler;
-use Dapr\Client\Handlers\SecretsHandler;
-use Dapr\Client\Handlers\SidecarHandler;
-use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
-use Dapr\Tests\Fixtures\AppCallback\NeedsActorHandler;
 use GuzzleHttp\Psr7\Response;
-use LogicException;
 
 final class DaprAppBuilderTest extends AppHandlerTestCase
 {

@@ -267,6 +267,26 @@ final class ConnectionTest extends ConnectionTestCase
         $call->next()->wait();
     }
 
+    /**
+     * The confirmation of an event may be the last thing that a worker sends.
+     */
+    #[TestWith([false], 'direct')]
+    #[TestWith([true], 'through the relay of a worker')]
+    public function testWhatWasSentBeforeTheConnectionIsClosedStillArrives(bool $isRelayed): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $endpoint = Endpoint::parse((string) stream_socket_get_name($socket, false));
+        $connection = $isRelayed ? Connection::openRelayed($endpoint, 1.0) : Connection::open($endpoint, 1.0);
+
+        $connection->call('/Service/Confirm', [])->send('confirmed');
+        $connection->close();
+
+        $peer = stream_socket_accept($socket, 1);
+        self::assertIsResource($peer);
+        self::assertStringEndsWith('confirmed', (string) stream_get_contents($peer));
+    }
+
     #[TestWith([false], 'direct')]
     #[TestWith([true], 'through the relay of a worker')]
     public function testAnUnreachablePortIsAFailedConnection(bool $isRelayed): void

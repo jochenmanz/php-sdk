@@ -28,14 +28,14 @@ final class RelaySocket
     /**
      * Waits until one of them has something to read, or accepts more of what is unsent.
      */
-    public static function wait(self ...$sockets): void
+    public static function wait(float $seconds, self ...$sockets): void
     {
         $open = array_filter($sockets, static fn(self $socket): bool => !$socket->hasEnded);
         $waiting = array_filter($sockets, static fn(self $socket): bool => !$socket->isFlushed());
         $readable = array_map(self::stream(...), $open);
         $writable = array_map(self::stream(...), $waiting);
         $except = [];
-        stream_select($readable, $writable, $except, null);
+        stream_select($readable, $writable, $except, 0, (int) ($seconds * 1_000_000));
         array_walk($waiting, static fn(self $socket) => $socket->send(''));
     }
 

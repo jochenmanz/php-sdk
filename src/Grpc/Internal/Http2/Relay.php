@@ -13,6 +13,9 @@ namespace Dapr\Grpc\Internal\Http2;
  */
 final class Relay
 {
+    /** Seconds the sidecar gets to take what the worker has sent before it closed the connection. */
+    public const float CLOSING_TIME = 2.0;
+
     private const int PREFACE_BYTES = 24;
     private const int HEADER_BYTES = 9;
 
@@ -39,12 +42,13 @@ final class Relay
     }
 
     /**
-     * Returns once one side has ended and the worker has everything that the sidecar has sent.
+     * Returns once one side has ended and the other one has everything that it has sent.
      */
     public function run(): void
     {
-        while (!$this->worker->hasEnded && !($this->sidecar->hasEnded && $this->worker->isFlushed())) {
-            RelaySocket::wait($this->sidecar, $this->worker);
+        $until = INF;
+        while (!$this->isDone() && ($left = $until - (hrtime(true) / 1e9)) > 0) {
+            RelaySocket::wait(min($left, 60.0), $this->sidecar, $this->worker);
             $this->outgoing .= $this->worker->receive();
             $this->sidecar->send($this->completeFrames());
             $this->incoming .= $this->sidecar->receive();
@@ -53,8 +57,18 @@ final class Relay
                 $this->worker->send($this->incoming);
                 $this->incoming = '';
             }
+            if ($this->worker->hasEnded) {
+                $until = min($until, (hrtime(true) / 1e9) + self::CLOSING_TIME);
+            }
         }
-        $this->sidecar->send('');
+    }
+
+    private function isDone(): bool
+    {
+        return (
+            $this->worker->hasEnded && $this->sidecar->isFlushed()
+            || $this->sidecar->hasEnded && $this->worker->isFlushed()
+        );
     }
 
     private function completeFrames(): string

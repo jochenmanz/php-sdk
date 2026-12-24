@@ -54,24 +54,44 @@ final class RelayProcess
         try {
             $answer = $relay->answer($timeout + self::START_TIME);
         } catch (\Throwable $failure) {
-            $relay->stop();
+            $relay->kill();
             throw $failure;
         }
         if ($answer === "\n") {
             return $relay;
         }
-        $relay->stop();
+        $relay->kill();
 
         return $answer === '' ? null : throw new ConnectionFailed(trim($answer));
     }
 
+    /**
+     * Closes the connection once the sidecar has taken what was sent.
+     */
     public function stop(): void
     {
         if (is_resource($this->socket)) {
             fclose($this->socket);
         }
+        // Not Concurrent::delay(), because the scheduler itself may be closing the connection
+        for (
+            $until = self::now() + Relay::CLOSING_TIME;
+            proc_get_status($this->process)['running'] && self::now() < $until;
+        ) {
+            usleep(2_000);
+        }
+        $this->kill();
+    }
+
+    private function kill(): void
+    {
         proc_terminate($this->process, self::KILL);
         proc_close($this->process);
+    }
+
+    private static function now(): float
+    {
+        return hrtime(true) / 1e9;
     }
 
     private static function open(Endpoint $endpoint, float $timeout): ?self
@@ -87,11 +107,16 @@ final class RelayProcess
         $target = [$endpoint->host, (string) $endpoint->port, $endpoint->tls ? 'tls' : 'plain', (string) $timeout];
         $pipes = [];
         // @mago-expect analysis:possibly-invalid-argument — the analyzer does not know the descriptor `socket`
-        $process = proc_open(
-            [PHP_BINARY, ...$settings, self::SCRIPT, ...$target],
-            [['socket'], ['null'], ['null']],
-            $pipes,
-        );
+        set_error_handler(static fn(int $_, string $reason): bool => error_log("[dapr] {$reason}"));
+        try {
+            $process = proc_open(
+                [PHP_BINARY, ...$settings, self::SCRIPT, ...$target],
+                [['socket'], ['null'], ['null']],
+                $pipes,
+            );
+        } finally {
+            restore_error_handler();
+        }
         $socket = $pipes[0] ?? null;
         if ($process === false || $socket === null) {
             return null;
@@ -109,10 +134,10 @@ final class RelayProcess
     private function answer(float $timeout): string
     {
         $answer = '';
-        for ($until = (hrtime(true) / 1e9) + $timeout; !str_ends_with($answer, "\n");) {
+        for ($until = self::now() + $timeout; !str_ends_with($answer, "\n");) {
             // Reads no further than the line, so that the frames after it are left for the connection
             $answer .= (string) fgets($this->socket);
-            if (feof($this->socket) || (hrtime(true) / 1e9) > $until) {
+            if (feof($this->socket) || self::now() > $until) {
                 break;
             }
             Concurrent::delay(self::PAUSE);

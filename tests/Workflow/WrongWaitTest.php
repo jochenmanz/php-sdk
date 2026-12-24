@@ -88,13 +88,16 @@ final class WrongWaitTest extends TestCase
         EventLoop::run(); // what the library has planned must not wake up the workflow
     }
 
-    public function testATaskOfAnotherWorkflowCannotBeAwaited(): void
+    public function testAWorkflowThatWaitsForATaskOfAnotherOneFailsEvenIfItCatchesTheError(): void
     {
         $kept = null;
         $registry = self::registry(static function (WorkflowContext $ctx) use (&$kept): mixed {
             $kept ??= $ctx->callActivity('Work');
-
-            return $kept->await();
+            try {
+                return $kept->await();
+            } catch (LogicException) {
+                return 'wrong result';
+            }
         });
         $tester = new WorkflowTester($registry);
         $tester->start('W', instanceId: 'a');

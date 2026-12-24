@@ -87,14 +87,14 @@ final class RegisteredHandlers
      * @param ?string $version null for the code without a version
      *
      * @throws RegistryException when the workflow is not registered
-     * @throws VersionNotAvailable when this version of it is missing
+     * @throws VersionNotAvailable when this version of it is missing, or is a generator
      */
     public function workflow(string $name, ?string $version = null): callable
     {
         // An instance with a version waits even if the whole workflow is missing, as after a rollback.
         $versions = $version === null ? $this->versions($name) : $this->workflows[$name] ?? [];
 
-        return HandlerInstance::of(
+        $workflow = HandlerInstance::of(
             $this->resolver,
             $versions[$version ?? ''] ?? throw new VersionNotAvailable(
                 $version === null
@@ -102,6 +102,10 @@ final class RegisteredHandlers
                     : "Version '{$version}' of workflow '{$name}' is not registered.",
             ),
         );
+
+        return WorkflowFunction::isGenerator($workflow)
+            ? throw WorkflowFunction::outdated("Workflow '{$name}' is a generator.")
+            : $workflow;
     }
 
     /**

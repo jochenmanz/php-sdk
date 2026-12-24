@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Dapr\Tests\Workflow;
 
 use Closure;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\Testing\WorkflowTester;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowContext;
+use Dapr\Workflow\WorkflowStatus;
 use Generator;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -50,17 +52,37 @@ final class GeneratorWorkflowTest extends TestCase
     }
 
     /**
-     * Registration cannot see this one. It must not complete with the generator as its result.
+     * Registration cannot see these. The instance must neither complete with a generator as its result nor fail for good:
+     * it goes on once the code is corrected.
      */
-    public function testAWorkflowThatReturnsAGeneratorFails(): void
+    public function testAnInstanceOfAnUnseenGeneratorWaitsForCorrectedCode(): void
     {
-        $workflow = new YieldingWorkflow();
-        $registry = new Registry()->workflow('W', static fn(WorkflowContext $ctx): mixed => $workflow($ctx));
+        $old = new YieldingWorkflow();
+        $services = new class($old) implements HandlerResolver {
+            public function __construct(
+                private readonly object $service,
+            ) {}
 
-        self::assertStringContainsString(
-            'Write $task->await() instead of "yield $task"',
-            (string) new WorkflowTester($registry)->start('W')->failure()?->errorMessage,
-        );
+            #[\Override]
+            public function resolve(string $id): object
+            {
+                return $this->service;
+            }
+        };
+        $registries = [
+            'returned by the function' => new Registry()->workflow('W', static fn(WorkflowContext $ctx): mixed => $old($ctx)),
+            'service with an ID' => Registry::ofServices($services)->workflow('W', 'app.workflow'),
+        ];
+        $new = new Registry()
+            ->workflow('W', static fn(WorkflowContext $ctx): mixed => $ctx->callActivity('Work')->await())
+            ->activity('Work', static fn(): string => 'done');
+        foreach ($registries as $title => $registry) {
+            $tester = new WorkflowTester($registry);
+            $instance = $tester->start('W');
+            self::assertSame(WorkflowStatus::Stalled, $instance->status(), $title);
+            $tester->deploy($new);
+            self::assertSame('done', $instance->output(), $title);
+        }
     }
 }
 

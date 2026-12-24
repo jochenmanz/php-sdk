@@ -22,6 +22,9 @@ use WeakReference;
 // @mago-expect lint:cyclomatic-complexity — a wait can be right, too late, or in the wrong place
 final class WorkflowFiber
 {
+    /** The one that runs right now; a task that is not its own cannot name it. */
+    private static ?self $running = null;
+
     private WorkflowFiberPhase $phase = WorkflowFiberPhase::Running;
 
     /**
@@ -58,6 +61,8 @@ final class WorkflowFiber
     public function next(): ?ResolvableTask
     {
         $fiber = $this->openFiber();
+        $outer = self::$running; // a workflow that waits for a group may let the worker run another turn
+        self::$running = $this;
         try {
             // @mago-expect analysis:mixed-assignment — other libraries suspend with values of their own
             $waitsFor = $fiber->isStarted() ? $fiber->resume() : $fiber->start();
@@ -74,6 +79,8 @@ final class WorkflowFiber
             throw $cancelled;
         } catch (Throwable $failure) {
             throw $this->misuse ?? $failure;
+        } finally {
+            self::$running = $outer;
         }
         if ($this->misuse !== null) {
             throw $this->misuse;
@@ -90,7 +97,7 @@ final class WorkflowFiber
         // @mago-expect analysis:mixed-assignment — a workflow may return anything
         $output = $this->openFiber()->getReturn();
         if ($output instanceof Generator) {
-            throw new LogicException('The workflow has returned a generator. ' . WorkflowFunction::INSTEAD_OF_YIELD);
+            throw WorkflowFunction::outdated('The workflow function returns a generator.');
         }
 
         return $output;
@@ -155,6 +162,9 @@ final class WorkflowFiber
         $misuse = new LogicException($message);
         if ($this->phase === WorkflowFiberPhase::Running) {
             $this->misuse ??= $misuse;
+        }
+        if (self::$running?->isCurrent()) {
+            self::$running->misuse ??= $misuse; // the task is not from this workflow or not from this turn
         }
 
         return $misuse;

@@ -65,6 +65,18 @@ final class WaitingInFinallyTest extends TestCase
                     }
                 }
             }],
+            'releases a long list and catches each error' => [static function (WorkflowContext $ctx): void {
+                try {
+                    $ctx->callActivity('Work')->await();
+                } finally {
+                    for ($i = 0; $i < 5_000; $i++) {
+                        try {
+                            $ctx->callActivity('Release', $i)->await();
+                        } catch (Throwable) {
+                        }
+                    }
+                }
+            }],
             'uses the result, and the workflow catches the error' => [static function (WorkflowContext $ctx): void {
                 try {
                     try {

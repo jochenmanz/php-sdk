@@ -409,8 +409,8 @@ every phase:
 | Closed | throws; only a function whose fiber the app has stored gets here | throws | |
 
 Something other than `await()` that suspends the function while it is Running gets an exception, and the turn fails too.
-`RefusedWaits` counts everything that is refused. After 1,000 times a `finally` block gets an exception as well, and after 2,000 the
-process ends: the function catches everything and would go on for ever.
+`RefusedWaits` counts everything that is refused. After 1,000 times a `finally` block gets an exception as well, and after 100,000
+the process ends: the function catches everything and would go on for ever.
 
 ### End of a workflow turn
 

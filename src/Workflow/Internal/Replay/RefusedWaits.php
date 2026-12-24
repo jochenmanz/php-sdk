@@ -14,8 +14,11 @@ namespace Dapr\Workflow\Internal\Replay;
  */
 final class RefusedWaits
 {
-    /** More than any `finally` block needs. */
-    private const int PATIENCE = 1_000;
+    /** From here on each wait gets an error, which ends a `finally` block that polls. */
+    private const int UNTIL_ERROR = 1_000;
+
+    /** So many that it is no cleanup of a long list, whose errors the workflow catches one by one. */
+    private const int UNTIL_EXIT = 100_000;
 
     private int $count = 0;
 
@@ -29,11 +32,11 @@ final class RefusedWaits
     public function add(): bool
     {
         $this->count++;
-        if ($this->count >= (2 * self::PATIENCE)) {
+        if ($this->count >= self::UNTIL_EXIT) {
             $this->endProcess();
         }
 
-        return $this->count >= self::PATIENCE;
+        return $this->count >= self::UNTIL_ERROR;
     }
 
     private function endProcess(): never

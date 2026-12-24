@@ -228,7 +228,6 @@ One actor instance per ID, one call at a time, with its own persistent state. Th
 ```php
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
 
 #[ActorInterface] // required: only methods of a marked interface can be called
@@ -239,29 +238,23 @@ interface ICounter
     public function get(): int;
 }
 
-class CounterState extends ActorState
+class CounterState // an ordinary class
 {
     public int $count = 0; // public, with a default
 }
 
 class Counter extends Actor implements ICounter
 {
-    public function __construct(string $id, private CounterState $state)
-    {
-        parent::__construct($id);
-    }
-
-    #[\Override]
     #[\Override]
     public function increment(int $amount): void
     {
-        $this->state->count += $amount; // saved when the call returns, rolled back when it throws
+        $this->state(CounterState::class)->count += $amount; // saved when the call returns, rolled back when it throws
     }
 
     #[\Override]
     public function get(): int
     {
-        return $this->state->count;
+        return $this->state(CounterState::class)->count;
     }
 }
 
@@ -271,8 +264,12 @@ $counter->increment(5);
 
 Register the class: `->actors(['Counter' => Counter::class])`, or `actors` in the framework configuration.
 
-Assign whole values: `$this->state->items[] = $item` does not persist. Write
-`$this->state->items = [...$this->state->items, $item]`.
+`$this->state(CounterState::class)` loads all public properties and returns the same object for the whole call. Never inject a state
+class into the constructor: it would not be saved. Every change is saved, also `$state->items[] = $item` and
+`$state->due->modify(...)`; prefer `DateTimeImmutable`. Properties must be public, declared and not `readonly`, with defaults on the
+property. Store decimals as strings. Put large or rarely used values into a second state class: only the classes that a call asks
+for are loaded, and all are saved together. `$this->saveState()` saves before the call returns, `$this->rollBack()` undoes unsaved
+changes.
 
 To call an actor later, use `$this->createReminder(new \Dapr\Actors\Reminder('expire', dueTime: new \DateInterval('P1D')))`, which
 survives restarts and calls `remind(string $name, \Dapr\Actors\Reminder $data): void` of the actor. Do not create timers or
@@ -373,7 +370,6 @@ use Dapr\AppCallback\TopicEvent;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Testing\FakeSidecar;
 use GuzzleHttp\Psr7\Response;
-use Psr\Log\NullLogger;
 
 $sidecar = new FakeSidecar()
     ->respondToInvoke('billing', 'total', ['amount' => 5])
@@ -391,14 +387,14 @@ self::assertNotNull($client->state->get('statestore', 'order-1')->value);
 $event = new CloudEvent(id: '1', source: 'test', type: 'order', data: ['id' => 'order-1']);
 self::assertSame(DeliveryStatus::Success, new OrderHandler()->handle(new TopicEvent('pubsub', 'orders', $event)));
 
-// So is an actor; its state is plain memory here:
-$counter = new Counter('customer-7', new CounterState($client->actor, new NullLogger()));
+// So is an actor, once it is connected to the fake sidecar:
+$counter = new Counter('customer-7');
+$counter->init($client->actor, new \Dapr\Actors\ActorReference('customer-7', 'Counter'));
 $counter->increment(5);
 self::assertSame(5, $counter->get());
 
-// If it creates reminders or timers, connect it first, and set the answer:
+// If it creates reminders or timers, set the answer:
 $sidecar->respond('POST', '/v1.0/actors/Counter/customer-7/reminders/expire', null);
-$counter->init($client->actor, new \Dapr\Actors\ActorReference('customer-7', 'Counter'));
 ```
 
 `$sidecar->requests` lists every call: `->method`, `->path`, `->query`, `->headers`, and `->json()` for the body. The state of

@@ -134,6 +134,8 @@ See [Actors](docs/actors.md).
 - Callers reach only the methods of interfaces marked with `#[ActorInterface]`.
 - An actor lives for one call by default, so several PHP processes can serve it. `onActivation()` runs before each call.
 - Actor classes that Dapr could not call are rejected when they are registered.
+- The state of an actor is an object of an ordinary class: `$this->state(CartState::class)`. Changes inside arrays and objects are
+  saved too. All properties of a class are loaded at once, and only what has changed is written. The stored data stays the same.
 - Every actor extends the class `Actor`. The interface `IActor` and `ActorTrait` are gone.
 - Actor calls have no HTTP method any more, because Dapr does not pass it on.
 - Proxy classes are written to files that opcache can keep. There are no proxy modes to choose from.
@@ -141,6 +143,7 @@ See [Actors](docs/actors.md).
 **Removed**
 
 - `#[DaprType]`, `#[Get]`, `#[Post]`, `#[Put]` and `#[Delete]`, the classes in `Dapr\Actors\Generators` and `ActorRuntime`.
+- `ActorState`. See [the upgrade guide](UPGRADE-2.0.md#state-of-actors).
 - The caches of actor state and their setting. State is always read from Dapr.
 
 ### Pub/sub

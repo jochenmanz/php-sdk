@@ -292,19 +292,13 @@ The correlation ID assigned by the **Sidecar** to a call chain and propagated wi
 _Avoid_: Request ID, lock token
 
 **Busy**:
-The transient state of an **Actor** whose **Activation** is activating, committing, rolling back, clearing cache, or
-evicting, preventing a new **Turn** from starting. The rejected call had no effect and may be retried.
+The transient state of an **Actor** whose **Activation** is activating, committing, rolling back or evicting, preventing a new **Turn** from starting. The rejected call had no effect and may be retried.
 _Avoid_: Locked, blocked
 
 **Actor state**:
 The keys an **Actor** owns, declared as the public properties of a state class. It belongs to that actor alone, not to a
 **State store** key the app can address.
-_Avoid_: Fields, state object
-
-**Actor cache**:
-Copies of **Actor state** kept for the length of an **Activation**. It is never the source of truth; clearing it loses
-nothing.
-_Avoid_: Store, storage
+_Avoid_: Fields
 
 **Deactivation**:
 The end of an **Activation** at the **Sidecar**'s request. The **Actor** and its state remain.

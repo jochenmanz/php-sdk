@@ -79,10 +79,13 @@ self::assertSame('{"status":"SUCCESS"}', (string) $response->getBody());
 
 ## Actors
 
-Create the actor with its state and call its methods. The state is plain memory here:
+Create the actor, connect it to the fake sidecar and call its methods:
 
 ```php
-$counter = new Counter('customer-7', new CountState($sidecar->client()->actor, new \Psr\Log\NullLogger()));
+use Dapr\Actors\ActorReference;
+
+$counter = new Counter('customer-7');
+$counter->init($sidecar->client()->actor, new ActorReference('customer-7', 'Counter'));
 $counter->increment(5);
 self::assertSame(5, $counter->get());
 ```
@@ -101,11 +104,9 @@ $response = $app->handle(new ServerRequest('PUT', '/actors/Counter/customer-7/me
 self::assertSame('5', (string) $response->getBody());
 ```
 
-An actor that creates timers or reminders needs a connection to the fake sidecar first:
+If the actor creates timers or reminders, set the answers first:
 
 ```php
-use Dapr\Actors\ActorReference;
-
 $sidecar->respond('POST', '/v1.0/actors/Cart/customer-7/reminders/expire', null);
 $cart->init($sidecar->client()->actor, new ActorReference('customer-7', 'Cart'));
 $cart->open();

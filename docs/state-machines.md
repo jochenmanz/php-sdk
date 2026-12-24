@@ -78,12 +78,6 @@ In between: cleanup of a cancelled Task may suspend, so the Group settles later 
 waits through `HostWaiter`. If the Host's waiter throws, the Group is cancelled and driven to its end before the
 exception goes on. A wake that is queued already may still run then; the adapters register one per wait.
 
-### Suspension holds
-
-`SuspensionHolds` counts the open `withoutSuspending()` sections per fiber: held (> 0) or not. While held, `suspendable()`
-is null, calls block, `all()` runs its closures in turn, and `race()` runs only the first one. The count returns to its old value in a `finally` block, so a failure
-cannot leave a fiber held.
-
 ### Delay
 
 `DelayClock` keeps a pending promise per delay: pending → fired (deadline, or a blocking wait) or cancelled. Only the
@@ -193,66 +187,65 @@ store in any order, as with any other client.
 `Activation` and `Settlement` do the work between two transitions while they hold a ticket.
 
 States, one per Actor: vacant, or a `Slot`: `Activating`, `Active` (with the open Turns, and a `Retention` of Keep < Drop
-< Clear < Poison), `RollingBackNested`, `Settling`, `Clearing`, `Evicting`. Beside the slot, a key is *dirty* when its
-Actor cache may be stale.
+< Poison), `RollingBackNested`, `Settling`, `Evicting`.
 
 Invariants: every slot except `Active` is exclusive; `Retention` only rises; only the ticket of a phase finishes it; an
 instance belongs to one Activation; whoever gives a ticket up in any way leaves the key usable: vacant, or open to the
-remaining Turns, and dirty if the cache may be stale; `onDeactivation()` runs at most once per Activation.
+remaining Turns; `onDeactivation()` runs at most once per Activation.
 
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
-| vacant | `admitTurn()` | | Activating | clears the cache first if the key is dirty |
+| vacant | `admitTurn()` | | Activating | |
 | vacant | deactivate an instance without Activation | | Evicting | |
-| Active, RollingBackNested, Settling, Clearing | deactivate another instance of the Actor | | unchanged | only that instance's hook runs; the cache stays |
-| Activating | cleared, states resolved, instance bound | in this order | Activating | an instance held elsewhere is refused |
-| Activating | deactivate another instance of the Actor | | Activating | clears if the activation fails |
-| Activating | succeed | bound, and cleared if needed | Active, one Turn | clean |
-| Activating | fail | the cache was cleared before and states exist, or another instance was deactivated meanwhile | Clearing | |
-| Activating | fail | otherwise | vacant | dirty if states were resolved, or the clearing it needed failed |
+| Activating, Active, RollingBackNested, Settling | deactivate another instance of the Actor | | unchanged | only that instance's hook runs |
+| Activating | instance bound | | Activating | an instance held elsewhere is refused |
+| Activating | succeed | bound | Active, one Turn | |
+| Activating | fail | | vacant | |
 | Active | `admitTurn()` | idle, the same Reentrancy token, or not a call from the Sidecar (deactivations included) | Active, one Turn more | |
-| Active | deactivate its instance | | Active, one Turn more, at least Clear | |
-| Active | a Nested turn returns | below Poison | Active | |
-| Active | a Nested turn returns | Poison | Active, dirty | the turn fails |
+| Active | deactivate its instance | | Active, one Turn more, at least Drop | |
+| Active | a Nested turn returns | | Active | the turn fails if Poison |
 | Active | a Nested turn throws | | RollingBackNested | at least Drop |
-| Active | the outermost Turn returns | below Poison | Settling, commit | |
-| Active | the outermost Turn throws, or is poisoned | | Settling, roll back | at least Drop |
-| RollingBackNested | an enclosing Turn leaves | | RollingBackNested, Poison, dirty | that turn fails |
-| RollingBackNested | finished | Turns are open | Active | Poison and dirty if it failed |
-| RollingBackNested | finished | no Turn is open | Settling, roll back | |
-| Settling | finished | at least Clear, or the rollback failed | Clearing | |
-| Settling | succeeded | Keep | Active, idle | dirty if the cache could not be flushed |
-| Settling | finished | otherwise | vacant | dirty if anything failed |
-| Clearing, Evicting | finished | | vacant | dirty if clearing failed |
-| any | the holder unwinds | | vacant, or Active with Poison while Turns are open | dirty, unless an activation had not touched the cache yet |
+| Active | the outermost Turn returns | below Poison | Settling | |
+| Active | the outermost Turn throws, or is poisoned | | vacant | nothing is saved; the states are forgotten |
+| RollingBackNested | an enclosing Turn leaves | | RollingBackNested, Poison | that turn fails |
+| RollingBackNested | finished | Turns are open | Active | Poison if it failed |
+| RollingBackNested | finished | no Turn is open | vacant | |
+| Settling | saved | Keep | Active, idle | |
+| Settling | saved | otherwise | vacant | |
+| Settling | not saved | | vacant | |
+| Evicting | finished | | vacant | |
+| any | the holder unwinds | | vacant, or Active with Poison while Turns are open | |
 
 Not allowed: a call to an exclusive slot, or of another call chain, is refused with `ActorBusy` and has no effect. A stale
 ticket throws `IllegalStateTransition`; unwinding with one does nothing, so callers unwind in `finally`.
 
 In between: everything that a ticket covers suspends. The Sidecar may call again after it has given up on a Turn, so a
-Turn nests only with the token of the outermost one. A Turn whose commit got no answer counts as failed: the Actor is
-rolled back and its cache cleared, and the next Activation reads what the store has.
+Turn nests only with the token of the outermost one. A Turn whose commit got no answer counts as failed: the
+Activation is forgotten, and the next one reads what the store has.
 
 ### Actor state
 
-`Actors\ActorState` (`ActorStatePhase`): the pending changes of one state object.
+`Actors\Internal\ActorStates` (`ActorStatesPhase`) holds the state objects of one Activation, each in a `TrackedState`. The
+objects are plain: they can be read and written in every phase. Whether they have changed is found by comparing the JSON
+of each property with what was saved last.
 
-| From | Trigger | Guard | To | Effect |
-| --- | --- | --- | --- | --- |
-| Uninitialized | `init()` | nothing written yet | Ready | |
-| Ready | read | | Ready | blocks instead of suspending |
-| Ready | write, `unset()` | declared property | Ready | pending |
-| Ready | save | one Actor, no key twice | Committing | |
-| Committing | read | | Committing | sees the pending values |
-| Committing | confirmed | | Ready | pending changes are dropped before the cache is flushed |
-| Committing | a failure or cancellation | | Ready | pending changes stay |
-| Ready | `rollBack()` | | Ready | pending changes and cache are dropped |
+| From | Trigger | To | Effect |
+| --- | --- | --- | --- |
+| Ready, Saving, RollingBack | `get()` | unchanged | the first one loads the state; one loaded while Saving is not part of that save |
+| Ready | `save()` | Saving | the changes of all states are sent as one transaction |
+| Saving | confirmed | Ready | what was sent counts as saved |
+| Saving | a failure or cancellation | Ready | what was sent is *uncertain* |
+| Ready | `rollBack()` | RollingBack | changed properties get the value that was saved last |
+| RollingBack | uncertain keys are read again | Ready | |
 
-Not allowed: everything else throws `IllegalStateTransition`. Before `init()` the properties are plain PHP: a write is
-accepted, and `init()` then throws.
+Not allowed: a second save or rollback while Saving or RollingBack throws `IllegalStateTransition`.
 
-In between: a Nested turn that fails while the outer one
-saves cannot roll back, which poisons the Activation. A cache that cannot be flushed is cleared, and the commit counts.
+Each property (`TrackedProperty`) is saved, changed or uncertain. An uncertain one, whose save was not confirmed, is sent with
+the next save even if it has its old value again.
+
+In between: a write while Saving stays a change. The next save of the call sends it; after the last one, `Settlement` undoes
+it and logs an error, because it would belong to no call. A Nested turn that fails while the outer one saves cannot roll
+back, which poisons the Activation. Hydration and `jsonSerialize()` are code of the application and may suspend.
 
 ### Callback loan
 
@@ -429,7 +422,7 @@ Implicit on purpose, because an enum would only repeat the data that decides:
 - `StopSignals`: the workers in its two lists are needed anyway. Which list is empty, and the time of the stop, are the
   state.
 - `SignalHandlers`: what to restore differs per signal. `tests/Fixtures/signalled-worker.php` pins the behavior.
-- `Activating`: `tests/Actors/Internal/KeyLedgerTest.php` runs its steps in every order, and each one is safe.
+- `Activating`: `tests/Actors/Internal/KeyLedgerModelTest.php` runs its steps in every order, and each one is safe.
 - `ActorStream`: the number of running Turns is the state; the time of the stop only limits it.
 - `EventWaitTask`: a timer without a deadline is the only combination that makes no sense, and nothing creates one.
 - `OrchestrationExecutor::answer()`: the order of its conditions is the table above.
@@ -477,5 +470,5 @@ classes shows it.
 
 Random sequences against the real classes: 16,000 trees of Groups, 10,000 sequences of frames and calls on an HTTP/2
 connection, 2,000 runs of topic and actor workers with stops, drains and lost connections, 8,000 runs of two Tasks on one
-Transactional state. `tests/Actors/Internal/ActorScheduleHarnessTest.php` explores the interleavings of the key
-ledger on every test run.
+Transactional state. `tests/Actors/Internal/*ScheduleTest.php` explore the interleavings of turns on one
+actor on every test run.

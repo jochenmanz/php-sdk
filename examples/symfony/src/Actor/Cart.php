@@ -11,7 +11,7 @@ final class Cart extends Actor implements CartInterface
     #[\Override]
     public function add(string $item): void
     {
-        $this->state(CartState::class)->items = [...$this->state(CartState::class)->items, $item]; // assign the whole list, or the change is not saved
+        $this->state(CartState::class)->items[] = $item; // saved when the call returns
     }
 
     #[\Override]

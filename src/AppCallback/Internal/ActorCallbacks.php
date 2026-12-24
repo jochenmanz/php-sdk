@@ -122,8 +122,8 @@ final readonly class ActorCallbacks
         return $this->turn(
             $request,
             $parameters,
-            function (Actor $actor) use ($parameters): ResponseInterface {
-                $this->runtime->deactivateActor($actor, $parameters['actorType']);
+            function (Actor $actor): ResponseInterface {
+                $this->runtime->deactivateActor($actor);
 
                 return JsonResponses::empty();
             },

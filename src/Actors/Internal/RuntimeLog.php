@@ -43,13 +43,4 @@ final readonly class RuntimeLog
 
         return new NotFound('Actor could not be located', previous: $cause);
     }
-
-    public function keptWhileDeactivating(ActorReference $reference): void
-    {
-        $this->log(
-            LogLevel::WARNING,
-            'Deactivating actor {type}/{id} outside its active activation; that activation is kept',
-            ['type' => $reference->actorType, 'id' => $reference->id],
-        );
-    }
 }

@@ -145,6 +145,22 @@ class ActorLifecycleTest extends TestCase
         self::assertSame(['activated', 'deactivated', 'activated'], LifecycleActor::$log);
     }
 
+    public function testAnActorThatEndsWhileAWorkerDeactivatesTheOthersIsNotDeactivatedTwice(): void
+    {
+        $app = $this->app();
+        $this->put($app, 'A/1', 'a');
+        $this->put($app, 'A/2', 'b');
+        LifecycleActor::$log = [];
+        LifecycleActor::$onDeactivation = function () use ($app): void {
+            LifecycleActor::$onDeactivation = null;
+            $this->deactivate($app, 'A/2');
+        };
+
+        $app->deactivateActors();
+
+        self::assertSame(['deactivated', 'deactivated'], LifecycleActor::$log);
+    }
+
     public function testAnActorWhoseActivationFailedIsActivatedAgainByTheNextCall(): void
     {
         LifecycleActor::$onActivation = static fn(): never => throw new RuntimeException('no');

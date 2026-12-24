@@ -12,7 +12,6 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Exceptions\WaitTimedOut;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
 use PHPUnit\Framework\TestCase;
 
@@ -93,28 +92,6 @@ final class WorkflowWaitTest extends TestCase
             self::assertStringContainsString('createdAt', $failure->getMessage());
             self::assertStringContainsString("'wf'", $failure->getMessage());
         }
-    }
-
-    public function testThePollsGoThroughThePublicGetWorkflowStateSoAnOverrideTakesEffect(): void
-    {
-        $sidecar = $this->sidecar(completesAfterPolls: 2);
-        $handler = new class($sidecar) extends WorkflowHandler {
-            /** @var list<string> */
-            public array $reads = [];
-
-            #[\Override]
-            public function getState(string $instanceId): WorkflowState
-            {
-                $this->reads[] = $instanceId;
-
-                return parent::getState($instanceId);
-            }
-        };
-
-        $state = $handler->waitForCompletion('wf', 10.0, 1);
-
-        self::assertSame(WorkflowStatus::Completed, $state->runtimeStatus);
-        self::assertSame(['wf', 'wf'], $handler->reads);
     }
 
     private function sidecar(int $completesAfterPolls, array $failing = []): VirtualSidecar

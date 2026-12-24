@@ -1,4 +1,4 @@
-abstract class Dapr\Actors\AbstractActor implements Dapr\Actors\Actor
+abstract class Dapr\Actors\AbstractActor implements Dapr\Actors\Actor uses Dapr\Actors\ActorTrait
     protected string $id
     public function __construct(string $id)
     public function getId(): mixed
@@ -67,18 +67,18 @@ trait Dapr\Actors\ActorTrait
 final readonly class Dapr\Actors\ActorWorker
     public function run(): void
     public function stop(): void
-    public static function dispatchingTo(string $url, int $concurrency = self::CONCURRENCY, ?Dapr\Client\SidecarConfig $sidecar = NULL, Psr\Log\LoggerInterface $logger = new \Dapr\Helpers\Internal\ErrorLogger(), float $timeout = 60.0): Dapr\Actors\ActorWorker
-    public static function inProcess(Psr\Http\Server\RequestHandlerInterface $app, int $concurrency = self::CONCURRENCY, ?Dapr\Client\SidecarConfig $sidecar = NULL, Psr\Log\LoggerInterface $logger = new \Dapr\Helpers\Internal\ErrorLogger()): Dapr\Actors\ActorWorker
+    public static function dispatchingTo(string $url, int $concurrency = 64, ?Dapr\Client\SidecarConfig $sidecar = NULL, Psr\Log\LoggerInterface $logger = new \Dapr\Helpers\Internal\ErrorLogger(), float $timeout = 60.0): Dapr\Actors\ActorWorker
+    public static function inProcess(Psr\Http\Server\RequestHandlerInterface $app, int $concurrency = 64, ?Dapr\Client\SidecarConfig $sidecar = NULL, Psr\Log\LoggerInterface $logger = new \Dapr\Helpers\Internal\ErrorLogger()): Dapr\Actors\ActorWorker
 
-final class Dapr\Actors\Attributes\ActorInterface
+#[Attribute(1)] final class Dapr\Actors\Attributes\ActorInterface
 
-final readonly class Dapr\Actors\Attributes\Delete
+#[Attribute(4)] final readonly class Dapr\Actors\Attributes\Delete
 
-final readonly class Dapr\Actors\Attributes\Get
+#[Attribute(4)] final readonly class Dapr\Actors\Attributes\Get
 
-final readonly class Dapr\Actors\Attributes\Post
+#[Attribute(4)] final readonly class Dapr\Actors\Attributes\Post
 
-final readonly class Dapr\Actors\Attributes\Put
+#[Attribute(4)] final readonly class Dapr\Actors\Attributes\Put
 
 interface Dapr\Actors\Cache\CacheInterface
     public function __construct(Dapr\Actors\ActorReference $reference, string $stateName)
@@ -177,7 +177,7 @@ final class Dapr\AppCallback\DaprAppBuilder
     public function fallback(Psr\Http\Server\RequestHandlerInterface $fallback): static
     public function handlerResolver(Dapr\AppCallback\HandlerResolver $resolver): static
     public function healthCheck(Dapr\Actors\HealthCheck $healthCheck): static
-    public function invocation(string $method, Dapr\AppCallback\InvocationHandler|Closure|string $handler, array $httpMethods = \Dapr\AppCallback\Internal\AppCallbacks::HTTP_METHODS): static
+    public function invocation(string $method, Dapr\AppCallback\InvocationHandler|Closure|string $handler, array $httpMethods = ["GET","POST","PUT","DELETE","PATCH"]): static
     public function job(string $name, Dapr\AppCallback\JobHandler|Closure|string $handler): static
     public function logger(Psr\Log\LoggerInterface $logger): static
     public function middleware(Dapr\Middleware\HttpMiddlewareConfiguration $middleware): static
@@ -193,9 +193,9 @@ final class Dapr\AppCallback\DaprAppHandler implements Psr\Http\Server\RequestHa
     public function routes(): array
 
 enum Dapr\AppCallback\DeliveryStatus
-    case Drop
-    case Retry
-    case Success
+    case Drop = "DROP"
+    case Retry = "RETRY"
+    case Success = "SUCCESS"
 
 interface Dapr\AppCallback\HandlerResolver
     public function resolve(string $id): object
@@ -401,7 +401,7 @@ class Dapr\Client\DaprClient
     public protected(set) Dapr\Client\Handlers\StateHandler $state
     public protected(set) Dapr\Client\Handlers\VectorHandler $vector
     public protected(set) Dapr\Client\Handlers\WorkflowHandler $workflow
-    public static function create(?Psr\Log\LoggerInterface $logger = NULL, ?Dapr\Client\ReentrancyTokenContext $reentrancyTokenContext = NULL, ?float $timeout = \Dapr\Client\Transport\CurlTransport::DEFAULT_TIMEOUT, float $connectTimeout = \Dapr\Client\Transport\CurlTransport::DEFAULT_CONNECT_TIMEOUT, int $retries = 0, ?Dapr\Client\Transport\SidecarTransport $transport = NULL, ?Dapr\Client\Transport\RpcTransport $rpc = NULL): Dapr\Client\DaprClient
+    public static function create(?Psr\Log\LoggerInterface $logger = NULL, ?Dapr\Client\ReentrancyTokenContext $reentrancyTokenContext = NULL, ?float $timeout = 60.0, float $connectTimeout = 5.0, int $retries = 0, ?Dapr\Client\Transport\SidecarTransport $transport = NULL, ?Dapr\Client\Transport\RpcTransport $rpc = NULL): Dapr\Client\DaprClient
 
 final class Dapr\Client\DeleteTransactionRequest extends Dapr\Client\StateTransactionRequest
     public function __construct(string $key, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL)
@@ -545,13 +545,13 @@ final class Dapr\Client\Handlers\WorkflowHandler
     public function waitForStart(string $instanceId, float $timeoutSeconds = 60.0, int $pollIntervalMs = 500): Dapr\Workflow\WorkflowState
 
 enum Dapr\Client\HttpMethod
-    case Delete
-    case Get
-    case Head
-    case Options
-    case Patch
-    case Post
-    case Put
+    case Delete = "DELETE"
+    case Get = "GET"
+    case Head = "HEAD"
+    case Options = "OPTIONS"
+    case Patch = "PATCH"
+    case Post = "POST"
+    case Put = "PUT"
 
 final readonly class Dapr\Client\Job
     public function __construct(string $name, mixed $data = NULL, ?string $schedule = NULL, ?string $dueTime = NULL, ?int $repeats = NULL, ?string $ttl = NULL, ?Dapr\Client\JobFailurePolicy $failurePolicy = NULL)
@@ -645,8 +645,8 @@ final readonly class Dapr\Client\SidecarConfig implements JsonSerializable
     public static function fromEnvironment(string|int|null $httpPort = NULL): Dapr\Client\SidecarConfig
 
 enum Dapr\Client\SortOrder
-    case Ascending
-    case Descending
+    case Ascending = "ASC"
+    case Descending = "DESC"
 
 final readonly class Dapr\Client\StateQuery implements JsonSerializable
     public function __construct(?Dapr\Client\StateQueryFilter $filter = NULL, array $sort = [], ?Dapr\Client\StateQueryPagination $page = NULL)
@@ -690,14 +690,14 @@ abstract class Dapr\Client\StateTransactionRequest
     public static function upsert(string $key, mixed $value, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL): Dapr\Client\UpsertTransactionRequest
 
 final readonly class Dapr\Client\Transport\CurlTransport implements Dapr\Client\Transport\PollableTransport, Dapr\Client\Transport\SidecarTransport
-    public const DEFAULT_CONNECT_TIMEOUT
-    public const DEFAULT_TIMEOUT
-    public function __construct(Dapr\Client\SidecarConfig $sidecar, ?float $timeout = self::DEFAULT_TIMEOUT, float $connectTimeout = self::DEFAULT_CONNECT_TIMEOUT, ?Psr\Log\LoggerInterface $logger = NULL, int $retries = 0)
+    public const DEFAULT_CONNECT_TIMEOUT = 5.0
+    public const DEFAULT_TIMEOUT = 60.0
+    public function __construct(Dapr\Client\SidecarConfig $sidecar, ?float $timeout = 60.0, float $connectTimeout = 5.0, ?Psr\Log\LoggerInterface $logger = NULL, int $retries = 0)
     public function isPolled(): bool
     public function request(string $method, string $path, array $options = []): GuzzleHttp\Promise\PromiseInterface
 
 final readonly class Dapr\Client\Transport\GrpcTransport implements Dapr\Client\Transport\RpcTransport
-    public function __construct(Dapr\Client\SidecarConfig $config, ?float $timeout = \Dapr\Client\Transport\CurlTransport::DEFAULT_TIMEOUT, float $connectTimeout = \Dapr\Client\Transport\CurlTransport::DEFAULT_CONNECT_TIMEOUT)
+    public function __construct(Dapr\Client\SidecarConfig $config, ?float $timeout = 60.0, float $connectTimeout = 5.0)
     public function call(string $method, array $request): array
 
 interface Dapr\Client\Transport\PollableTransport implements Dapr\Client\Transport\SidecarTransport
@@ -710,10 +710,10 @@ interface Dapr\Client\Transport\SidecarTransport
     public function request(string $method, string $path, array $options = []): GuzzleHttp\Promise\PromiseInterface
 
 enum Dapr\Client\UnlockStatus
-    case InternalError
-    case LockBelongsToOthers
-    case LockDoesNotExist
-    case Success
+    case InternalError = "INTERNAL_ERROR"
+    case LockBelongsToOthers = "LOCK_BELONGS_TO_OTHERS"
+    case LockDoesNotExist = "LOCK_DOES_NOT_EXIST"
+    case Success = "SUCCESS"
 
 final class Dapr\Client\UpsertTransactionRequest extends Dapr\Client\StateTransactionRequest
     public function __construct(string $key, mixed $value, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL)
@@ -775,10 +775,10 @@ final readonly class Dapr\Configuration\ConfigurationWorker
     public function stop(): void
 
 enum Dapr\Consistency\Consistency
-    case EventualFirstWrite
-    case EventualLastWrite
-    case StrongFirstWrite
-    case StrongLastWrite
+    case EventualFirstWrite = "eventual-first-write"
+    case EventualLastWrite = "eventual-last-write"
+    case StrongFirstWrite = "strong-first-write"
+    case StrongLastWrite = "strong-last-write"
     public function concurrency(): string
     public function consistency(): string
     public function isFirstWrite(): bool
@@ -845,23 +845,23 @@ final class Dapr\Exceptions\TransactionNotBegun extends Dapr\Exceptions\IllegalS
 final class Dapr\Exceptions\WaitTimedOut extends RuntimeException implements Dapr\Exceptions\DaprThrowable
 
 enum Dapr\Grpc\GrpcStatus
-    case ABORTED
-    case ALREADY_EXISTS
-    case CANCELLED
-    case DATA_LOSS
-    case DEADLINE_EXCEEDED
-    case FAILED_PRECONDITION
-    case INTERNAL
-    case INVALID_ARGUMENT
-    case NOT_FOUND
-    case OK
-    case OUT_OF_RANGE
-    case PERMISSION_DENIED
-    case RESOURCE_EXHAUSTED
-    case UNAUTHENTICATED
-    case UNAVAILABLE
-    case UNIMPLEMENTED
-    case UNKNOWN
+    case ABORTED = 10
+    case ALREADY_EXISTS = 6
+    case CANCELLED = 1
+    case DATA_LOSS = 15
+    case DEADLINE_EXCEEDED = 4
+    case FAILED_PRECONDITION = 9
+    case INTERNAL = 13
+    case INVALID_ARGUMENT = 3
+    case NOT_FOUND = 5
+    case OK = 0
+    case OUT_OF_RANGE = 11
+    case PERMISSION_DENIED = 7
+    case RESOURCE_EXHAUSTED = 8
+    case UNAUTHENTICATED = 16
+    case UNAVAILABLE = 14
+    case UNIMPLEMENTED = 12
+    case UNKNOWN = 2
 
 final class Dapr\Middleware\Defaults\ActorToken implements Dapr\Middleware\RequestMiddleware, Dapr\Middleware\ResponseMiddleware
     public function __construct(Dapr\Client\ReentrancyTokenContext $tokenContext)
@@ -877,8 +877,8 @@ final class Dapr\Middleware\Defaults\TokenAuth implements Dapr\Middleware\Reques
     public function request(Psr\Http\Message\ServerRequestInterface $request): Psr\Http\Message\ServerRequestInterface
 
 final class Dapr\Middleware\Defaults\Tracing implements Dapr\Middleware\RequestMiddleware
-    public const TRACE_PARENT_KEY
-    public const TRACE_STATE_KEY
+    public const TRACE_PARENT_KEY = "_dapr_trace_parent"
+    public const TRACE_STATE_KEY = "_dapr_trace_state"
     public function request(Psr\Http\Message\ServerRequestInterface $request): Psr\Http\Message\ServerRequestInterface
 
 final readonly class Dapr\Middleware\HttpMiddlewareConfiguration
@@ -918,7 +918,7 @@ final readonly class Dapr\PubSub\RoutingRule implements JsonSerializable
     public readonly string $match
     public readonly string $path
 
-final readonly class Dapr\PubSub\Subscription implements JsonSerializable
+#[Attribute(129)] final readonly class Dapr\PubSub\Subscription implements JsonSerializable
     public function __construct(string $pubsubName, string $topic, ?string $route = NULL, array $metadata = [], ?string $deadLetterTopic = NULL, ?Dapr\PubSub\BulkSubscribe $bulkSubscribe = NULL, array $rules = [])
     public readonly ?Dapr\PubSub\BulkSubscribe $bulkSubscribe
     public readonly ?string $deadLetterTopic
@@ -938,7 +938,7 @@ final readonly class Dapr\PubSub\TopicWorker
     public static function dispatchingTo(string $url, int $concurrency = 8, ?Dapr\Client\SidecarConfig $sidecar = NULL, Psr\Log\LoggerInterface $logger = new \Dapr\Helpers\Internal\ErrorLogger(), float $timeout = 60.0): Dapr\PubSub\TopicWorker
     public static function inProcess(Psr\Http\Server\RequestHandlerInterface $app, int $concurrency = 1, ?Dapr\Client\SidecarConfig $sidecar = NULL, Psr\Log\LoggerInterface $logger = new \Dapr\Helpers\Internal\ErrorLogger()): Dapr\PubSub\TopicWorker
 
-final readonly class Dapr\State\Attributes\StateStore
+#[Attribute(1)] final readonly class Dapr\State\Attributes\StateStore
     public function __construct(string $name, ?Dapr\Consistency\Consistency $consistency = NULL)
     public readonly ?Dapr\Consistency\Consistency $consistency
     public readonly string $name
@@ -1130,8 +1130,8 @@ interface Dapr\Workflow\Task
     public string $type
 
 class Dapr\Workflow\TaskFailedException extends RuntimeException implements Dapr\Exceptions\DaprThrowable
-    public const ACTIVITY
-    public const CHILD_WORKFLOW
+    public const ACTIVITY = "activity"
+    public const CHILD_WORKFLOW = "childWorkflow"
     public function __construct(string $taskName, string $taskKind, Dapr\Workflow\FailureDetails $failure)
     public readonly ?Dapr\Workflow\FailureDetails $innerFailure
     public readonly ?string $stackTrace
@@ -1142,13 +1142,13 @@ class Dapr\Workflow\TaskFailedException extends RuntimeException implements Dapr
     public readonly string $taskName
 
 enum Dapr\Workflow\TaskKind
-    case Activity
-    case ChildWorkflow
-    case Event
-    case IndependentWorkflow
-    case Timer
-    case WhenAll
-    case WhenAny
+    case Activity = "activity"
+    case ChildWorkflow = "childWorkflow"
+    case Event = "event"
+    case IndependentWorkflow = "independentWorkflow"
+    case Timer = "timer"
+    case WhenAll = "whenAll"
+    case WhenAny = "whenAny"
 
 final class Dapr\Workflow\WorkflowContext
     public function callActivity(string $name, mixed $input = NULL, ?Dapr\Workflow\RetryPolicy $retryPolicy = NULL, ?string $appId = NULL, string $as = 'mixed', ?Dapr\Workflow\HistoryPropagation $propagateHistory = NULL): Dapr\Workflow\Task
@@ -1182,15 +1182,15 @@ final readonly class Dapr\Workflow\WorkflowState
     public readonly string $workflowName
 
 enum Dapr\Workflow\WorkflowStatus
-    case Canceled
-    case Completed
-    case ContinuedAsNew
-    case Failed
-    case Pending
-    case Running
-    case Stalled
-    case Suspended
-    case Terminated
+    case Canceled = "CANCELED"
+    case Completed = "COMPLETED"
+    case ContinuedAsNew = "CONTINUED_AS_NEW"
+    case Failed = "FAILED"
+    case Pending = "PENDING"
+    case Running = "RUNNING"
+    case Stalled = "STALLED"
+    case Suspended = "SUSPENDED"
+    case Terminated = "TERMINATED"
     public function isTerminal(): bool
 
 final readonly class Dapr\Workflow\WorkflowWorker
@@ -1211,89 +1211,89 @@ settings: Symfony
     dapr.activities.*
     dapr.actor_proxies.*
     dapr.actors.*.class
-    dapr.actors.*.type
-    dapr.actors_config.cache_class
-    dapr.actors_config.drain_enabled
-    dapr.actors_config.drain_timeout
-    dapr.actors_config.idle_timeout
-    dapr.actors_config.keep_active
-    dapr.actors_config.reentrancy.enabled
-    dapr.actors_config.reentrancy.max_stack_depth
-    dapr.actors_config.reminders_storage_partitions
-    dapr.actors_config.scan_interval
+    dapr.actors.*.type = null
+    dapr.actors_config.cache_class = "Dapr\\Actors\\Cache\\MemoryCache"
+    dapr.actors_config.drain_enabled = null
+    dapr.actors_config.drain_timeout = null
+    dapr.actors_config.idle_timeout = null
+    dapr.actors_config.keep_active = false
+    dapr.actors_config.reentrancy.enabled = false
+    dapr.actors_config.reentrancy.max_stack_depth = null
+    dapr.actors_config.reminders_storage_partitions = null
+    dapr.actors_config.scan_interval = null
     dapr.bindings.*.handler
     dapr.bindings.*.name
-    dapr.bindings.*.route
-    dapr.client.connect_timeout
-    dapr.client.log_calls
-    dapr.client.retries
-    dapr.client.timeout
-    dapr.http_port
+    dapr.bindings.*.route = null
+    dapr.client.connect_timeout = 5.0
+    dapr.client.log_calls = false
+    dapr.client.retries = 0
+    dapr.client.timeout = 60.0
+    dapr.http_port = null
     dapr.invocations.*.handler
     dapr.invocations.*.http_methods.*
     dapr.invocations.*.method
     dapr.jobs.*.handler
     dapr.jobs.*.name
-    dapr.subscriptions.*.bulk.enabled
-    dapr.subscriptions.*.bulk.max_await_duration_ms
-    dapr.subscriptions.*.bulk.max_messages_count
-    dapr.subscriptions.*.dead_letter_topic
-    dapr.subscriptions.*.handler
+    dapr.subscriptions.*.bulk.enabled = false
+    dapr.subscriptions.*.bulk.max_await_duration_ms = null
+    dapr.subscriptions.*.bulk.max_messages_count = null
+    dapr.subscriptions.*.dead_letter_topic = null
+    dapr.subscriptions.*.handler = null
     dapr.subscriptions.*.metadata.*
     dapr.subscriptions.*.pubsub_name
-    dapr.subscriptions.*.route
+    dapr.subscriptions.*.route = null
     dapr.subscriptions.*.topic
-    dapr.transports.cache
-    dapr.transports.lock_store
-    dapr.transports.messenger
+    dapr.transports.cache = false
+    dapr.transports.lock_store = false
+    dapr.transports.messenger = false
     dapr.workflows.*.*
 
 settings: Symfony commands
     dapr:actors
-    dapr:actors --concurrency
-    dapr:actors --dispatch
+    dapr:actors --concurrency = null
+    dapr:actors --dispatch = null
     dapr:topics
-    dapr:topics --concurrency
-    dapr:topics --dispatch
+    dapr:topics --concurrency = null
+    dapr:topics --dispatch = null
     dapr:workflows
-    dapr:workflows --concurrency
-    dapr:workflows --dispatch
+    dapr:workflows --concurrency = null
+    dapr:workflows --dispatch = null
 
 settings: Laravel
-    dapr.activities
-    dapr.actor_proxies
-    dapr.actor_proxy_cache_dir
-    dapr.actors
-    dapr.actors_config.cache_class
-    dapr.actors_config.drain_enabled
-    dapr.actors_config.drain_timeout
-    dapr.actors_config.idle_timeout
-    dapr.actors_config.keep_active
-    dapr.actors_config.reentrancy.enabled
-    dapr.actors_config.reentrancy.max_stack_depth
-    dapr.actors_config.reminders_storage_partitions
-    dapr.actors_config.scan_interval
-    dapr.bindings
-    dapr.client.connect_timeout
-    dapr.client.log_calls
-    dapr.client.retries
-    dapr.client.timeout
-    dapr.http_port
-    dapr.invocations
-    dapr.jobs
-    dapr.routes.enabled
-    dapr.routes.middleware
-    dapr.subscriptions
-    dapr.workflows
+    dapr.activities = []
+    dapr.actor_proxies = []
+    dapr.actor_proxy_cache_dir = null
+    dapr.actors = []
+    dapr.actors_config.cache_class = "Dapr\\Actors\\Cache\\MemoryCache"
+    dapr.actors_config.drain_enabled = null
+    dapr.actors_config.drain_timeout = null
+    dapr.actors_config.idle_timeout = null
+    dapr.actors_config.keep_active = false
+    dapr.actors_config.reentrancy.enabled = false
+    dapr.actors_config.reentrancy.max_stack_depth = null
+    dapr.actors_config.reminders_storage_partitions = null
+    dapr.actors_config.scan_interval = null
+    dapr.bindings = []
+    dapr.client.connect_timeout = 5.0
+    dapr.client.log_calls = false
+    dapr.client.retries = 0
+    dapr.client.timeout = 60.0
+    dapr.http_port = null
+    dapr.invocations = []
+    dapr.jobs = []
+    dapr.routes.enabled = true
+    dapr.routes.middleware = []
+    dapr.subscriptions = []
+    dapr.workflows = []
 
 settings: Laravel commands
     dapr:actors
-    dapr:actors --concurrency
-    dapr:actors --dispatch
+    dapr:actors --concurrency = null
+    dapr:actors --dispatch = null
     dapr:proxies
     dapr:topics
-    dapr:topics --concurrency
-    dapr:topics --dispatch
+    dapr:topics --concurrency = null
+    dapr:topics --dispatch = null
     dapr:workflows
-    dapr:workflows --concurrency
-    dapr:workflows --dispatch
+    dapr:workflows --concurrency = null
+    dapr:workflows --dispatch = null

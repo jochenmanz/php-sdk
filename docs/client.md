@@ -65,13 +65,6 @@ $client = \Dapr\Client\DaprClient::create(transport: new \Dapr\Client\Transport\
 `transport` takes any `Dapr\Client\Transport\SidecarTransport`, so you can also wrap or replace it. Calls of a transport that is
 no `PollableTransport` [block a concurrent group](concurrency.md#what-still-blocks).
 
-### Tracing with OpenTelemetry
-
-Outgoing calls are plain cURL calls, so the official package
-[`open-telemetry/opentelemetry-auto-curl`](https://github.com/opentelemetry-php/contrib-auto-curl) can create a span for each and
-pass the `traceparent` header to the sidecar. It needs the PHP extension `opentelemetry` and no change to your code. It does not
-cover what workers receive over gRPC.
-
 ## Typed values
 
 Values you send are encoded as JSON. Values you read are decoded JSON unless you name a type with `as`. The SDK then builds

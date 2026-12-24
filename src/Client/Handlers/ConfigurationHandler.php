@@ -14,7 +14,7 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataQuery;
-use Dapr\Tracing\Internal\CurrentTrace;
+use Dapr\Tracing\Internal\TracedCall;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\ResponseInterface;
@@ -64,10 +64,11 @@ class ConfigurationHandler
      */
     public function register(string $storeName, array $keys = [], array $metadata = []): ConfigurationSubscription
     {
-        $request = $this->transport->request(
+        $request = TracedCall::send(
+            $this->transport,
             'GET',
             '/v1.0/configuration/' . PathSegment::encode($storeName, 'storeName') . '/subscribe',
-            CurrentTrace::onto(['query' => self::query($keys, $metadata)]),
+            ['query' => self::query($keys, $metadata)],
         );
         try {
             $response = Await::on($request, $this->transport);

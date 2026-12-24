@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
 # Starts the examples as their readmes describe and checks the results. Without arguments it runs all of them:
-#   examples/run.sh [quickstart] [frameworkless] [symfony] [pubsub] [actor] [workflow] [configuration] [secrets]
-# Needs `dapr init`, `composer install`, and the ports 3500, 5002 and 8080.
+#   examples/run.sh [quickstart] [frameworkless] [symfony] [pubsub] [actor] [workflow] [configuration] [secrets] [tracing]
+# Needs `dapr init`, `composer install`, and the ports 3500, 5002 and 8080, and Zipkin on 9411, which `dapr init` starts.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 export PHP_CLI_SERVER_WORKERS=8
 log=$(mktemp)
-app=''
+app='' # the option that tells `dapr stop` what to stop
 
 start() { # app ID, then the other arguments of `dapr run`
-    app=$1
+    app="--app-id $1"
     : > "$log"
     dapr run --app-id "$@" > "$log" 2>&1 &
 }
 
 stop() {
     [[ -n "$app" ]] || return 0
-    dapr stop --app-id "$app" > /dev/null 2>&1 || true
+    # shellcheck disable=SC2086 # an option and its value
+    dapr stop $app > /dev/null 2>&1 || true
     wait || true
     pkill -f 'php -S 127.0.0.1:(8080|5002)' || true
     app=''
@@ -119,7 +120,17 @@ secrets() {
     eventually prints 'The API key has 14 characters, the password 19'
 }
 
-(( $# > 0 )) || set -- quickstart frameworkless symfony pubsub actor workflow configuration secrets
+tracing() {
+    composer install --no-interaction --no-progress --quiet --working-dir examples/tracing
+    app='--run-file examples/tracing/dapr.yaml'
+    dapr run --run-file examples/tracing/dapr.yaml > "$log" 2>&1 &
+    eventually answers '"total":12.5' -X POST localhost:8080/order -H 'Content-Type: application/json' -d '{"item":"book"}'
+    # Zipkin returns whole traces, so a span of the other app proves that both apps are in one.
+    eventually answers 'calculate the price' 'localhost:9411/api/v2/traces?serviceName=shop-app&limit=100'
+    eventually answers 'dapr/pubsub/pubsub/orders' 'localhost:9411/api/v2/traces?serviceName=shop-app&limit=100'
+}
+
+(( $# > 0 )) || set -- quickstart frameworkless symfony pubsub actor workflow configuration secrets tracing
 for example in "$@"; do
     echo "== $example"
     "$example"

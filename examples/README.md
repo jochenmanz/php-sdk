@@ -12,6 +12,7 @@ Each example is a small app that shows one thing. New to Dapr? Start with
 | [actor](actor) | A counter actor, with and without a web server |
 | [workflow](workflow) | A workflow that waits for an approval, and how to control it |
 | [configuration](configuration) | A worker that follows configuration changes |
+| [tracing](tracing) | Two apps whose work appears in one trace, with OpenTelemetry |
 | [secrets](secrets) | Reading secrets from a store |
 
 They need PHP 8.5, Composer, Docker and the [Dapr CLI](https://docs.dapr.io/getting-started/install-dapr-cli/). Prepare them once,

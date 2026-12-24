@@ -8,6 +8,7 @@ use Dapr\Client\SidecarConfig;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Schema;
 use Dapr\Tracing\Internal\CurrentTrace;
+use Dapr\Tracing\Internal\RecordedSpan;
 
 /**
  * Default {@see RpcTransport}. Opens a connection for each call: these calls are rare, and an idle connection would need
@@ -44,12 +45,28 @@ final readonly class GrpcTransport implements RpcTransport
         if (!array_key_exists("/{$method}", Schema::RPCS)) {
             throw new \InvalidArgumentException("The SDK does not support the gRPC method {$method}");
         }
+        $trace = CurrentTrace::headers();
+        $span = RecordedSpan::ofCall($trace, static fn(): array => [$method ?: 'gRPC', ['rpc.system' => 'grpc']]);
+        try {
+            return $this->callWithin($method, $request, $span?->headers() ?? $trace);
+        } catch (\Throwable $failure) {
+            $span?->fail($failure);
+            throw $failure;
+        } finally {
+            $span?->end();
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $request
+     * @param array<string, string> $headers
+     *
+     * @return array<string, mixed>
+     */
+    private function callWithin(string $method, array $request, array $headers): array
+    {
         $began = hrtime(true);
-        $channel = Channel::open(
-            $this->config,
-            min($this->connectTimeout, $this->timeout ?? INF),
-            CurrentTrace::headers(),
-        );
+        $channel = Channel::open($this->config, min($this->connectTimeout, $this->timeout ?? INF), $headers);
         try {
             $left = $this->timeout === null ? null : max(0.0, $this->timeout - ((hrtime(true) - $began) / 1e9));
 

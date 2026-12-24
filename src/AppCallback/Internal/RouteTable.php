@@ -86,7 +86,7 @@ final class RouteTable
 
             $parameters = $entry['template']->bind($requested);
             if ($parameters !== null) {
-                return new MatchedRoute($entry['target'], $parameters);
+                return new MatchedRoute($entry['route']->path, $entry['target'], $parameters);
             }
         }
 

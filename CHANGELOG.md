@@ -81,7 +81,8 @@ See [Hosting the app callbacks](docs/hosting.md) and [Deployment](docs/deploymen
 - Adapters for php-di and any PSR-11 container.
 - `dataAs()` on events, jobs, bindings and invoked methods reads the payload into your class.
 - What an app calls through the client belongs to the trace of the request, event or workflow that started it, or to the active span
-  of OpenTelemetry. See [Tracing](docs/hosting.md#tracing).
+  of OpenTelemetry. In an app that has OpenTelemetry switched on, every callback, activity and call also gets a span of its own. See
+  [Tracing](docs/hosting.md#tracing).
 - Static analysis reports closures, actor classes and middleware of the wrong type.
 
 **Changed**

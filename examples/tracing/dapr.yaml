@@ -1,0 +1,22 @@
+version: 1
+common:
+  env:
+    # This switches the spans of the SDK on. The other settings say what to send where.
+    OTEL_PHP_AUTOLOAD_ENABLED: "true"
+    OTEL_TRACES_EXPORTER: zipkin
+    OTEL_METRICS_EXPORTER: none
+    OTEL_LOGS_EXPORTER: none
+    PHP_CLI_SERVER_WORKERS: "8"
+apps:
+  - appID: shop
+    appDirPath: .
+    appPort: 8080
+    command: ["php", "-S", "127.0.0.1:8080", "shop.php"]
+    env:
+      OTEL_SERVICE_NAME: shop-app
+  - appID: billing
+    appDirPath: .
+    appPort: 5002
+    command: ["php", "-S", "127.0.0.1:5002", "billing.php"]
+    env:
+      OTEL_SERVICE_NAME: billing-app

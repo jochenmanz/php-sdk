@@ -19,12 +19,12 @@ final class SwooleTraceTest extends TestCase
         \Swoole\Coroutine\run(static function () use ($parent, &$during): void {
             // The first request ends while the second one is still running
             foreach ([0.01, 0.03] as $seconds) {
-                \Swoole\Coroutine::create(static fn() => CurrentTrace::during($parent, null, static fn() => \Swoole\Coroutine::sleep($seconds)));
+                \Swoole\Coroutine::create(static fn() => CurrentTrace::during(CurrentTrace::of($parent, null), static fn() => \Swoole\Coroutine::sleep($seconds)));
             }
-            $during = CurrentTrace::onto([]);
+            $during = CurrentTrace::headers();
         });
 
-        self::assertSame(['headers' => ['traceparent' => $parent]], $during);
-        self::assertSame([], CurrentTrace::onto([]));
+        self::assertSame(['traceparent' => $parent], $during);
+        self::assertSame([], CurrentTrace::headers());
     }
 }

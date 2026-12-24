@@ -24,7 +24,7 @@ The features of Dapr 1.19 that this SDK offers, and what is missing. *Alpha* mea
 | [Changing workflows](workflows.md#changing-a-workflow) | patches and named versions for instances that are running | stable |
 | [Workflows across apps](workflows.md#in-another-app) | call steps of other apps, share the history with them | stable |
 | [MCP tools](workflows.md#tools-of-an-mcp-server) | call the tools of an MCP server as workflows | stable |
-| [Tracing](hosting.md#tracing) | keep one trace across apps, with or without OpenTelemetry | stable |
+| [Tracing](hosting.md#tracing) | keep one trace across apps, and record spans with OpenTelemetry | stable |
 | [Distributed lock](building-blocks.md#distributed-lock) | let only one process do something | alpha |
 | [Cryptography](building-blocks.md#cryptography) | encrypt data and streams with a key that the app never sees | alpha |
 | [Conversation](building-blocks.md#conversation) | talk to language models, let them call functions, get JSON | alpha |

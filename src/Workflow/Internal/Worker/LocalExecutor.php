@@ -9,6 +9,7 @@ use Dapr\Exceptions\TaskCancelled;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Tracing\Internal\CurrentTrace;
+use Dapr\Tracing\Internal\RecordedSpan;
 use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\FailureDetails;
 use Dapr\Workflow\Registry;
@@ -73,9 +74,12 @@ final readonly class LocalExecutor implements WorkItemExecutor, RemembersHistory
             return $this->result(
                 $address,
                 "Activity {$request['name']} of workflow {$instanceId}",
-                fn(): array => CurrentTrace::during(
-                    $request['parentTraceContext']['traceParent'] ?? null,
-                    $request['parentTraceContext']['traceState']['value'] ?? null,
+                fn(): array => RecordedSpan::during(
+                    CurrentTrace::of(
+                        $request['parentTraceContext']['traceParent'] ?? null,
+                        $request['parentTraceContext']['traceState']['value'] ?? null,
+                    ),
+                    static fn(): array => ["activity {$request['name']}", ['dapr.workflow.instance_id' => $instanceId]],
                     fn(): array => $this->activity(new ActivityContext(
                         activityName: $request['name'],
                         instanceId: $instanceId,

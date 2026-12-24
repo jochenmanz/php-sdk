@@ -93,7 +93,7 @@ Optional packages and extensions:
 
 - **`ext-pcntl`** to stop workers cleanly.
 - **Symfony** 8.1 or later, **Laravel** 13.
-- **`open-telemetry/api`** to continue your own traces.
+- **`open-telemetry/api`** to continue your own traces; with its SDK, the calls and callbacks are [recorded](docs/hosting.md#tracing) as well.
 - **`amphp/amp`**, **`react/async`** or **`ext-swoole`** for their event loops, and **`php-di/php-di`** or any PSR-11 container.
 
 ## Community

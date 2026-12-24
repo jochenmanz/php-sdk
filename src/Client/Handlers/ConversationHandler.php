@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Conversation\ConversationMessage;
 use Dapr\Client\Conversation\ConversationResponse;
+use Dapr\Client\Handlers\Internal\JsonSchema;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
@@ -71,10 +72,10 @@ final class ConversationHandler
             ...RequestFields::optional('temperature', $temperature),
             ...RequestFields::nonEmpty('parameters', $parameters),
             ...($metadata === [] ? [] : ['metadata' => MetadataValue::map($metadata)]),
-            ...RequestFields::optional('tools', $tools),
+            ...RequestFields::optional('tools', JsonSchema::ofTools($tools)),
             ...RequestFields::optional('toolChoice', $toolChoice),
             ...RequestFields::optional('maxTokens', $maxTokens),
-            ...RequestFields::optional('responseFormat', $responseFormat),
+            ...RequestFields::optional('responseFormat', JsonSchema::withObjects($responseFormat)),
         ];
 
         $response = Await::response(

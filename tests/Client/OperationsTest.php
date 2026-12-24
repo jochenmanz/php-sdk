@@ -19,6 +19,7 @@ use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
 use Dapr\State\Internal\Transaction;
 use Dapr\State\StateItem;
+use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Tests\Mocks\VirtualSidecar;
 use DateInterval;
@@ -293,6 +294,27 @@ final class OperationsTest extends TestCase
             '{"inputs":[{"messages":[]}],"scrubPii":true,"contextId":"chat","temperature":0.7,"parameters":{"p":1},"metadata":{"retries":"2"},'
                 . '"tools":[{"type":"function"}],"toolChoice":"auto","maxTokens":50,"responseFormat":{"type":"object"}}',
         ];
+    }
+
+    /**
+     * PHP reads `{}` as the same empty array as `[]`, for example in the tools of an MCP server.
+     */
+    public function testASchemaKeepsItsEmptyObjects(): void
+    {
+        $schema = '{"type":"object","properties":{"filter":{"type":"object","properties":{},"required":[]},'
+            . '"any":{},"tags":{"type":"array","items":{},"default":[]},"either":{"anyOf":[{},{"$ref":"#/$defs/x"}]}},'
+            . '"additionalProperties":{},"$defs":{},"required":[]}';
+        $sidecar = new FakeSidecar();
+        $tools = [['function' => ['name' => 'a', 'parameters' => json_decode($schema, true)]], ['function' => ['name' => 'b', 'parameters' => []]]];
+        try {
+            $sidecar->client()->conversation->converse('llm', [['messages' => []]], tools: $tools, responseFormat: json_decode($schema, true));
+        } catch (\Throwable) { // only the request matters
+        }
+
+        $body = $sidecar->requests[0]->body;
+        self::assertStringContainsString('"parameters":' . json_encode(json_decode($schema)), $body);
+        self::assertStringContainsString('{"name":"b","parameters":{}}', $body);
+        self::assertStringContainsString('"responseFormat":' . json_encode(json_decode($schema)), $body);
     }
 
     private static function alphaStores(): iterable

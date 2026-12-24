@@ -7,6 +7,7 @@ namespace Dapr\Tests\AppCallback;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\PubSub\Subscription;
+use Dapr\Tests\Fixtures\AppCallback\CountingFactory;
 use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
 use DateTimeZone;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -60,6 +61,23 @@ final class TopicDeliveryTest extends CallbackTestCase
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->topic(new Subscription('ps', 't', '/t'), static fn() => 'RETRY'));
 
         self::assertSame(500, $handler->handle($this->request('POST', '/t', self::cloudEvent()))->getStatusCode());
+    }
+
+    public function testAHandlerServiceIsCreatedForTheFirstEventAndThenReused(): void
+    {
+        $topic = new RecordingTopicHandler();
+        $services = new CountingFactory($topic);
+        $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
+            ->objectFactory($services)
+            ->topic(new Subscription('ps', 't', '/t'), 'app.orders'));
+        $handler->handle($this->request('GET', '/dapr/subscribe'));
+        self::assertSame([], $services->requested);
+
+        $handler->handle($this->request('POST', '/t', self::cloudEvent()));
+        $handler->handle($this->request('POST', '/t', self::cloudEvent()));
+
+        self::assertSame(['app.orders'], $services->requested);
+        self::assertCount(2, $topic->events);
     }
 
     /** @return iterable<string, array{string}> */

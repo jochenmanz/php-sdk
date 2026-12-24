@@ -10,7 +10,6 @@ use Dapr\Exceptions\Internal\MalformedRequest;
 use Dapr\Exceptions\Internal\NotFound;
 use Dapr\PubSub\Subscription;
 use Dapr\Tests\Fixtures\AppCallback\CountingFactory;
-use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -34,7 +33,7 @@ final class CallbackFailureTest extends CallbackTestCase
     }
 
     #[DataProvider('callbacks')]
-    public function testAnExceptionOfTheAppAnswers500WhateverItsTypeAndIsLogged(string $path): void
+    public function testAnExceptionOfTheAppIsLoggedAndAnswers500(string $path): void
     {
         // Thrown by the SDK itself, the last two would answer 404 and 400
         foreach ([new RuntimeException('no stock'), new NotFound('gone'), new MalformedRequest('bad')] as $exception) {
@@ -75,21 +74,6 @@ final class CallbackFailureTest extends CallbackTestCase
         ));
 
         self::assertSame(500, $handler->handle($this->request('POST', $path, self::cloudEvent()))->getStatusCode());
-    }
-
-    public function testAHandlerServiceIsCreatedForTheFirstEventAndThenReused(): void
-    {
-        $topic = new RecordingTopicHandler();
-        $services = new CountingFactory($topic);
-        $handler = $this->handler(static fn(DaprAppBuilder $b) => self::register($b->objectFactory($services), 'app.orders'));
-        $handler->handle($this->request('GET', '/dapr/subscribe'));
-        self::assertSame([], $services->requested);
-
-        $handler->handle($this->request('POST', '/topic', self::cloudEvent()));
-        $handler->handle($this->request('POST', '/topic', self::cloudEvent()));
-
-        self::assertSame(['app.orders'], $services->requested);
-        self::assertCount(2, $topic->events);
     }
 
     private static function register(DaprAppBuilder $builder, \Closure|string $handler): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\AppCallback;
 
 use Closure;
+use Dapr\Actors\ActorReference;
 use Dapr\Actors\HealthCheck;
 use Dapr\AppCallback\DaprAppBuilder;
 use GuzzleHttp\Psr7\Response;
@@ -91,7 +92,7 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
         }
     }
 
-    public function testTheReentrancyTokenReachesTheActorCallsOfItsOwnRequestOnly(): void
+    public function testTheReentrancyTokenReachesTheActorCallsOfItsOwnCallbackOnly(): void
     {
         $handler = $this->handler(sidecar: [new Response(200, [], '"other"'), new Response(200, [], '"other"')]);
         $call = fn(string $method, array $headers = []): ResponseInterface => $handler->handle(
@@ -100,7 +101,8 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
 
         $relayed = $call('relay', ['Dapr-Reentrancy-Id' => 'turn-1']);
         $call('fail', ['Dapr-Reentrancy-Id' => 'turn-2']);
-        $call('relay');
+        // Work of a long-running process between two callbacks
+        $this->client->actor->invoke(new ActorReference('other', 'CallbackActor'), 'whoAmI');
 
         self::assertSame('turn-1', $relayed->getHeaderLine('Dapr-Reentrancy-Id'));
         self::assertSame('turn-1', $this->sidecar->history[0]['request']->getHeaderLine('Dapr-Reentrancy-Id'));

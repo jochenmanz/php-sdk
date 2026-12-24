@@ -95,7 +95,7 @@ final class BulkDeliveryTest extends CallbackTestCase
     public static function rawPayloadValues(): iterable
     {
         yield 'true' => ['true'];
-        yield 'another boolean of Go' => ['T'];
+        yield 'another boolean of Go' => ['1'];
     }
 
     /**

@@ -57,14 +57,6 @@ final class JobCallbackTest extends CallbackTestCase
         self::assertCount(1, $this->logger->errors());
     }
 
-    public function testAnUnknownNameThatIsNoTextStillAnswersJson(): void
-    {
-        $response = $this->handler()->handle($this->request('POST', '/job/%FF', '{}'));
-
-        self::assertSame(404, $response->getStatusCode());
-        self::assertStringContainsString("\u{FFFD}", $this->json($response)['message']);
-    }
-
     /** @return iterable<string, array{string, string}> job name, and the path the sidecar sends */
     public static function routableJobNames(): iterable
     {

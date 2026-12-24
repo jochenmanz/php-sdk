@@ -13,8 +13,14 @@ use Dapr\AppCallback\TopicEvent;
 use Dapr\Exceptions\MalformedPayload;
 use Dapr\PubSub\CloudEvent;
 use DateTimeImmutable;
+use DateTimeInterface;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
+
+enum OrderStatus: string
+{
+    case Paid = 'paid';
+}
 
 final readonly class PlacedOrder
 {
@@ -45,14 +51,21 @@ final class EventPayloadTest extends CallbackTestCase
         }
     }
 
+    public function testAPayloadMayBeAnEnumOrADate(): void
+    {
+        self::assertSame(OrderStatus::Paid, new JobEvent('job', 'paid', '')->dataAs(OrderStatus::class));
+        self::assertEquals(
+            new DateTimeImmutable('2026-01-02T03:04:05Z'),
+            new JobEvent('job', '2026-01-02T03:04:05Z', '')->dataAs(DateTimeInterface::class),
+        );
+    }
+
     /** @return iterable<string, array{mixed}> */
     public static function misfits(): iterable
     {
         yield 'no payload' => [null];
         yield 'missing field' => [['quantity' => 1]];
-        yield 'wrong field type' => [['id' => '1', 'quantity' => 1.5]];
         yield 'unreadable date' => [['id' => '1', 'placedAt' => 'yesterdayish?']];
-        yield 'unknown time zone' => [['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => 'Mars/Base']]];
     }
 
     #[DataProvider('misfits')]

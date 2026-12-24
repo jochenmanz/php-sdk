@@ -160,7 +160,6 @@ class SubscriberTest extends TestCase
         $laravel = new Application(['dapr' => ['subscriptions' => [
             DeclaredTopicsHandler::class,
             ['pubsub_name' => 'bus', 'topic' => 'orders', 'route' => '/a', 'handler' => DeclaredTopicsHandler::class],
-            ['pubsub_name' => 'bus', 'topic' => '100%', 'route' => '/b', 'handler' => DeclaredTopicsHandler::class],
         ]]]);
         new DaprServiceProvider($laravel)->register();
         $laravel->instance(LoggerInterface::class, new NullLogger());
@@ -177,14 +176,30 @@ class SubscriberTest extends TestCase
         );
         try {
             $kernel->boot();
-            foreach ([$laravel->make(DaprAppHandler::class), $kernel->getContainer()->get('test.handler')] as $handler) {
-                $discovery = $handler->handle(new ServerRequest('GET', '/dapr/subscribe'));
-                self::assertSame(['/a', '/b'], array_column(json_decode((string) $discovery->getBody(), true), 'route'));
-            }
+            self::assertSame(['100%' => '/dapr/pubsub/bus/100%25', 'orders' => '/a'], self::routes($laravel->make(DaprAppHandler::class)));
+            self::assertSame(['orders' => '/a', '100%' => '/b'], self::routes($kernel->getContainer()->get('test.handler')));
         } finally {
             unset($_ENV['SUBSCRIBER_TEST_BUS']);
             $kernel->cleanUp();
         }
+    }
+
+    public function testATopicRegisteredWithTheBuilderReplacesTheDeclarationToo(): void
+    {
+        $handler = new DaprAppBuilder()
+            ->subscriber(DeclaredTopicsHandler::class)
+            ->topic(new Subscription('bus', 'orders', '/a'), new DeclaredTopicsHandler())
+            ->build();
+
+        self::assertSame(['100%' => '/dapr/pubsub/bus/100%25', 'orders' => '/a'], self::routes($handler));
+    }
+
+    /** @return array<string, string> topic => the route that Dapr is told */
+    private static function routes(DaprAppHandler $handler): array
+    {
+        $discovery = $handler->handle(new ServerRequest('GET', '/dapr/subscribe'));
+
+        return array_column(json_decode((string) $discovery->getBody(), true), 'route', 'topic');
     }
 
     public function testFrameworksServeInvokedMethodsBehindTheAppToken(): void

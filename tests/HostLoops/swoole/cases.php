@@ -582,9 +582,9 @@ function endlessWorkflow(): array
         try {
             new HttpExecutor(AppTransport::to("http://{$address}/", 10.0), 'secret', new NullLogger())
                 ->execute($turn, static fn(): bool => false); // no second attempt
-            $status = 200;
-        } catch (DaprException $failure) {
-            $status = $failure->getStatusCode();
+            $answered = true;
+        } catch (DaprException) {
+            $answered = false; // HTTP 500, or a lost connection when PHP has no memory limit
         }
         $wall = round(microtime(true) - $begin, 3);
         $goesOn = $isHealthy(5);
@@ -599,9 +599,9 @@ function endlessWorkflow(): array
     $workers = substr_count($log, 'worker started');
 
     return [
-        'ok' => $started && $status === 500 && $wall < 9 && $goesOn && $messages === 1 && $workers === 3,
+        'ok' => $started && !$answered && $wall < 9 && $goesOn && $messages === 1 && $workers === 3,
         'wall' => $wall,
-        'status' => $status,
+        'answered' => $answered,
         'server_goes_on' => $goesOn,
         'messages' => $messages,
         'workers_started' => $workers,

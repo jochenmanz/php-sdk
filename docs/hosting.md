@@ -93,7 +93,7 @@ dapr run --app-id shop --app-port 8080 -- php server.php
 - **Wait only with the SDK** in your handlers and routes, for example with `Concurrent::delay()`. Swoole's own coroutine functions,
   channels and clients crash the process as soon as requests overlap.
 - **Keep Swoole's hooks off**, as `hook_flags` does here, because they turn `sleep()`, database queries and file access into such
-  functions. While one is on, `Concurrent::all()` throws a `LogicException`, because the first wait could crash PHP.
+  functions, which could crash PHP. While one is on, the SDK throws a `LogicException` where it would start a task or a workflow.
   Without hooks, these calls stop the worker until they are done, so start enough workers.
 
 ## Handlers

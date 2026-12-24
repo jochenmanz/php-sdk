@@ -29,6 +29,7 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
 
         /** @var array<string, class-string<Actor>> $actors */
         $actors = $container->getDefinition(ActorConfig::class)->getArgument(0);
+        new ActorConfig($actors); // rejects classes that Dapr could not call
         foreach ($actors as $class) {
             $this->validateConstructor(new ReflectionClass($class), $services);
         }

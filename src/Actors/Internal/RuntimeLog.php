@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\NotFound;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 

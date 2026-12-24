@@ -6,7 +6,7 @@ namespace Dapr\Tests\Mocks\ActorSchedule;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\Cache\CacheInterface;
-use Dapr\Exceptions\KeyNotFound;
+use Dapr\Exceptions\Internal\KeyNotFound;
 use Throwable;
 
 final class SeamCache implements CacheInterface

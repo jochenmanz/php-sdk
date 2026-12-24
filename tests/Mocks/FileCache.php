@@ -6,7 +6,7 @@ namespace Dapr\Tests\Mocks;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\Cache\MemoryCache;
-use Dapr\Exceptions\CacheFailure;
+use Dapr\Exceptions\Internal\CacheFailure;
 use Dapr\Helpers\Internal\FileWriter;
 use Dapr\Helpers\Internal\JsonHelper;
 

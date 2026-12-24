@@ -7,7 +7,7 @@ namespace Dapr\Tests\Actors\Internal\Cache;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\Cache\CacheInterface;
 use Dapr\Tests\Mocks\FileCache;
-use Dapr\Exceptions\KeyNotFound;
+use Dapr\Exceptions\Internal\KeyNotFound;
 use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Tests\DaprTests;
 

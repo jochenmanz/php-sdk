@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\AppCallback\Internal;
 
 use Closure;
-use Dapr\AppCallback\HandlerResolver;
 use Dapr\AppCallback\InputBindingHandler;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\AppCallback\InvocationHandler;
 use Dapr\AppCallback\JobHandler;
 use Dapr\AppCallback\TopicHandler;

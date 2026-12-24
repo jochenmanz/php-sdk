@@ -8,7 +8,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 use Dapr\Tests\DaprTests;
 use DateInterval;
 use GuzzleHttp\Psr7\Response;

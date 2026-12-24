@@ -218,7 +218,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
 
         $runtime->deactivateActor($stranger, 'AliasA');
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame($reference, $refusal->reference);
         self::assertSame([], $this->cacheFiles('AliasA'), 'Stale cache should be cleared');
 
@@ -245,7 +245,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
 
         $runtime->deactivateActor($actor, 'AliasA');
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame($reference, $refusal->reference);
         self::assertSame(1, HostedAliasActor::$activations, 'Rejected activation must not run');
         self::assertSame([], $this->cacheFiles('AliasA'), 'Stale cache should be cleared');
@@ -276,12 +276,12 @@ final class DeactivationTargetTest extends HostedActorTestCase
             HostedAliasActor::$whileDeactivating = null;
             try {
                 $runtime->resolveActor($refB, static fn(Actor $a): Actor => $a);
-            } catch (\Dapr\Exceptions\Http\NotFound $dupDuringEvict) {
+            } catch (\Dapr\Exceptions\Internal\NotFound $dupDuringEvict) {
             }
         };
 
         $runtime->deactivateActor($actor, 'AliasA');
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $dupDuringEvict);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $dupDuringEvict);
         self::assertStringContainsString('already held by live activation', $dupDuringEvict->getMessage());
 
         $crossKeyBusy = null;
@@ -290,7 +290,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
             $crossKeyBusy = $this->refusal(static fn() => $runtime->deactivateActor($actor, 'AliasB'));
         };
         $runtime->deactivateActor($actor, 'AliasA');
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $crossKeyBusy);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $crossKeyBusy);
         self::assertSame('AliasA', $crossKeyBusy->reference->actorType);
 
         [$collisionRuntime] = $this->recordingHost(
@@ -330,14 +330,14 @@ final class DeactivationTargetTest extends HostedActorTestCase
 
             try {
                 $collisionRuntime->resolveActor($refB, static fn(Actor $a): Actor => $a);
-            } catch (\Dapr\Exceptions\Http\NotFound $dupDuringCollision) {
+            } catch (\Dapr\Exceptions\Internal\NotFound $dupDuringCollision) {
             }
         };
 
         $collisionRuntime->deactivateActor($unheldForCollision, 'AliasA');
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $sameKeyBusyAfterVacate);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $sameKeyBusyAfterVacate);
         self::assertSame('AliasA', $sameKeyBusyAfterVacate->reference->actorType);
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $dupDuringCollision);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $dupDuringCollision);
 
         self::assertSame($unheldForCollision, $collisionRuntime->resolveActor($refB, static fn(Actor $a): Actor => $a));
     }
@@ -504,9 +504,9 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $whileIdle = null;
         try {
             $runtime->resolveActor($b, fn($actor) => $actor);
-        } catch (\Dapr\Exceptions\Http\NotFound $whileIdle) {
+        } catch (\Dapr\Exceptions\Internal\NotFound $whileIdle) {
         }
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $whileIdle);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $whileIdle);
         self::assertStringContainsString('AliasA', $whileIdle->getMessage());
         self::assertStringContainsString($this->id, $whileIdle->getMessage());
         self::assertTrue(
@@ -526,12 +526,12 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $whileClearing = null;
         try {
             $runtime->resolveActor($b, fn($actor) => $actor);
-        } catch (\Dapr\Exceptions\Http\NotFound $whileClearing) {
+        } catch (\Dapr\Exceptions\Internal\NotFound $whileClearing) {
         } finally {
             $retiring->resume();
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $whileClearing);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $whileClearing);
         self::assertStringContainsString('AliasA', $whileClearing->getMessage());
         self::assertSame(1, HostedAliasActor::$deactivations);
         self::assertSame([], $this->cacheFiles('AliasA'));
@@ -560,9 +560,9 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $unheldError = null;
         try {
             $runtime->deactivateActor($actor, "\xFF");
-        } catch (\Dapr\Exceptions\Http\NotFound $unheldError) {
+        } catch (\Dapr\Exceptions\Internal\NotFound $unheldError) {
         }
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $unheldError);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $unheldError);
         self::assertSame(1, HostedAliasActor::$deactivations);
 
         HostedAliasActor::$whileNaming = static function (): void {
@@ -626,7 +626,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
             $refusal = $this->refusal(static fn() => $runtime->deactivateActor($actor, 'HostedDeclared'));
             try {
                 $runtime->resolveActor($b, fn($actor) => $actor);
-            } catch (\Dapr\Exceptions\Http\NotFound $duplicate) {
+            } catch (\Dapr\Exceptions\Internal\NotFound $duplicate) {
             }
         } finally {
             while (!$retiring->isTerminated()) {
@@ -634,9 +634,9 @@ final class DeactivationTargetTest extends HostedActorTestCase
             }
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame('AliasA', $refusal->reference->actorType);
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $duplicate);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $duplicate);
         self::assertStringContainsString('AliasA', $duplicate->getMessage());
         self::assertSame(1, HostedAliasActor::$deactivations, 'No other hook should have run');
         self::assertSame([], $this->cacheFiles('AliasA'));
@@ -704,7 +704,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
             while (!$direct->isTerminated()) {
                 $direct->resume();
             }
-        } catch (\Dapr\Exceptions\Http\ActorBusy $refusal) {
+        } catch (\Dapr\Exceptions\Internal\ActorBusy $refusal) {
         }
         while ($holder !== null && !$holder->isTerminated()) {
             $holder->resume();
@@ -718,7 +718,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
 
             return;
         }
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame('AliasA', $refusal->reference->actorType);
         self::assertSame($hooksBefore, HostedAliasActor::$deactivations, 'No hook should run for the rejected call');
     }

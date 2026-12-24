@@ -6,7 +6,7 @@ namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\Cache\MemoryCache;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Dapr\AppCallback\Internal\PayloadType;
-use Dapr\Exceptions\Http\MalformedPayload;
+use Dapr\Exceptions\MalformedPayload;
 
 final readonly class BindingEvent
 {

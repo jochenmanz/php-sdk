@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal\Transport;
 
-use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
 
 /**

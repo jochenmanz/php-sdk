@@ -10,10 +10,10 @@ use Dapr\Actors\Internal\CommitFlush;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Exceptions\KeyNotFound;
+use Dapr\Exceptions\Internal\KeyNotFound;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -90,6 +90,8 @@ abstract class ActorState
     }
 
     /**
+     * @internal
+     *
      * Commits pending operations across all state objects of a single actor in one transaction.
      *
      * Operations remain pending until acknowledged by the sidecar, so a failed commit can be retried. Duplicate keys

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
-use Dapr\AppCallback\CallbackRoute;
+use Dapr\AppCallback\Internal\CallbackRoute;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\TopicEvent;

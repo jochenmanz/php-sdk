@@ -124,13 +124,13 @@ final class BusyActorTest extends HostedActorTestCase
         $refusal = null;
         try {
             $runtime->deactivateActor($actor);
-        } catch (\Dapr\Exceptions\Http\ActorBusy $busy) {
+        } catch (\Dapr\Exceptions\Internal\ActorBusy $busy) {
             $refusal = $busy;
         } finally {
             $turn->resume();
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame($reference, $refusal->reference);
         self::assertSame(0, HostedAliasActor::$deactivations);
         self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
@@ -222,7 +222,7 @@ final class BusyActorTest extends HostedActorTestCase
         $refusal = $this->refusal(fn(): Actor => $this->put($runtime, $reference, 'b'));
         $first->resume();
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame(1, HostedAliasActor::$activations);
         self::assertSame(
             $first->getReturn(),
@@ -261,10 +261,10 @@ final class BusyActorTest extends HostedActorTestCase
             $failure = null;
             try {
                 $this->put($runtime, $reference, 'a');
-            } catch (\Dapr\Exceptions\Http\NotFound $failure) {
+            } catch (\Dapr\Exceptions\Internal\NotFound $failure) {
             }
             $busy = $failure?->getPrevious();
-            self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $busy);
+            self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $busy);
             self::assertSame($reference->actorType, $busy->reference->actorType);
         }
 
@@ -292,10 +292,10 @@ final class BusyActorTest extends HostedActorTestCase
         $failure = null;
         try {
             $runtime->resolveActor($a, fn($actor) => $actor);
-        } catch (\Dapr\Exceptions\Http\NotFound $failure) {
+        } catch (\Dapr\Exceptions\Internal\NotFound $failure) {
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $failure);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $failure);
         self::assertStringContainsString('AliasB', $failure->getMessage());
         self::assertFalse($hookRan, 'onActivation() did not run for the duplicate instance');
         self::assertSame(1, HostedAliasActor::$activations);
@@ -332,15 +332,15 @@ final class BusyActorTest extends HostedActorTestCase
             $refusal = $this->refusal(static fn() => $runtime->deactivateActor($instance));
             try {
                 $runtime->resolveActor($b, fn($actor) => $actor);
-            } catch (\Dapr\Exceptions\Http\NotFound $duplicate) {
+            } catch (\Dapr\Exceptions\Internal\NotFound $duplicate) {
             }
         } finally {
             $activation->resume();
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame($a, $refusal->reference);
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $duplicate);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $duplicate);
         self::assertStringContainsString('AliasA', $duplicate->getMessage());
         self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'Turn should have run after activation');
         self::assertSame(0, HostedAliasActor::$deactivations, 'No hook should have run');
@@ -409,7 +409,7 @@ final class BusyActorTest extends HostedActorTestCase
         $logger->next['critical'] = static function () use ($runtime, $other, &$busy): void {
             try {
                 $runtime->resolveActor($other, static fn() => null);
-            } catch (\Dapr\Exceptions\Http\ActorBusy $busy) {
+            } catch (\Dapr\Exceptions\Internal\ActorBusy $busy) {
                 throw $busy;
             }
         };
@@ -417,7 +417,7 @@ final class BusyActorTest extends HostedActorTestCase
         $response = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"a"');
         $turnB->resume();
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $busy, 'Logger encountered a busy actor');
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $busy, 'Logger encountered a busy actor');
         self::assertSame(404, $response->getStatusCode(), (string) $response->getBody());
         self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $response->getBody());
     }
@@ -427,13 +427,13 @@ final class BusyActorTest extends HostedActorTestCase
      */
     private function startTurnC(ActorRuntime $runtime, ActorReference $reference, string $value): Fiber
     {
-        $turn = new Fiber(static function () use ($runtime, $reference, $value): ?\Dapr\Exceptions\Http\ActorBusy {
+        $turn = new Fiber(static function () use ($runtime, $reference, $value): ?\Dapr\Exceptions\Internal\ActorBusy {
             try {
                 $runtime->resolveActor($reference, static function (Actor $actor) use ($runtime, $value): void {
                     $runtime->doMethod($actor, 'put', $value);
                     Fiber::suspend();
                 });
-            } catch (\Dapr\Exceptions\Http\ActorBusy $busy) {
+            } catch (\Dapr\Exceptions\Internal\ActorBusy $busy) {
                 return $busy;
             }
 
@@ -461,7 +461,7 @@ final class BusyActorTest extends HostedActorTestCase
         }, $stack->history);
 
         self::assertInstanceOf(
-            \Dapr\Exceptions\Http\ActorBusy::class,
+            \Dapr\Exceptions\Internal\ActorBusy::class,
             $turnC->getReturn(),
             'Turn C unexpectedly succeeded; sidecar received ' . json_encode($sent),
         );

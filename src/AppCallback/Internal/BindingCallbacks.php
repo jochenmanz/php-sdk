@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\AppCallback\Internal;
 
 use Dapr\AppCallback\BindingEvent;
-use Dapr\AppCallback\CallbackRoute;
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\AppCallback\Internal\CallbackRoute;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\Exceptions\TaskCancelled;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;

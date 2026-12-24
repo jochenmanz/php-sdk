@@ -7,6 +7,7 @@ namespace Dapr\State;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Internal\DeclaredStore;
+use Dapr\State\Internal\Transaction;
 use Dapr\State\Internal\TransactionOperations;
 use Dapr\State\Internal\TransactionPhase;
 use InvalidArgumentException;

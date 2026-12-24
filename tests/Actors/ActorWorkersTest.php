@@ -6,18 +6,14 @@ namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
-use Dapr\Tests\Mocks\FileCache;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\RecordedRequest;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
-use Throwable;
 
 #[ActorInterface]
 interface WorkersCounterApi
@@ -73,27 +69,6 @@ class ActorWorkersTest extends TestCase
         [$one, $two] = [$this->worker($sidecar), $this->worker($sidecar)];
 
         self::assertSame([1, 2, 3, 4], array_map(fn(DaprAppHandler $worker): int => $this->increment($worker), [$one, $two, $one, $two]));
-    }
-
-    public function testAFileCacheIsNotStaleAfterACommitWhoseAnswerWasLost(): void
-    {
-        $sidecar = $this->sidecar();
-        $id = 'lost-' . bin2hex(random_bytes(4));
-        $this->share($sidecar, $id);
-        $worker = fn(): DaprAppHandler => $this->worker($sidecar, cacheClass: FileCache::class);
-        self::assertSame(1, $this->increment($worker(), $id));
-
-        // The sidecar applies the second increment, but its response is lost
-        $sidecar->respondOnce('POST', "/v1.0/actors/Counter/{$id}/state", function (RecordedRequest $request): Throwable {
-            $this->stored = $request->json()[0]['request']['value'];
-
-            return new SidecarUnavailable('timed out');
-        });
-        $lost = $worker()->handle(new ServerRequest('PUT', "/actors/Counter/{$id}/method/increment"));
-        self::assertSame(500, $lost->getStatusCode());
-
-        self::assertSame(3, $this->increment($worker(), $id), 'Next worker should read the state held by the sidecar');
-        new FileCache(new ActorReference($id, 'Counter'), '')->clearActor('Counter', $id);
     }
 
     public function testASingleWorkerCanKeepActorsBetweenTurns(): void

@@ -9,7 +9,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\Actors\ActorClass;
 use Dapr\Tests\Fixtures\Actors\BrokenActorWithState;

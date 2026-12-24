@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel;
+namespace Dapr\Bridge\Laravel\Internal;
 
 use Dapr\Actors\ObjectFactory;
 use Dapr\Exceptions\ObjectCreationFailed;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\Container;
 
+/**
+ * @internal
+ */
 final readonly class LaravelObjectFactory implements ObjectFactory
 {
     public function __construct(

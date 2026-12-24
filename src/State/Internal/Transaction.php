@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Dapr\State;
+namespace Dapr\State\Internal;
 
 use InvalidArgumentException;
 
 /**
  * Pending writes and deletes of state keys, at most one per key, in the order of the last change of each key.
+ *
+ * @internal
  */
 final class Transaction
 {

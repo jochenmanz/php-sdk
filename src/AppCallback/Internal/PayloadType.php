@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback\Internal;
 
-use Dapr\Exceptions\Http\MalformedPayload;
+use Dapr\Exceptions\MalformedPayload;
 use Dapr\Helpers\Internal\Hydrator;
 use InvalidArgumentException;
 use ReflectionClass;

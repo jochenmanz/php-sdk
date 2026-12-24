@@ -64,7 +64,7 @@ final class ActorCallbackTest extends AppHandlerTestCase
     public function testFactoryMayReplaceTheRegisteredClassWithoutExtendingIt(): void
     {
         $handler = $this->handler(function (DaprAppBuilder $builder): void {
-            $builder->objectFactory(new class (new \Dapr\Actors\ConstructorObjectFactory([
+            $builder->objectFactory(new class (new \Dapr\Actors\Internal\ConstructorObjectFactory([
                 ActorHandler::class => $this->getNewActorHandler($this->sidecar->client),
                 LoggerInterface::class => $this->logger,
             ])) implements \Dapr\Actors\ObjectFactory {
@@ -177,9 +177,9 @@ final class ActorCallbackTest extends AppHandlerTestCase
     /** @return iterable<string, array{Throwable}> */
     public static function httpExceptions(): iterable
     {
-        yield 'malformed request' => [new \Dapr\Exceptions\Http\MalformedRequest('from the app')];
-        yield 'unauthorized' => [new \Dapr\Exceptions\Http\Unauthorized('from the app')];
-        yield 'not found' => [new \Dapr\Exceptions\Http\NotFound('from the app')];
+        yield 'malformed request' => [new \Dapr\Exceptions\Internal\MalformedRequest('from the app')];
+        yield 'unauthorized' => [new \Dapr\Exceptions\Internal\Unauthorized('from the app')];
+        yield 'not found' => [new \Dapr\Exceptions\Internal\NotFound('from the app')];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('httpExceptions')]

@@ -9,7 +9,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Exceptions\TaskCancelled;
 use Psr\Log\LogLevel;
 use Throwable;

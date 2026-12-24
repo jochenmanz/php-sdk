@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Dapr\AppCallback;
+namespace Dapr\AppCallback\Internal;
 
+/**
+ * @internal
+ */
 interface HandlerResolver
 {
     /**

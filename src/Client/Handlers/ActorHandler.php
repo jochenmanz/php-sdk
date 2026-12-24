@@ -18,10 +18,10 @@ use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\KeyNotFound;
+use Dapr\Exceptions\Internal\KeyNotFound;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 
 // @mago-expect lint:too-many-methods — one method per actor operation
 // @mago-expect lint:cyclomatic-complexity — one small method per actor operation
@@ -72,6 +72,8 @@ final class ActorHandler
     }
 
     /**
+     * @internal the actor runtime loads and commits states here
+     *
      * Persists a state transaction for the actor; empty transactions are skipped without sending a request.
      *
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
@@ -86,6 +88,8 @@ final class ActorHandler
     }
 
     /**
+     * @internal the actor runtime loads and commits states here
+     *
      * Reads one key of an actor's state.
      *
      * @template T of object

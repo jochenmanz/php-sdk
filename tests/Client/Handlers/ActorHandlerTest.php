@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Actors\ActorReference;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
 

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback\Internal;
 
 use Dapr\Actors\ObjectFactory;
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\AppCallback\Internal\HandlerResolver;
 
 /**
  * @internal

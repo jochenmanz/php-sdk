@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Helpers\Internal;
 
-use Dapr\Exceptions\CacheFailure;
+use Dapr\Exceptions\Internal\CacheFailure;
 
 /**
  * Replaces a file at once, so that nobody reads a half-written one.

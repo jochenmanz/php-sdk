@@ -6,7 +6,7 @@ namespace Dapr\AppCallback\Internal;
 
 use Dapr\AppCallback\ConfigurationUpdate;
 use Dapr\Client\ConfigurationItem;
-use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Internal\MalformedRequest;
 use stdClass;
 
 /**

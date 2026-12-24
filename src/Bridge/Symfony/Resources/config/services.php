@@ -11,7 +11,7 @@ use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
-use Dapr\Bridge\Psr11\Psr11HandlerResolver;
+use Dapr\Bridge\Internal\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\Internal\Console\RunActors;
 use Dapr\Bridge\Symfony\Internal\Console\RunTopics;

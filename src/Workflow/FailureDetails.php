@@ -20,6 +20,8 @@ final readonly class FailureDetails
     ) {}
 
     /**
+     * @internal
+     *
      * The details the worker reports for an exception that escaped an activity or an orchestrator.
      */
     public static function fromThrowable(\Throwable $error): self

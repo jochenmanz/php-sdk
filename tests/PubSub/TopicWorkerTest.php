@@ -10,7 +10,7 @@ use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Grpc\Internal\Http2\Frame;

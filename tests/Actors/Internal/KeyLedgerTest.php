@@ -26,7 +26,7 @@ use Dapr\Actors\Internal\SharedTurn;
 use Dapr\Actors\Internal\TurnExit;
 use Dapr\Actors\Internal\TurnTicket;
 use Dapr\Actors\Internal\UnheldLiveCollision;
-use Dapr\Exceptions\Http\ActorBusy;
+use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Tests\Fixtures\KeyLedger\KeyLedgerTestActor;
 use JsonException;
 

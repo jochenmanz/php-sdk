@@ -7,10 +7,10 @@ namespace Dapr\Tests\Workflow;
 use Closure;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\SidecarUnavailable;
-use Dapr\Grpc\GrpcStatus;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
@@ -233,13 +233,13 @@ final class WorkflowWorkerTest extends WorkflowWorkerTestCase
 
     public function testFrameworkServiceIdsTakePrecedenceOverFunctionNames(): void
     {
-        $resolver = new class implements \Dapr\AppCallback\HandlerResolver {
+        $resolver = new class implements \Dapr\AppCallback\Internal\HandlerResolver {
             public function resolve(string $id): object
             {
                 return static fn() => $id;
             }
         };
-        $services = new Registry($resolver)->activity('Count', 'count');
+        $services = Registry::ofServices($resolver)->activity('Count', 'count');
         self::assertSame('count', $services->handlers()->activity('Count')());
         self::assertSame(2, new Registry()->activity('Count', 'count')->handlers()->activity('Count')([1, 2]));
     }

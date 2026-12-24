@@ -7,7 +7,7 @@ namespace Dapr\Tests\Mocks\ActorSchedule;
 use Closure;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use InvalidArgumentException;

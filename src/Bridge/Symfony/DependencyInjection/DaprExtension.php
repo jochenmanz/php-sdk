@@ -10,7 +10,7 @@ use Dapr\Actors\ReentrantConfig;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\Internal\ActorSettings;
 use Dapr\Bridge\Internal\CallbackSettings;
-use Dapr\Bridge\Psr11\Psr11HandlerResolver;
+use Dapr\Bridge\Internal\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\DependencyInjection\Internal\ActorDependencyReferences;
@@ -66,6 +66,8 @@ use Symfony\Component\DependencyInjection\Reference;
  *     invocations: list<array{method: string, handler: string, http_methods: non-empty-list<string>}>,
  *     transports: array{messenger: bool, lock_store: bool, cache: bool},
  * }
+ *
+ * @internal
  */
 final class DaprExtension extends Extension
 {

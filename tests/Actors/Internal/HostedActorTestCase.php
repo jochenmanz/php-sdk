@@ -10,7 +10,7 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Tests\Mocks\FileCache;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
@@ -121,11 +121,11 @@ abstract class HostedActorTestCase extends DaprTests
         return [$deactivation, $activation];
     }
 
-    protected function refusal(Closure $call): ?\Dapr\Exceptions\Http\ActorBusy
+    protected function refusal(Closure $call): ?\Dapr\Exceptions\Internal\ActorBusy
     {
         try {
             $call();
-        } catch (\Dapr\Exceptions\Http\ActorBusy $busy) {
+        } catch (\Dapr\Exceptions\Internal\ActorBusy $busy) {
             return $busy;
         }
 

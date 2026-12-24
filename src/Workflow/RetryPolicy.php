@@ -31,7 +31,11 @@ final readonly class RetryPolicy
         $this->retryTimeout = $retryTimeout === null ? null : self::milliseconds($retryTimeout);
     }
 
-    /** Delay after failed attempt n (one-based), in whole milliseconds. */
+    /**
+     * @internal
+     *
+     * Delay after failed attempt n (one-based), in whole milliseconds.
+     */
     public function delay(int $attempt): int
     {
         if ($attempt < 1) {

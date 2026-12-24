@@ -8,7 +8,7 @@ use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
-use Dapr\Bridge\Laravel\LaravelObjectFactory;
+use Dapr\Bridge\Laravel\Internal\LaravelObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Exceptions\ObjectCreationFailed;

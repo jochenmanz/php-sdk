@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow;
 
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\Actors\ObjectFactory;
+use Dapr\AppCallback\Internal\HandlerResolver;
+use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\Internal\Worker\RegisteredHandlers;
 
@@ -12,16 +14,31 @@ use Dapr\Workflow\Internal\Worker\RegisteredHandlers;
  * Registry of workflows and activities keyed by name.
  *
  * A workflow receives a {@see WorkflowContext} and its input; an activity receives an {@see ActivityContext} and its
- * input. With a resolver, strings always identify services. Pass a closure for a PHP function. Handlers are resolved fresh on every turn
+ * input. With a factory, strings always name classes. Pass a closure for a PHP function. Handlers are resolved fresh on every turn
  * and activity invocation, so without a DI container a class starts with fresh state each time.
  */
 final class Registry
 {
-    private readonly RegisteredHandlers $handlers;
+    private RegisteredHandlers $handlers;
 
-    public function __construct(?HandlerResolver $resolver = null)
+    /**
+     * @param ?ObjectFactory $factory creates the classes that are registered by name; without one, their constructors must
+     *                                need nothing
+     */
+    public function __construct(?ObjectFactory $factory = null)
     {
-        $this->handlers = new RegisteredHandlers($resolver);
+        $this->handlers = new RegisteredHandlers($factory === null ? null : new ObjectFactoryHandlerResolver($factory));
+    }
+
+    /**
+     * @internal the framework bridges register the IDs of services
+     */
+    public static function ofServices(HandlerResolver $resolver): self
+    {
+        $registry = new self();
+        $registry->handlers = new RegisteredHandlers($resolver);
+
+        return $registry;
     }
 
     /**

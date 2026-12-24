@@ -6,8 +6,8 @@ namespace Dapr\AppCallback\Internal;
 
 use Closure;
 use Dapr\AppCallback\BindingEvent;
-use Dapr\AppCallback\HandlerResolver;
 use Dapr\AppCallback\InputBindingHandler;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use LogicException;
 
 /**

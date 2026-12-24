@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
-use Dapr\Exceptions\CacheFailure;
+use Dapr\Exceptions\Internal\CacheFailure;
 use ReflectionClass;
 
 /**

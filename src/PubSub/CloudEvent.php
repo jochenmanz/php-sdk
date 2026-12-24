@@ -58,6 +58,8 @@ final readonly class CloudEvent implements \JsonSerializable
     }
 
     /**
+     * @internal
+     *
      * Decodes a CloudEvent JSON object delivered by Dapr or published by an app.
      *
      * Extension attributes such as `traceparent` are ignored. `data_base64` (Dapr's raw-payload wrapper) is decoded

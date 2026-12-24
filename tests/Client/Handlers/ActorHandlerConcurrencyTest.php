@@ -11,7 +11,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;

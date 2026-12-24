@@ -7,7 +7,7 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Exceptions\TaskCancelled;
 use ReflectionClass;
 use WeakMap;

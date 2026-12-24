@@ -78,7 +78,7 @@ final class ProxyClassTest extends TestCase
             interface UnwrittenApi { public function ping(): void; }
             try {
                 \Dapr\Actors\Internal\ProxyClass::for(UnwrittenApi::class, $argv[2]);
-            } catch (\Dapr\Exceptions\CacheFailure $failure) {
+            } catch (\Dapr\Exceptions\Internal\CacheFailure $failure) {
                 exit(str_contains($failure->getMessage(), $argv[2]) ? 0 : 2);
             }
             exit(1);

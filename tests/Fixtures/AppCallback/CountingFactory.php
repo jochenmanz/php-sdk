@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\AppCallback;
 
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\Actors\ObjectFactory;
 
-final class CountingResolver implements HandlerResolver
+final class CountingFactory implements ObjectFactory
 {
     /** @var list<string> */
     public array $requested = [];
@@ -16,9 +16,9 @@ final class CountingResolver implements HandlerResolver
     ) {}
 
     #[\Override]
-    public function resolve(string $id): object
+    public function make(string $class, array $parameters = []): object
     {
-        $this->requested[] = $id;
+        $this->requested[] = $class;
 
         return $this->handler;
     }

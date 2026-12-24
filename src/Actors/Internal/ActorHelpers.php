@@ -29,6 +29,8 @@ trait ActorHelpers
     }
 
     /**
+     * @internal
+     *
      * Returns the actor reference targeted by timer and reminder helpers: the activation's inbound reference, or the
      * one passed to {@see init()}.
      */

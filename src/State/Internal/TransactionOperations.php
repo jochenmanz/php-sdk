@@ -6,7 +6,7 @@ namespace Dapr\State\Internal;
 
 use Dapr\Client\StateTransactionRequest;
 use Dapr\Consistency\Consistency;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 
 /**
  * @internal

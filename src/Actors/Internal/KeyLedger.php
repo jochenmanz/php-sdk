@@ -7,8 +7,8 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\Internal\ActorBusy;
 use JsonException;
 use WeakMap;
 

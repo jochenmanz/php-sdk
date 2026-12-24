@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Tests\Workflow;
 
 use Dapr\Concurrency\Concurrent;
-use Dapr\Exceptions\GrpcException;
-use Dapr\Grpc\GrpcStatus;
+use Dapr\Exceptions\Internal\GrpcException;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\Workflow\Registry;
 use ReflectionProperty;

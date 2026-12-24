@@ -10,7 +10,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Tests\Mocks\FileCache;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\DaprTests;
@@ -351,7 +351,7 @@ class ActorLifecycleTest extends DaprTests
     public function testACancelledActorTypeLookupIsNotReportedAsNotFound(): void
     {
         $logger = new NullLogger();
-        $config = new class(['Lifecycle' => LifecycleActor::class], cacheClass: FileCache::class, keepActive: true) extends ActorConfig {
+        $config = new class(['Lifecycle' => LifecycleActor::class], keepActive: true) extends ActorConfig {
             #[\Override]
             public function getActorClass(string $daprType): ?string
             {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors;
 
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Tests\Fixtures\ClockedWidget;
 use Dapr\Tests\Fixtures\ClockService;

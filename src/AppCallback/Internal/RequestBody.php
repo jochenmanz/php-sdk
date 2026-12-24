@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback\Internal;
 
-use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Internal\MalformedRequest;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**

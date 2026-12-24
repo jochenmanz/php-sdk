@@ -26,6 +26,8 @@ final readonly class Reminder implements \JsonSerializable
     ) {}
 
     /**
+     * @internal
+     *
      * @throws \InvalidArgumentException when `dueTime` or `period` is not in a supported Dapr format
      *
      * @param array{dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null}|null $api
@@ -46,6 +48,8 @@ final readonly class Reminder implements \JsonSerializable
     }
 
     /**
+     * @internal
+     *
      * @throws \InvalidArgumentException when `dueTime` or `period` is not in a supported Dapr format
      *
      * @param array{name?: string, dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null} $data

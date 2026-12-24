@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\AppCallback\Internal;
 
 use Closure;
-use Dapr\Exceptions\Http\MalformedRequest;
-use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Exceptions\Internal\MalformedRequest;
+use Dapr\Exceptions\Internal\Unauthorized;
 use Dapr\Grpc\Internal\MalformedMessage;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;

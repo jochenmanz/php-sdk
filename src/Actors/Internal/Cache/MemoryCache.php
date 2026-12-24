@@ -21,7 +21,7 @@ class MemoryCache implements CacheInterface
         if ($this->hasKey($key)) {
             return $this->data[$key];
         }
-        throw new \Dapr\Exceptions\KeyNotFound();
+        throw new \Dapr\Exceptions\Internal\KeyNotFound();
     }
 
     #[\Override]

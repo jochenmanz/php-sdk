@@ -7,8 +7,8 @@ namespace Dapr\Actors\Internal;
 use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Exceptions\Http\ActorBusy;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\ActorBusy;
+use Dapr\Exceptions\Internal\NotFound;
 
 /**
  * Wraps an actor callback passed to `ActorRuntime::resolveActor()`. Records any admission `ActorBusy` or

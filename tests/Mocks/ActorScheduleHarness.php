@@ -11,7 +11,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Exceptions\Http\ActorBusy;
+use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Tests\Mocks\ActorSchedule\ActorWorld;
 use Dapr\Tests\Mocks\ActorSchedule\BrokenGuardRuntime;
 use Dapr\Tests\Mocks\ActorSchedule\ScheduleSession;

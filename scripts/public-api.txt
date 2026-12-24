@@ -1,35 +1,23 @@
-abstract class Dapr\Actors\AbstractActor implements Dapr\Actors\Actor uses Dapr\Actors\ActorTrait
+abstract class Dapr\Actors\Actor
     protected string $id
     public function __construct(string $id)
-    public function getId(): mixed
-    public function getType(): string
-    public function onActivation(): void
-    public function onDeactivation(): void
-    public function remind(string $name, Dapr\Actors\Reminder $data): void
-
-interface Dapr\Actors\Actor
     public function createReminder(Dapr\Actors\Reminder $reminder): void
     public function createTimer(Dapr\Actors\Timer $timer): void
     public function deleteReminder(string $name): void
     public function deleteTimer(string $name): void
-    public function getId(): mixed
+    public function getId(): string
     public function getReminder(string $name): ?Dapr\Actors\Reminder
+    public function getTimer(string $name): ?Dapr\Actors\Timer
     public function getType(): string
+    public function init(Dapr\Client\Handlers\ActorHandler $actorHandler, Dapr\Actors\ActorReference $reference): void
+    public function listReminders(): array
+    public function listTimers(): array
     public function onActivation(): void
     public function onDeactivation(): void
     public function remind(string $name, Dapr\Actors\Reminder $data): void
 
 class Dapr\Actors\ActorConfig implements JsonSerializable
-    public function __construct(array $actors = [], ?DateInterval $idleTimeout = NULL, ?DateInterval $scanInterval = NULL, ?DateInterval $drainTimeout = NULL, ?bool $drainEnabled = NULL, ?Dapr\Actors\ReentrantConfig $reentrantConfig = NULL, ?int $remindersStoragePartitions = NULL, string $cacheClass = 'Dapr\\Actors\\Cache\\MemoryCache', bool $keepActive = false)
-    public function drainEnabled(): ?bool
-    public function getActorClass(string $daprType): ?string
-    public function getCacheClass(): string
-    public function getDrainTimeout(): ?DateInterval
-    public function getIdleTimeout(): ?DateInterval
-    public function getScanInterval(): ?DateInterval
-    public function getStateTypes(string $className): array
-    public function getSupportedActors(): array
-    public function keepsActive(): bool
+    public function __construct(array $actors = [], ?DateInterval $idleTimeout = NULL, ?DateInterval $scanInterval = NULL, ?DateInterval $drainTimeout = NULL, ?bool $drainEnabled = NULL, ?Dapr\Actors\ReentrantConfig $reentrantConfig = NULL, ?int $remindersStoragePartitions = NULL, bool $keepActive = false)
 
 final class Dapr\Actors\ActorProxy
     public function __construct(Dapr\Client\Handlers\ActorHandler $actorHandler, Psr\Log\LoggerInterface $logger = new \Psr\Log\NullLogger(), ?string $proxyCacheDir = NULL)
@@ -37,10 +25,8 @@ final class Dapr\Actors\ActorProxy
 
 final readonly class Dapr\Actors\ActorReference implements JsonSerializable
     public function __construct(string $id, string $actorType)
-    public function getActorId(): string
-    public function getActorType(): string
-    public static function fromArray(array $data): Dapr\Actors\ActorReference
-    public static function get(mixed $actor): Dapr\Actors\ActorReference
+    public readonly string $actorType
+    public readonly string $id
 
 abstract class Dapr\Actors\ActorState
     public function __construct(Dapr\Client\Handlers\ActorHandler $actorHandler, Psr\Log\LoggerInterface $logger)
@@ -50,19 +36,6 @@ abstract class Dapr\Actors\ActorState
     public function __unset(string $key): void
     public function rollBack(): void
     public function saveState(): void
-    public static function saveBatch(array $states): bool
-
-trait Dapr\Actors\ActorTrait
-    protected function getActorReference(): Dapr\Actors\ActorReference
-    public function createReminder(Dapr\Actors\Reminder $reminder): void
-    public function createTimer(Dapr\Actors\Timer $timer): void
-    public function deleteReminder(string $name): void
-    public function deleteTimer(string $name): void
-    public function getReminder(string $name): ?Dapr\Actors\Reminder
-    public function getTimer(string $name): ?Dapr\Actors\Timer
-    public function init(Dapr\Client\Handlers\ActorHandler $actorHandler, Dapr\Actors\ActorReference $reference): void
-    public function listReminders(): array
-    public function listTimers(): array
 
 final readonly class Dapr\Actors\ActorWorker
     public function run(): void
@@ -71,46 +44,6 @@ final readonly class Dapr\Actors\ActorWorker
     public static function inProcess(Psr\Http\Server\RequestHandlerInterface $app, int $concurrency = 64, ?Dapr\Client\SidecarConfig $sidecar = NULL, Psr\Log\LoggerInterface $logger = new \Dapr\Helpers\Internal\ErrorLogger()): Dapr\Actors\ActorWorker
 
 #[Attribute(1)] final class Dapr\Actors\Attributes\ActorInterface
-
-#[Attribute(4)] final readonly class Dapr\Actors\Attributes\Delete
-
-#[Attribute(4)] final readonly class Dapr\Actors\Attributes\Get
-
-#[Attribute(4)] final readonly class Dapr\Actors\Attributes\Post
-
-#[Attribute(4)] final readonly class Dapr\Actors\Attributes\Put
-
-interface Dapr\Actors\Cache\CacheInterface
-    public function __construct(Dapr\Actors\ActorReference $reference, string $stateName)
-    public function clearActor(string $daprType, string $actorId): void
-    public function evict(string $key): void
-    public function flushCache(): void
-    public function getKey(string $key): mixed
-    public function hasKey(string $key): bool
-    public function reset(): void
-    public function setKey(string $key, mixed $data): void
-
-class Dapr\Actors\Cache\FileCache extends Dapr\Actors\Cache\MemoryCache implements Dapr\Actors\Cache\CacheInterface
-    public function __construct(Dapr\Actors\ActorReference $reference, string $stateName)
-    public function clearActor(string $daprType, string $actorId): void
-    public function evict(string $key): void
-    public function flushCache(): void
-    public function setKey(string $key, mixed $data): void
-
-class Dapr\Actors\Cache\MemoryCache implements Dapr\Actors\Cache\CacheInterface
-    protected array $data
-    public function __construct(Dapr\Actors\ActorReference $reference, string $stateName)
-    public function clearActor(string $daprType, string $actorId): void
-    public function evict(string $key): void
-    public function flushCache(): void
-    public function getKey(string $key): mixed
-    public function hasKey(string $key): bool
-    public function reset(): void
-    public function setKey(string $key, mixed $data): void
-
-final readonly class Dapr\Actors\ConstructorObjectFactory implements Dapr\Actors\ObjectFactory
-    public function __construct(array $services = [])
-    public function make(string $class, array $parameters = []): object
 
 class Dapr\Actors\HealthCheck
     public function doHealthCheck(): bool
@@ -130,8 +63,6 @@ final readonly class Dapr\Actors\Reminder implements JsonSerializable
     public readonly int $repetitions
     public readonly mixed $data
     public readonly string $name
-    public static function fromApi(string $name, ?array $api): ?Dapr\Actors\Reminder
-    public static function fromArray(array $data): Dapr\Actors\Reminder
 
 final readonly class Dapr\Actors\Timer implements JsonSerializable
     public function __construct(string $name, DateInterval $dueTime, DateInterval $period, string $callback, mixed $data = NULL)
@@ -140,7 +71,6 @@ final readonly class Dapr\Actors\Timer implements JsonSerializable
     public readonly mixed $data
     public readonly string $callback
     public readonly string $name
-    public static function fromArray(array $data): Dapr\Actors\Timer
 
 final readonly class Dapr\AppCallback\BindingEvent
     public function __construct(string $name, mixed $data, string $body, ?string $contentType, array $metadata = [])
@@ -150,11 +80,6 @@ final readonly class Dapr\AppCallback\BindingEvent
     public readonly mixed $data
     public readonly string $body
     public readonly string $name
-
-final readonly class Dapr\AppCallback\CallbackRoute
-    public function __construct(array $methods, string $path)
-    public readonly array $methods
-    public readonly string $path
 
 final class Dapr\AppCallback\ConfigurationReceiver implements Psr\Http\Server\RequestHandlerInterface
     public function __construct(string $storeName, callable $onUpdate, ?Psr\Http\Server\RequestHandlerInterface $fallback = NULL, ?Psr\Log\LoggerInterface $logger = NULL)
@@ -175,7 +100,6 @@ final class Dapr\AppCallback\DaprAppBuilder
     public function build(): Dapr\AppCallback\DaprAppHandler
     public function daprClient(Dapr\Client\DaprClient $client): static
     public function fallback(Psr\Http\Server\RequestHandlerInterface $fallback): static
-    public function handlerResolver(Dapr\AppCallback\HandlerResolver $resolver): static
     public function healthCheck(Dapr\Actors\HealthCheck $healthCheck): static
     public function invocation(string $method, Dapr\AppCallback\InvocationHandler|Closure|string $handler, array $httpMethods = ["GET","POST","PUT","DELETE","PATCH"]): static
     public function job(string $name, Dapr\AppCallback\JobHandler|Closure|string $handler): static
@@ -187,15 +111,11 @@ final class Dapr\AppCallback\DaprAppBuilder
     public function workflows(Dapr\Workflow\Registry $registry, ?string $secret = NULL): static
 
 final class Dapr\AppCallback\DaprAppHandler implements Psr\Http\Server\RequestHandlerInterface
-    public function routes(): array
 
 enum Dapr\AppCallback\DeliveryStatus
     case Drop = "DROP"
     case Retry = "RETRY"
     case Success = "SUCCESS"
-
-interface Dapr\AppCallback\HandlerResolver
-    public function resolve(string $id): object
 
 interface Dapr\AppCallback\InputBindingHandler
     public function handle(Dapr\AppCallback\BindingEvent $event): mixed
@@ -241,72 +161,44 @@ interface Dapr\AppCallback\TopicHandler
     public function handle(Dapr\AppCallback\TopicEvent $event): ?Dapr\AppCallback\DeliveryStatus
 
 final class Dapr\Bridge\Amp\HostLoop
-    final public private(set) int $ticks
     public function __construct(float $period = 0.005)
     public function install(): void
-    public function running(): bool
     public function stop(): void
 
 final readonly class Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter
-    public function toHttpFoundationRequest(Psr\Http\Message\ServerRequestInterface $request): Symfony\Component\HttpFoundation\Request
     public function toHttpFoundationResponse(Psr\Http\Message\ResponseInterface $response): Symfony\Component\HttpFoundation\Response
     public function toPsrRequest(Symfony\Component\HttpFoundation\Request $request): Psr\Http\Message\ServerRequestInterface
-    public function toPsrResponse(Symfony\Component\HttpFoundation\Response $response): Psr\Http\Message\ResponseInterface
 
 final class Dapr\Bridge\Laravel\DaprServiceProvider extends Illuminate\Support\ServiceProvider
     public function boot(): void
     public function register(): void
 
-final readonly class Dapr\Bridge\Laravel\LaravelObjectFactory implements Dapr\Actors\ObjectFactory
-    public function __construct(Illuminate\Contracts\Container\Container $container)
-    public function make(string $class, array $parameters = []): object
-
 final readonly class Dapr\Bridge\PhpDi\PhpDiObjectFactory implements Dapr\Actors\ObjectFactory
     public function __construct(DI\FactoryInterface $factory)
     public function make(string $class, array $parameters = []): object
-
-final readonly class Dapr\Bridge\Psr11\Psr11HandlerResolver implements Dapr\AppCallback\HandlerResolver
-    public function __construct(Psr\Container\ContainerInterface $container)
-    public function resolve(string $id): object
 
 final readonly class Dapr\Bridge\Psr11\Psr11ObjectFactory implements Dapr\Actors\ObjectFactory
     public function __construct(Psr\Container\ContainerInterface $container)
     public function make(string $class, array $parameters = []): object
 
 final class Dapr\Bridge\React\HostLoop
-    final public private(set) int $ticks
     public function __construct(float $period = 0.005)
     public function install(): void
-    public function running(): bool
     public function stop(): void
 
 final class Dapr\Bridge\Swoole\HostLoop
-    final public private(set) int $ticks
     public function __construct(float $period = 0.005)
     public function install(): void
-    public function running(): bool
     public function stop(): void
 
 final class Dapr\Bridge\Symfony\Cache\DaprCachePool implements Psr\Cache\CacheItemPoolInterface
     public function __construct(Dapr\Client\Handlers\StateHandler $state, string $storeName = 'statestore', string $prefix = 'cache:', ?string $serializationKey = NULL)
 
-final class Dapr\Bridge\Symfony\Cache\InvalidCacheKey extends InvalidArgumentException implements Dapr\Exceptions\DaprThrowable, Psr\Cache\CacheException, Psr\Cache\InvalidArgumentException
-
 final class Dapr\Bridge\Symfony\DaprBundle extends Symfony\Component\HttpKernel\Bundle\Bundle implements Symfony\Component\Config\Definition\ConfigurableInterface, Symfony\Component\DependencyInjection\Extension\ConfigurableExtensionInterface, Symfony\Component\DependencyInjection\Kernel\BundleInterface, Symfony\Component\HttpKernel\Bundle\BundleInterface
-
-final class Dapr\Bridge\Symfony\DependencyInjection\Configuration implements Symfony\Component\Config\Definition\ConfigurationInterface
-
-final class Dapr\Bridge\Symfony\DependencyInjection\DaprExtension extends Symfony\Component\DependencyInjection\Extension\Extension implements Symfony\Component\DependencyInjection\Extension\ConfigurationExtensionInterface, Symfony\Component\DependencyInjection\Extension\ExtensionInterface
 
 final class Dapr\Bridge\Symfony\Lock\DaprLockStore implements Symfony\Component\Lock\PersistingStoreInterface
     public function __construct(Dapr\Client\Handlers\LockHandler $lockHandler, string $storeName = 'lockstore', ?string $owner = NULL, int $leaseSeconds = 300, ?string $storeIdentity = NULL)
     public function waitAndSave(Symfony\Component\Lock\Key $key): void
-
-final class Dapr\Bridge\Symfony\Messenger\DaprPubSubTransport implements Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface, Symfony\Component\Messenger\Transport\Sender\SenderInterface, Symfony\Component\Messenger\Transport\TransportInterface
-    public function __construct(Dapr\Client\Handlers\PubSubHandler $pubsub, Symfony\Component\Messenger\Transport\Serialization\SerializerInterface $serializer, string $pubsubName = 'pubsub', string $topic = 'messages')
-
-final class Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory implements Symfony\Component\Messenger\Transport\TransportFactoryInterface
-    public function __construct(Dapr\Client\Handlers\PubSubHandler $pubsub)
 
 final readonly class Dapr\Client\BindingResponse
     public readonly array $metadata
@@ -384,12 +276,10 @@ final class Dapr\Client\Handlers\ActorHandler
     public function deleteReminders(string $actorType, ?string $actorId = NULL): void
     public function deleteTimer(Dapr\Actors\ActorReference $actor, string $name): void
     public function getReminder(Dapr\Actors\ActorReference $actor, string $name): ?Dapr\Actors\Reminder
-    public function getState(Dapr\Actors\ActorReference $actor, string $key, string $as = 'mixed'): mixed
     public function getTimer(Dapr\Actors\ActorReference $actor, string $name): ?Dapr\Actors\Timer
-    public function invoke(string $httpMethod, Dapr\Actors\ActorReference $actor, string $method, mixed $parameter = NULL, string $as = 'mixed'): mixed
+    public function invoke(Dapr\Actors\ActorReference $actor, string $method, mixed $parameter = NULL, string $as = 'mixed'): mixed
     public function listReminders(Dapr\Actors\ActorReference $actor): array
     public function listTimers(Dapr\Actors\ActorReference $actor): array
-    public function saveState(Dapr\Actors\ActorReference $actor, Dapr\State\Transaction $transaction): void
 
 final class Dapr\Client\Handlers\BinaryStoreHandler
     public function delete(string $storeName, string $fileName): void
@@ -640,8 +530,6 @@ enum Dapr\Consistency\Consistency
     case StrongFirstWrite = "strong-first-write"
     case StrongLastWrite = "strong-last-write"
 
-final class Dapr\Exceptions\CacheFailure extends RuntimeException implements Dapr\Exceptions\DaprThrowable
-
 final class Dapr\Exceptions\ConnectionFailed extends Dapr\Exceptions\SidecarUnavailable implements Dapr\Exceptions\DaprThrowable
 
 class Dapr\Exceptions\DaprException extends RuntimeException implements Dapr\Exceptions\DaprThrowable
@@ -649,33 +537,14 @@ class Dapr\Exceptions\DaprException extends RuntimeException implements Dapr\Exc
     public function getDaprErrorCode(): ?string
     public function getResponseBody(): ?string
     public function getStatusCode(): ?int
-    public static function fromResponse(Psr\Http\Message\ResponseInterface $response, ?Throwable $previous = NULL): Dapr\Exceptions\DaprException
 
 interface Dapr\Exceptions\DaprThrowable
 
 final class Dapr\Exceptions\EtagConflict extends Dapr\Exceptions\DaprException implements Dapr\Exceptions\DaprThrowable
 
-final class Dapr\Exceptions\GrpcException extends Dapr\Exceptions\DaprException implements Dapr\Exceptions\DaprThrowable
-    public function __construct(Dapr\Grpc\GrpcStatus $status, string $message, ?Throwable $previous = NULL)
-    public readonly Dapr\Grpc\GrpcStatus $status
-
-final class Dapr\Exceptions\Http\ActorBusy extends Dapr\Exceptions\Http\HttpException implements Dapr\Exceptions\DaprThrowable
-    public function __construct(Dapr\Actors\ActorReference $reference)
-    public readonly Dapr\Actors\ActorReference $reference
-
-abstract class Dapr\Exceptions\Http\HttpException extends Exception implements Dapr\Exceptions\DaprThrowable
-
-final class Dapr\Exceptions\Http\MalformedPayload extends Dapr\Exceptions\Http\MalformedRequest implements Dapr\Exceptions\DaprThrowable
-
-class Dapr\Exceptions\Http\MalformedRequest extends Dapr\Exceptions\Http\HttpException implements Dapr\Exceptions\DaprThrowable
-
-final class Dapr\Exceptions\Http\NotFound extends Dapr\Exceptions\Http\HttpException implements Dapr\Exceptions\DaprThrowable
-
-final class Dapr\Exceptions\Http\Unauthorized extends Dapr\Exceptions\Http\HttpException implements Dapr\Exceptions\DaprThrowable
-
 class Dapr\Exceptions\IllegalStateTransition extends LogicException implements Dapr\Exceptions\DaprThrowable
 
-final class Dapr\Exceptions\KeyNotFound extends RuntimeException implements Dapr\Exceptions\DaprThrowable
+final class Dapr\Exceptions\MalformedPayload extends RuntimeException implements Dapr\Exceptions\DaprThrowable
 
 final class Dapr\Exceptions\MalformedResponse extends Dapr\Exceptions\DaprException implements Dapr\Exceptions\DaprThrowable
 
@@ -687,25 +556,6 @@ final class Dapr\Exceptions\TaskCancelled extends Exception implements Dapr\Exce
     public readonly ?Dapr\Client\ConfigurationSubscription $orphanedSubscription
 
 final class Dapr\Exceptions\WaitTimedOut extends RuntimeException implements Dapr\Exceptions\DaprThrowable
-
-enum Dapr\Grpc\GrpcStatus
-    case ABORTED = 10
-    case ALREADY_EXISTS = 6
-    case CANCELLED = 1
-    case DATA_LOSS = 15
-    case DEADLINE_EXCEEDED = 4
-    case FAILED_PRECONDITION = 9
-    case INTERNAL = 13
-    case INVALID_ARGUMENT = 3
-    case NOT_FOUND = 5
-    case OK = 0
-    case OUT_OF_RANGE = 11
-    case PERMISSION_DENIED = 7
-    case RESOURCE_EXHAUSTED = 8
-    case UNAUTHENTICATED = 16
-    case UNAVAILABLE = 14
-    case UNIMPLEMENTED = 12
-    case UNKNOWN = 2
 
 final readonly class Dapr\PubSub\BulkSubscribe implements JsonSerializable
     public function __construct(?int $maxMessagesCount = NULL, ?int $maxAwaitDurationMs = NULL)
@@ -724,7 +574,6 @@ final readonly class Dapr\PubSub\CloudEvent implements JsonSerializable
     public readonly string $id
     public readonly string $source
     public readonly string $type
-    public static function fromArray(array $raw): Dapr\PubSub\CloudEvent
     public static function parse(string $json): Dapr\PubSub\CloudEvent
 
 final readonly class Dapr\PubSub\RoutingRule implements JsonSerializable
@@ -766,14 +615,6 @@ final readonly class Dapr\State\StateManager
     public function __construct(Dapr\Client\Handlers\StateHandler $state)
     public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void
     public function saveObject(object $item, string $prefix = '', ?array $metadata = NULL, ?Dapr\Consistency\Consistency $consistency = NULL): void
-
-final class Dapr\State\Transaction
-    public function delete(string $key): void
-    public function hasPendingDelete(string $key): bool
-    public function isEmpty(): bool
-    public function operations(): array
-    public function upsert(string $key, mixed $value): void
-    public static function merge(Dapr\State\Transaction ...$transactions): Dapr\State\Transaction
 
 abstract class Dapr\State\TransactionalState
     public function __construct(Dapr\State\StateManager $stateManager, Psr\Log\LoggerInterface $logger)
@@ -864,7 +705,6 @@ final readonly class Dapr\Workflow\FailureDetails
     public readonly bool $isNonRetriable
     public readonly string $errorMessage
     public readonly string $errorType
-    public static function fromThrowable(Throwable $error): Dapr\Workflow\FailureDetails
 
 final readonly class Dapr\Workflow\HistoryEvent
     public function getInput(string $as = 'mixed'): mixed
@@ -898,7 +738,7 @@ final readonly class Dapr\Workflow\PropagatedHistory
     public readonly string $workflowName
 
 final class Dapr\Workflow\Registry
-    public function __construct(?Dapr\AppCallback\HandlerResolver $resolver = NULL)
+    public function __construct(?Dapr\Actors\ObjectFactory $factory = NULL)
     public function activity(string $name, callable|string $activity): Dapr\Workflow\Registry
     public function versionedWorkflow(string $name, array $versions): Dapr\Workflow\Registry
     public function workflow(string $name, callable|string $workflow): Dapr\Workflow\Registry
@@ -907,7 +747,6 @@ class Dapr\Workflow\RegistryException extends RuntimeException implements Dapr\E
 
 final readonly class Dapr\Workflow\RetryPolicy
     public function __construct(int $maxAttempts, DateInterval|int|float $firstRetryInterval, float $backoffCoefficient = 1.0, DateInterval|int|float|null $maxRetryInterval = NULL, DateInterval|int|float|null $retryTimeout = NULL, ?Closure $handle = NULL)
-    public function delay(int $attempt): int
     public readonly ?Closure $handle
     public readonly ?int $maxRetryInterval
     public readonly ?int $retryTimeout
@@ -1010,7 +849,6 @@ settings: Symfony
     dapr.actor_proxies = []
     dapr.actors.*.class (required)
     dapr.actors.*.type = null
-    dapr.actors_config.cache_class = "Dapr\\Actors\\Cache\\MemoryCache"
     dapr.actors_config.drain_enabled = null
     dapr.actors_config.drain_timeout = null
     dapr.actors_config.idle_timeout = null
@@ -1061,7 +899,6 @@ settings: Laravel
     dapr.actor_proxies = []
     dapr.actor_proxy_cache_dir = null
     dapr.actors = []
-    dapr.actors_config.cache_class = "Dapr\\Actors\\Cache\\MemoryCache"
     dapr.actors_config.drain_enabled = null
     dapr.actors_config.drain_timeout = null
     dapr.actors_config.idle_timeout = null

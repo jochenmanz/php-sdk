@@ -7,7 +7,7 @@ namespace Dapr\Tests\Actors\Internal;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\KeyLedger;
-use Dapr\Exceptions\Http\ActorBusy;
+use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Tests\Fixtures\KeyLedger\KeyLedgerTestState;
 use PHPUnit\Framework\TestCase;

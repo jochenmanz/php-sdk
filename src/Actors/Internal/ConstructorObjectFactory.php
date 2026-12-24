@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Actors;
+namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Internal\ConstructorCall;
+use Dapr\Actors\ObjectFactory;
 
 /**
  * Dependencies are not autowired recursively; register the services actors and states need.
+ *
+ * @internal
  */
 final readonly class ConstructorObjectFactory implements ObjectFactory
 {

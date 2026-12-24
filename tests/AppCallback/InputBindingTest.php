@@ -7,9 +7,9 @@ namespace Dapr\Tests\AppCallback;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\TopicEvent;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\PubSub\Subscription;
-use Dapr\Tests\Fixtures\AppCallback\CountingResolver;
+use Dapr\Tests\Fixtures\AppCallback\CountingFactory;
 use Dapr\Tests\Fixtures\AppCallback\RecordingBindingHandler;
 use Dapr\Tests\Fixtures\AppCallback\RecordingJobHandler;
 use GuzzleHttp\Psr7\Response;
@@ -243,7 +243,7 @@ final class InputBindingTest extends CallbackTestCase
     public function testAResolvedObjectThatIsNotABindingHandlerAnswers500(): void
     {
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
-            ->handlerResolver(new CountingResolver(new stdClass()))
+            ->objectFactory(new CountingFactory(new stdClass()))
             ->binding('cron', 'not.a.binding.handler'));
 
         $response = $handler->handle($this->request('POST', '/cron', '{}'));
@@ -255,9 +255,9 @@ final class InputBindingTest extends CallbackTestCase
     public function testAStringBindingHandlerIsResolvedLazilyAndExactlyOnce(): void
     {
         $binding = new RecordingBindingHandler();
-        $resolver = new CountingResolver($binding);
+        $resolver = new CountingFactory($binding);
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
-            ->handlerResolver($resolver)
+            ->objectFactory($resolver)
             ->binding('cron', 'cron.handler'));
 
         $handler->handle($this->request('OPTIONS', '/cron'));

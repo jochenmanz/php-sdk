@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Exceptions\Http\ActorBusy;
+use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Tests\Mocks\ActorSchedule\ActorWorld;
 use Dapr\Tests\Mocks\ActorSchedule\ScheduleSession;
 use Dapr\Tests\Mocks\ActorSchedule\SeamActor;

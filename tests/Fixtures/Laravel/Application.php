@@ -17,8 +17,6 @@ use Psr\Log\NullLogger;
 
 final class Application extends Container implements CachesRoutes
 {
-    public bool $routesCached = false;
-
     /**
      * @param array<string, mixed> $config
      */
@@ -45,7 +43,7 @@ final class Application extends Container implements CachesRoutes
     #[\Override]
     public function routesAreCached(): bool
     {
-        return $this->routesCached;
+        return false;
     }
 
     #[\Override]

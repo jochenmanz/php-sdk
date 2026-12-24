@@ -6,7 +6,6 @@ namespace Dapr\Client\Handlers\Internal;
 
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Helpers\Internal\JsonHelper;
-use Dapr\Helpers\Internal\MetadataQuery;
 
 /** @internal Request shapes shared by the alpha vector and search handlers. */
 final class AlphaRequest
@@ -24,22 +23,12 @@ final class AlphaRequest
 
     /**
      * @param array<string, mixed> $fields
-     * @return array{headers: array<string, string>, body: string}
+     * @return array{body: string}
      */
     public static function json(array $fields): array
     {
         return [
-            'headers' => ['Content-Type' => 'application/json'],
             'body' => JsonHelper::encode((object) $fields),
         ];
-    }
-
-    /**
-     * @param array<string, string> $metadata
-     * @return array{query: array<string, mixed>}
-     */
-    public static function query(array $metadata): array
-    {
-        return ['query' => MetadataQuery::from($metadata)];
     }
 }

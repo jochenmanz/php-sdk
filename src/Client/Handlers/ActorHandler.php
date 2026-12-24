@@ -13,10 +13,8 @@ use Dapr\Client\Handlers\Internal\ReminderMessage;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\Internal\ResponseJson;
-use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Client\Internal\Transport\RpcTransport;
 use Dapr\Client\Internal\Transport\SidecarTransport;
-use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Internal\Hydrator;
@@ -27,21 +25,16 @@ use Psr\Http\Message\ResponseInterface;
 
 final class ActorHandler
 {
-    private RpcTransport $rpc;
-
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}
      *
-     * @param ?RpcTransport $rpc for the operations without an HTTP API; connects to `DAPR_GRPC_ENDPOINT` or
-     *                           `DAPR_GRPC_PORT` when omitted
+     * @param RpcTransport $rpc for the operations without an HTTP API
      */
     public function __construct(
         private SidecarTransport $transport,
-        private ReentrancyTokenContext $reentrancy = new ReentrancyTokenContext(),
-        ?RpcTransport $rpc = null,
-    ) {
-        $this->rpc = $rpc ?? new GrpcTransport(SidecarConfig::fromEnvironment());
-    }
+        private ReentrancyTokenContext $reentrancy,
+        private RpcTransport $rpc,
+    ) {}
 
     /**
      * Calls a method of an actor. {@see \Dapr\Actors\ActorProxy} does this through the actor's interface.

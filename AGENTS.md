@@ -26,8 +26,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   the SDK's own options (`body`, `query`, `headers`, `stream`); `CurlTransport` is the default.
   Guzzle's HTTP client is no dependency (only the tests use it), but its promises (`GuzzleHttp\Promise`) and PSR-7 classes
   (`GuzzleHttp\Psr7`) are. An operation without an HTTP API
-  goes through `Client\Internal\Transport\RpcTransport::call($method, $request)`, which the handler takes as an optional last
-  argument; `GrpcTransport` is the default and opens a connection per call.
+  goes through `Client\Internal\Transport\RpcTransport::call($method, $request)`, which the handler takes as its last
+  argument; `GrpcTransport` is the default of `DaprClient` and opens a connection per call.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
   (`CurlTransport`) and for gRPC (`GrpcTransport`, `Grpc\Internal\Channel`).
 - **Requests.** An operation is one public method that reads top to bottom: it builds the request, gets the response from

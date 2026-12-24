@@ -65,7 +65,21 @@ final readonly class ActorWorker
         ?SidecarConfig $sidecar = null,
         LoggerInterface $logger = new ErrorLogger(),
     ): self {
-        return self::with($app, $concurrency, $sidecar, $logger, $scope);
+        if ($concurrency < 1) {
+            throw new InvalidArgumentException('The concurrency must be at least 1');
+        }
+        $sidecar ??= SidecarConfig::fromEnvironment();
+
+        return new self(
+            new StreamWorker(
+                'actor',
+                static fn(): Channel => $app instanceof RemoteApp
+                    ? Channel::open($sidecar)
+                    : Channel::openForBlockingWork($sidecar, $logger),
+                new ActorStream($app, $concurrency, $logger, scope: $scope),
+                $logger,
+            ),
+        );
     }
 
     /**
@@ -83,7 +97,7 @@ final readonly class ActorWorker
         LoggerInterface $logger = new ErrorLogger(),
         float $timeout = 60.0,
     ): self {
-        return self::with(new RemoteApp($url, $timeout, $logger), $concurrency, $sidecar, $logger);
+        return self::inScope(new WorkScope(), new RemoteApp($url, $timeout, $logger), $concurrency, $sidecar, $logger);
     }
 
     /**
@@ -110,29 +124,5 @@ final readonly class ActorWorker
     public function limit(WorkerLimits $limits): void
     {
         $this->worker->limits = $limits;
-    }
-
-    private static function with(
-        RequestHandlerInterface $app,
-        int $concurrency,
-        ?SidecarConfig $sidecar,
-        LoggerInterface $logger,
-        WorkScope $scope = new WorkScope(),
-    ): self {
-        if ($concurrency < 1) {
-            throw new InvalidArgumentException('The concurrency must be at least 1');
-        }
-        $sidecar ??= SidecarConfig::fromEnvironment();
-
-        return new self(
-            new StreamWorker(
-                'actor',
-                static fn(): Channel => $app instanceof RemoteApp
-                    ? Channel::open($sidecar)
-                    : Channel::openForBlockingWork($sidecar, $logger),
-                new ActorStream($app, $concurrency, $logger, scope: $scope),
-                $logger,
-            ),
-        );
     }
 }

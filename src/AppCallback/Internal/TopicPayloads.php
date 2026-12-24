@@ -26,7 +26,7 @@ final class TopicPayloads
      */
     public static function entryEvent(Subscription $subscription, BulkEntry $entry): CloudEvent
     {
-        if (!self::isRawPayload($subscription)) {
+        if (!self::isRaw($subscription->metadata)) {
             return CloudEvent::fromArray(
                 is_array($entry->event)
                     ? $entry->event
@@ -49,9 +49,11 @@ final class TopicPayloads
     /**
      * Returns whether the subscription requests raw payloads. Dapr parses the exact `rawPayload` key with Go's
      * `strconv.ParseBool`, so different casing or unparseable values evaluate to `false`.
+     *
+     * @param array<string, string> $metadata of the subscription
      */
-    private static function isRawPayload(Subscription $subscription): bool
+    public static function isRaw(array $metadata): bool
     {
-        return in_array($subscription->metadata['rawPayload'] ?? '', ['1', 't', 'T', 'true', 'True', 'TRUE'], true);
+        return in_array($metadata['rawPayload'] ?? '', ['1', 't', 'T', 'true', 'True', 'TRUE'], true);
     }
 }

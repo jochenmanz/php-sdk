@@ -14,12 +14,9 @@ use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\SapiEmitter;
 use Dapr\AppCallback\TopicEvent;
-use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\PubSubHandler;
-use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
 use GuzzleHttp\Psr7\Response;
@@ -178,11 +175,11 @@ function topic_recorder(string $source): Closure
 
 $logger = new Logger('APP', [new ErrorLogHandler(level: Level::Warning)]);
 $transport = new \Dapr\Client\Internal\Transport\CurlTransport(\Dapr\Client\SidecarConfig::fromEnvironment());
-$tokenContext = new ReentrancyTokenContext();
-$actorProxy = new ActorProxy(new ActorHandler($transport, $tokenContext));
+$dapr = DaprClient::over($transport);
+$actorProxy = new ActorProxy($dapr->actor);
 $pubSubHandler = new PubSubHandler($transport);
 $invokeHandler = new InvokeHandler($transport);
-$jobsHandler = new JobsHandler($transport);
+$jobsHandler = $dapr->jobs;
 $configurationHandler = new ConfigurationHandler($transport);
 
 $bulk = new BulkSubscribe(10, 500);
@@ -447,7 +444,7 @@ $routes = [
 $handler = new DaprAppBuilder()
     ->actors(['SimpleActor' => SimpleActor::class])
     ->logger($logger)
-    ->daprClient(DaprClient::over($transport, reentrancy: $tokenContext))
+    ->daprClient($dapr)
     ->topic(new Subscription('pubsub', 'test_topic', '/testsub'), topic_recorder('topic'))
     ->topic(new Subscription('pubsub', 'test_bulk_topic', bulkSubscribe: $bulk), topic_recorder('bulk'))
     ->topic(

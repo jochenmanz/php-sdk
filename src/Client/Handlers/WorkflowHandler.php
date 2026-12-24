@@ -9,10 +9,8 @@ use Dapr\Client\Handlers\Internal\InstanceIds;
 use Dapr\Client\Handlers\Internal\Uint32;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
-use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Client\Internal\Transport\RpcTransport;
 use Dapr\Client\Internal\Transport\SidecarTransport;
-use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
@@ -27,23 +25,18 @@ use Psr\Http\Message\ResponseInterface;
 
 final class WorkflowHandler
 {
-    private RpcTransport $rpc;
-
     /** The other app that owns the workflows; `null` for this one. */
     private ?string $appId = null;
 
     /**
      * @internal use the property of {@see \Dapr\Client\DaprClient}
      *
-     * @param ?RpcTransport $rpc for the operations without an HTTP API; connects to `DAPR_GRPC_ENDPOINT` or
-     *                           `DAPR_GRPC_PORT` when omitted
+     * @param RpcTransport $rpc for the operations without an HTTP API
      */
     public function __construct(
         private SidecarTransport $transport,
-        ?RpcTransport $rpc = null,
-    ) {
-        $this->rpc = $rpc ?? new GrpcTransport(SidecarConfig::fromEnvironment());
-    }
+        private RpcTransport $rpc,
+    ) {}
 
     /**
      * Manages the workflows of another app in the same namespace. The access policy of that app may forbid it.

@@ -61,7 +61,21 @@ final readonly class TopicWorker
         ?SidecarConfig $sidecar = null,
         LoggerInterface $logger = new ErrorLogger(),
     ): self {
-        return self::with($app, $concurrency, $sidecar, $logger, $scope);
+        if ($concurrency < 1) {
+            throw new InvalidArgumentException('The concurrency must be at least 1');
+        }
+        $sidecar ??= SidecarConfig::fromEnvironment();
+
+        return new self(
+            new StreamWorker(
+                'topic',
+                static fn(): Channel => $app instanceof RemoteApp
+                    ? Channel::open($sidecar)
+                    : Channel::openForBlockingWork($sidecar, $logger),
+                new TopicStreams($app, $concurrency, $logger, scope: $scope),
+                $logger,
+            ),
+        );
     }
 
     /**
@@ -79,7 +93,13 @@ final readonly class TopicWorker
         LoggerInterface $logger = new ErrorLogger(),
         float $timeout = 60.0,
     ): self {
-        return self::with(new RemoteApp($url, $timeout, $logger, mayRepeat: true), $concurrency, $sidecar, $logger);
+        return self::inScope(
+            new WorkScope(),
+            new RemoteApp($url, $timeout, $logger, mayRepeat: true),
+            $concurrency,
+            $sidecar,
+            $logger,
+        );
     }
 
     /**
@@ -107,29 +127,5 @@ final readonly class TopicWorker
     public function limit(WorkerLimits $limits): void
     {
         $this->worker->limits = $limits;
-    }
-
-    private static function with(
-        RequestHandlerInterface $app,
-        int $concurrency,
-        ?SidecarConfig $sidecar,
-        LoggerInterface $logger,
-        WorkScope $scope = new WorkScope(),
-    ): self {
-        if ($concurrency < 1) {
-            throw new InvalidArgumentException('The concurrency must be at least 1');
-        }
-        $sidecar ??= SidecarConfig::fromEnvironment();
-
-        return new self(
-            new StreamWorker(
-                'topic',
-                static fn(): Channel => $app instanceof RemoteApp
-                    ? Channel::open($sidecar)
-                    : Channel::openForBlockingWork($sidecar, $logger),
-                new TopicStreams($app, $concurrency, $logger, scope: $scope),
-                $logger,
-            ),
-        );
     }
 }

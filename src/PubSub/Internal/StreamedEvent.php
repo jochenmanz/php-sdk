@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\PubSub\Internal;
 
+use Dapr\AppCallback\Internal\TopicPayloads;
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\JsonValue;
 use Dapr\Helpers\Internal\JsonHelper;
@@ -115,7 +116,7 @@ final readonly class StreamedEvent
      */
     private function inBulkEnvelope(string $event): string
     {
-        $isRaw = in_array($this->route->metadata['rawPayload'] ?? '', ['1', 't', 'T', 'true', 'True', 'TRUE'], true);
+        $isRaw = TopicPayloads::isRaw($this->route->metadata);
         $content = $isRaw ? JsonHelper::encode(base64_encode((string) $this->message['data'])) : $event;
         $entry = substr(
             JsonHelper::encode([

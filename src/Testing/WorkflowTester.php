@@ -88,8 +88,7 @@ final class WorkflowTester
      */
     public function start(string $name, mixed $input = null, ?string $instanceId = null): WorkflowInstance
     {
-        $json = JsonPayload::encode($input);
-        $workflow = $this->workflows->start($name, $json === null ? null : ['value' => $json], $instanceId);
+        $workflow = $this->workflows->start($name, JsonPayload::wrapped($input), $instanceId);
         $this->engine->run();
 
         return $this->instance($workflow);

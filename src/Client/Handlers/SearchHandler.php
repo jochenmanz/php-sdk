@@ -8,12 +8,14 @@ use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\Search\IndexInfo;
 use Dapr\Client\Search\IndexWriteResult;
 use Dapr\Client\Search\SearchDocument;
 use Dapr\Client\Search\SearchResult;
 use Dapr\Concurrency\Internal\Await;
+use Dapr\Helpers\Internal\MetadataQuery;
 
 /**
  * Dapr 1.19 search API (alpha1). Query/options arrays use protobuf JSON field names.
@@ -51,10 +53,10 @@ final class SearchHandler
             $this->transport,
             'GET',
             AlphaRequest::path('search', $storeName, 'indexes', $index),
-            AlphaRequest::query($metadata),
+            ['query' => MetadataQuery::from($metadata)],
         );
 
-        return IndexInfo::fromArray(AlphaResponse::decode($response));
+        return IndexInfo::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 
     /**
@@ -64,14 +66,11 @@ final class SearchHandler
      */
     public function listIndexes(string $storeName, array $metadata = []): array
     {
-        $response = Await::response(
-            $this->transport,
-            'GET',
-            AlphaRequest::path('search', $storeName, 'indexes'),
-            AlphaRequest::query($metadata),
-        );
+        $response = Await::response($this->transport, 'GET', AlphaRequest::path('search', $storeName, 'indexes'), [
+            'query' => MetadataQuery::from($metadata),
+        ]);
 
-        return array_values(AlphaResponse::strings(AlphaResponse::decode($response), 'indexes'));
+        return array_values(AlphaResponse::strings(ResponseJson::decode($response, 'a JSON object'), 'indexes'));
     }
 
     /**
@@ -79,12 +78,9 @@ final class SearchHandler
      */
     public function deleteIndex(string $storeName, string $index, array $metadata = []): void
     {
-        Await::response(
-            $this->transport,
-            'DELETE',
-            AlphaRequest::path('search', $storeName, 'indexes', $index),
-            AlphaRequest::query($metadata),
-        );
+        Await::response($this->transport, 'DELETE', AlphaRequest::path('search', $storeName, 'indexes', $index), [
+            'query' => MetadataQuery::from($metadata),
+        ]);
     }
 
     /**
@@ -110,7 +106,7 @@ final class SearchHandler
             ]),
         );
 
-        return IndexWriteResult::fromArray(AlphaResponse::decode($response));
+        return IndexWriteResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 
     /**
@@ -139,7 +135,7 @@ final class SearchHandler
 
         return array_map(
             SearchDocument::fromArray(...),
-            AlphaResponse::objects(AlphaResponse::decode($response), 'documents'),
+            AlphaResponse::objects(ResponseJson::decode($response, 'a JSON object'), 'documents'),
         );
     }
 
@@ -166,7 +162,7 @@ final class SearchHandler
             ]),
         );
 
-        return IndexWriteResult::fromArray(AlphaResponse::decode($response));
+        return IndexWriteResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 
     /**
@@ -185,6 +181,6 @@ final class SearchHandler
             ]),
         );
 
-        return SearchResult::fromArray(AlphaResponse::decode($response));
+        return SearchResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 }

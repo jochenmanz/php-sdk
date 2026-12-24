@@ -8,6 +8,7 @@ use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\Search\IndexWriteResult;
 use Dapr\Client\Vector\BatchQueryResult;
@@ -15,6 +16,7 @@ use Dapr\Client\Vector\CollectionInfo;
 use Dapr\Client\Vector\VectorQueryResult;
 use Dapr\Client\Vector\VectorRecord;
 use Dapr\Concurrency\Internal\Await;
+use Dapr\Helpers\Internal\MetadataQuery;
 
 /**
  * Dapr 1.19 vector API (alpha1). Query/options arrays use protobuf JSON field names.
@@ -57,10 +59,10 @@ final class VectorHandler
             $this->transport,
             'GET',
             AlphaRequest::path('vector', $storeName, 'collections', $collection),
-            AlphaRequest::query($metadata),
+            ['query' => MetadataQuery::from($metadata)],
         );
 
-        return CollectionInfo::fromArray(AlphaResponse::decode($response));
+        return CollectionInfo::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 
     /**
@@ -70,14 +72,11 @@ final class VectorHandler
      */
     public function listCollections(string $storeName, array $metadata = []): array
     {
-        $response = Await::response(
-            $this->transport,
-            'GET',
-            AlphaRequest::path('vector', $storeName, 'collections'),
-            AlphaRequest::query($metadata),
-        );
+        $response = Await::response($this->transport, 'GET', AlphaRequest::path('vector', $storeName, 'collections'), [
+            'query' => MetadataQuery::from($metadata),
+        ]);
 
-        return array_values(AlphaResponse::strings(AlphaResponse::decode($response), 'collections'));
+        return array_values(AlphaResponse::strings(ResponseJson::decode($response, 'a JSON object'), 'collections'));
     }
 
     /**
@@ -89,7 +88,7 @@ final class VectorHandler
             $this->transport,
             'DELETE',
             AlphaRequest::path('vector', $storeName, 'collections', $collection),
-            AlphaRequest::query($metadata),
+            ['query' => MetadataQuery::from($metadata)],
         );
     }
 
@@ -116,7 +115,7 @@ final class VectorHandler
             ]),
         );
 
-        return IndexWriteResult::fromArray(AlphaResponse::decode($response));
+        return IndexWriteResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 
     /**
@@ -145,7 +144,7 @@ final class VectorHandler
 
         return array_map(
             VectorRecord::fromArray(...),
-            AlphaResponse::objects(AlphaResponse::decode($response), 'records'),
+            AlphaResponse::objects(ResponseJson::decode($response, 'a JSON object'), 'records'),
         );
     }
 
@@ -172,7 +171,7 @@ final class VectorHandler
             ]),
         );
 
-        return IndexWriteResult::fromArray(AlphaResponse::decode($response));
+        return IndexWriteResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 
     /**
@@ -192,7 +191,7 @@ final class VectorHandler
             AlphaRequest::json(['query' => AlphaQuery::json($query), 'metadata' => (object) $metadata]),
         );
 
-        return VectorQueryResult::fromArray(AlphaResponse::decode($response));
+        return VectorQueryResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 
     /**
@@ -219,7 +218,7 @@ final class VectorHandler
 
         return array_map(
             BatchQueryResult::fromArray(...),
-            AlphaResponse::objects(AlphaResponse::decode($response), 'results'),
+            AlphaResponse::objects(ResponseJson::decode($response, 'a JSON object'), 'results'),
         );
     }
 }

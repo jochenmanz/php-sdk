@@ -205,4 +205,14 @@ final class JsonPayload
             unset($active[$id]);
         }
     }
+
+    /**
+     * @return array{value: string}|null the message of the protocol that holds a value
+     */
+    public static function wrapped(mixed $value): ?array
+    {
+        $json = self::encode($value);
+
+        return $json === null ? null : ['value' => $json];
+    }
 }

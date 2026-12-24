@@ -8,16 +8,13 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\ActorState;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
-use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
 use Psr\Log\NullLogger;
 use RuntimeException;
 
-final class LifecycleState extends ActorState
+final class LifecycleState
 {
     public ?string $value = null;
 }
@@ -35,13 +32,6 @@ final class LifecycleActor extends Actor implements LifecycleActorApi
     public static bool $writeOnDeactivation = false;
     public static bool $throwOnDeactivation = false;
     public static int $activations = 0;
-
-    public function __construct(
-        string $id,
-        private LifecycleState $state,
-    ) {
-        parent::__construct($id);
-    }
 
     #[\Override]
     public function getType(): string
@@ -62,13 +52,13 @@ final class LifecycleActor extends Actor implements LifecycleActorApi
             throw new RuntimeException('onDeactivation failed');
         }
         if (self::$writeOnDeactivation) {
-            $this->state->value = 'goodbye';
+            $this->state(LifecycleState::class)->value = 'goodbye';
         }
     }
 
     public function put(string $value): void
     {
-        $this->state->value = $value;
+        $this->state(LifecycleState::class)->value = $value;
     }
 
     public function fail(): void
@@ -86,6 +76,17 @@ class ActorLifecycleTest extends DaprTests
         LifecycleActor::$writeOnDeactivation = false;
         LifecycleActor::$throwOnDeactivation = false;
         LifecycleActor::$activations = 0;
+    }
+
+    #[\Override]
+    protected function getHttpClientStack(
+        array $responseQueue = [],
+        array|null &$history = null,
+    ): \Dapr\Tests\Mocks\MockedHttpClientContainer {
+        $stack = parent::getHttpClientStack($responseQueue, $history);
+        $stack->client->withoutActorState = true;
+
+        return $stack;
     }
 
     public function testWritesInOnDeactivationAreCommitted(): void
@@ -259,10 +260,6 @@ class ActorLifecycleTest extends DaprTests
         self::assertSame(2, LifecycleActor::$activations, 'Failed activation should be dropped');
     }
 
-    /**
-     * @param list<Response> $responses
-     * @return array{ActorRuntime, ActorReference}
-     */
     public function testACancelledActorTypeLookupIsNotReportedAsNotFound(): void
     {
         $logger = new NullLogger();
@@ -273,16 +270,17 @@ class ActorLifecycleTest extends DaprTests
                 throw new \Dapr\Exceptions\TaskCancelled();
             }
         };
-        $factory = new ConstructorObjectFactory([
-            ActorHandler::class => $this->getNewActorHandler($this->getHttpClientStack([])->client),
-            \Psr\Log\LoggerInterface::class => $logger,
-        ]);
-        $runtime = new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
+        $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
+        $runtime = new ActorRuntime($config, new ConstructorObjectFactory(), $logger, $handler);
 
         $this->expectException(\Dapr\Exceptions\TaskCancelled::class);
         $runtime->resolveActor(new ActorReference('cancelled-lookup', 'Lifecycle'), static fn($actor) => $actor);
     }
 
+    /**
+     * @param list<Response> $responses
+     * @return array{ActorRuntime, ActorReference}
+     */
     private function runtimeWith(array $responses = [], ?\Dapr\Tests\Mocks\MockedHttpClientContainer $stack = null): array
     {
         $stack ??= $this->getHttpClientStack($responses);
@@ -291,11 +289,8 @@ class ActorLifecycleTest extends DaprTests
             ['Lifecycle' => LifecycleActor::class],
             keepActive: true,
         );
-        $factory = new ConstructorObjectFactory([
-            ActorHandler::class => $this->getNewActorHandler($stack->client),
-            \Psr\Log\LoggerInterface::class => $logger,
-        ]);
-        $runtime = new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
+        $handler = $this->getNewActorHandler($stack->client);
+        $runtime = new ActorRuntime($config, new ConstructorObjectFactory(), $logger, $handler);
         $reference = new ActorReference('life-' . bin2hex(random_bytes(4)), 'Lifecycle');
 
         return [$runtime, $reference];

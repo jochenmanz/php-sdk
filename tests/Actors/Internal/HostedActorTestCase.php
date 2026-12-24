@@ -12,7 +12,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
@@ -60,6 +59,17 @@ abstract class HostedActorTestCase extends DaprTests
         $this->id = 'hosted-' . bin2hex(random_bytes(6));
         $this->plainId = (string) random_int(100_000_000, 999_999_999);
         $this->paddedId = '00' . $this->plainId;
+    }
+
+    #[\Override]
+    protected function getHttpClientStack(
+        array $responseQueue = [],
+        array|null &$history = null,
+    ): MockedHttpClientContainer {
+        $stack = parent::getHttpClientStack($responseQueue, $history);
+        $stack->client->withoutActorState = true;
+
+        return $stack;
     }
 
     protected function refusal(Closure $call): ?\Dapr\Exceptions\Internal\ActorBusy
@@ -134,7 +144,7 @@ abstract class HostedActorTestCase extends DaprTests
             $factory = new HostedReusingFactory($factory, $cloneInstances);
         }
 
-        return new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
+        return new ActorRuntime($config, $factory, $logger, $this->getNewActorHandler($stack->client));
     }
 
     /**
@@ -164,7 +174,6 @@ abstract class HostedActorTestCase extends DaprTests
         }
         $runtime = new HostedRecordingRuntime(
             $config,
-            new ActorStateManager($config, $factory, $logger),
             $factory,
             $logger,
             $actorHandler,

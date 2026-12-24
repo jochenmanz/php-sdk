@@ -46,44 +46,6 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         self::assertSame($replacement, $runtime->resolveActor($reference, fn($actor) => $actor), 'stays active');
     }
 
-    public function testAnEvictionThatFailsAfterTheCommitLeavesTheReplacementAlone(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204), new Response(204), new Response(204)]);
-        $runtime = $this->runtime($stack, cacheClass: HostedFaultyFileCache::class);
-        $reference = new ActorReference($this->id, 'AliasA');
-        $actor = $this->put($runtime, $reference, 'a');
-        HostedFaultyFileCache::$failNextClear = true;
-        HostedFaultyFileCache::$suspendNextReset = true;
-        $turn = new Fiber(static fn(): mixed => $runtime->resolveActor($reference, static function (Actor $actor) use (
-            $runtime,
-        ): void {
-            $runtime->doMethod($actor, 'put', 'b');
-            $runtime->deactivateActor($actor);
-        }));
-
-        $failure = null;
-        try {
-            $turn->start();
-        } catch (RuntimeException $failure) {
-        }
-        $replacement = $this->put($runtime, $reference, 'r');
-        try {
-            if (!$turn->isTerminated()) {
-                $turn->resume();
-            }
-        } catch (RuntimeException $failure) {
-        }
-
-        self::assertSame('the cache store is unavailable', $failure?->getMessage());
-        self::assertCount(3, $stack->history);
-        $this->assertRequestBody(
-            '[{"operation":"upsert","request":{"key":"value","value":"b"}}]',
-            $stack->history[1]['request'],
-        );
-        self::assertNotSame($actor, $replacement);
-        self::assertSame($replacement, $runtime->resolveActor($reference, fn($actor) => $actor), 'still active');
-    }
-
     public function testADeactivationThatEndsWhileTheOutermostTurnCommitsHappensAfterTheCommit(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), self::waitingSidecar(new Response(204))]);

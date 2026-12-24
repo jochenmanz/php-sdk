@@ -9,8 +9,6 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\ActorState;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
@@ -44,20 +42,13 @@ final class PingActor extends Actor
     }
 }
 
-final class StoredValueState extends ActorState
+final class StoredValueState
 {
     public string $value = 'initial';
 }
 
 final class StatefulActor extends Actor
 {
-    public function __construct(
-        string $id,
-        private readonly StoredValueState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     #[\Override]
     public function getType(): string
     {
@@ -66,8 +57,8 @@ final class StatefulActor extends Actor
 
     public function write(string $value): string
     {
-        $previous = $this->state->value;
-        $this->state->value = $value;
+        $previous = $this->state(StoredValueState::class)->value;
+        $this->state(StoredValueState::class)->value = $value;
 
         return $previous;
     }
@@ -335,9 +326,9 @@ final class ActorHandlerConcurrencyTest extends TestCase
         ]);
         $this->runtime = new ActorRuntime(
             $config,
-            new ActorStateManager($config, $factory, $logger),
             $factory,
             $logger,
+            $this->handler,
         );
     }
 }

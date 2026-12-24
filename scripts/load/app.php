@@ -12,7 +12,6 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
@@ -154,20 +153,13 @@ interface ILoadCounter
     public function echo(string $payload): string;
 }
 
-final class LoadCounterState extends ActorState
+final class LoadCounterState
 {
     public int $count = 0;
 }
 
 final class LoadCounter extends Actor implements ILoadCounter
 {
-    public function __construct(
-        string $id,
-        private LoadCounterState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     public function getType(): string
     {
         return 'LoadCounter';
@@ -175,20 +167,20 @@ final class LoadCounter extends Actor implements ILoadCounter
 
     public function add(string $call): int
     {
-        $this->state->count++;
+        $this->state(LoadCounterState::class)->count++;
         done('calls', $call);
 
-        return $this->state->count;
+        return $this->state(LoadCounterState::class)->count;
     }
 
     public function addSlowly(string $call): int
     {
-        $count = $this->state->count;
+        $count = $this->state(LoadCounterState::class)->count;
         Concurrent::delay(0.05);
-        $this->state->count = $count + 1;
+        $this->state(LoadCounterState::class)->count = $count + 1;
         done('calls', $call);
 
-        return $this->state->count;
+        return $this->state(LoadCounterState::class)->count;
     }
 
     public function relay(string $target): int
@@ -200,7 +192,7 @@ final class LoadCounter extends Actor implements ILoadCounter
 
     public function get(): int
     {
-        return $this->state->count;
+        return $this->state(LoadCounterState::class)->count;
     }
 
     public function echo(string $payload): string

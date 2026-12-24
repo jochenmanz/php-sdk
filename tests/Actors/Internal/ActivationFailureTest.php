@@ -10,7 +10,6 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Handlers\ActorHandler;
@@ -150,7 +149,6 @@ final class ActivationFailureTest extends HostedActorTestCase
         $actorHandler = $this->getNewActorHandler($stack->client);
         $runtime = new ActorRuntime(
             $config,
-            new ActorStateManager($config, $factory, $logger),
             $factory,
             $logger,
             $actorHandler,
@@ -194,7 +192,6 @@ final class ActivationFailureTest extends HostedActorTestCase
         ]);
         $runtime = new ActorRuntime(
             $config,
-            new ActorStateManager($config, $factory, $logger),
             $factory,
             $logger,
             $actorHandler,

@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
+use Dapr\Actors\Internal\ActorStates;
 use Dapr\Actors\Internal\KeyLedger;
 use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Tests\Fixtures\KeyLedger\KeyLedgerTestState;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionProperty;
@@ -27,10 +26,9 @@ abstract class KeyLedgerTestCase extends TestCase
         return count(new ReflectionProperty($ledger, 'holders')->getValue($ledger));
     }
 
-    /** @return array<string, ActorState> */
-    protected function dummyStates(): array
+    protected function dummyStates(): ActorStates
     {
-        return ['state' => new ReflectionClass(KeyLedgerTestState::class)->newInstanceWithoutConstructor()];
+        return new ReflectionClass(ActorStates::class)->newInstanceWithoutConstructor();
     }
 
     /** @param callable(): mixed $fn */

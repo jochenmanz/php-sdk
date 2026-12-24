@@ -12,7 +12,6 @@ use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\Actors\ActorClass;
-use Dapr\Tests\Fixtures\Actors\BrokenActorWithState;
 use GuzzleHttp\Psr7\Response;
 use JetBrains\PhpStorm\Pure;
 
@@ -42,28 +41,16 @@ class ActorTestNullableActor extends \Dapr\Actors\Actor implements ActorTestNull
     }
 }
 
+final class ActorTestBrokenActor extends \Dapr\Actors\Actor
+{
+    public function __construct(string $id, string $cannotResolve)
+    {
+        parent::__construct($id);
+    }
+}
+
 final class ActorRuntimeTest extends DaprTests
 {
-    /** @var list<string> */
-    private array $ownedActorIds = [];
-
-    #[\Override]
-    public function tearDown(): void
-    {
-        foreach ($this->ownedActorIds as $id) {
-            $cache = new \Dapr\Tests\Mocks\FileCache(new ActorReference($id, 'TestActor'), 'cleanup');
-            $cache->clearActor('TestActor', $id);
-        }
-        parent::tearDown();
-    }
-
-    private function actorId(): string
-    {
-        $id = bin2hex(random_bytes(8));
-        $this->ownedActorIds[] = $id;
-        return $id;
-    }
-
     private function registerActor(string $name, string $implementation, bool $keepActive = false): void
     {
         $config = [$name => $implementation];
@@ -92,6 +79,7 @@ final class ActorRuntimeTest extends DaprTests
             }
         }
         $stack = $this->getHttpClientStack([new Response(204)]);
+        $stack->client->withoutActorState = true;
         $handler = $this->getNewActorHandler($stack->client);
         $this->setOverride(ActorHandler::class, $handler);
 
@@ -104,7 +92,7 @@ final class ActorRuntimeTest extends DaprTests
 
     public function testActorRuntime(): void
     {
-        $id = $this->actorId();
+        $id = bin2hex(random_bytes(8));
         $this->registerActor('TestActor', ActorClass::class);
         $assert = $this->assertState(
             [
@@ -125,7 +113,7 @@ final class ActorRuntimeTest extends DaprTests
 
     public function testANullArgumentReachesARequiredNullableParameter(): void
     {
-        $id = $this->actorId();
+        $id = bin2hex(random_bytes(8));
         $this->registerActor('NullableArg', ActorTestNullableActor::class);
         $runtime = $this->resolve(ActorRuntime::class);
 
@@ -143,7 +131,7 @@ final class ActorRuntimeTest extends DaprTests
         \Dapr\Tests\Fixtures\Actors\ActivationCountingActor::$activationCount = 0;
         $this->registerActor('TestActor', \Dapr\Tests\Fixtures\Actors\ActivationCountingActor::class, keepActive: true);
         $runtime = $this->resolve(ActorRuntime::class);
-        $reference = new ActorReference($this->actorId(), 'TestActor');
+        $reference = new ActorReference(bin2hex(random_bytes(8)), 'TestActor');
 
         $first = $runtime->resolveActor($reference, fn($actor) => $actor);
         $second = $runtime->resolveActor($reference, fn($actor) => $actor);
@@ -164,7 +152,7 @@ final class ActorRuntimeTest extends DaprTests
         class_exists(ActorClass::class);
         $this->registerActor('TestActor', \Dapr\Tests\Fixtures\Actors\ActivationCountingActor::class);
         $runtime = $this->resolve(ActorRuntime::class);
-        $reference = new ActorReference($this->actorId(), 'TestActor');
+        $reference = new ActorReference(bin2hex(random_bytes(8)), 'TestActor');
         $first = $runtime->resolveActor($reference, fn($actor) => $actor);
         try {
             $runtime->resolveActor($reference, static function ($actor): void {
@@ -188,12 +176,12 @@ final class ActorRuntimeTest extends DaprTests
         $runtime->resolveActor(new ActorReference('1', 'NonExistent'), fn($actor) => null);
     }
 
-    public function testActorStateResolutionFailure(): void
+    public function testAnActorWithAMissingDependencyIsNotFound(): void
     {
-        $this->registerActor('BrokenState', BrokenActorWithState::class);
+        $this->registerActor('Broken', ActorTestBrokenActor::class);
         $runtime = $this->resolve(ActorRuntime::class);
         $this->expectException(NotFound::class);
         $this->expectExceptionMessage('Actor could not be located');
-        $runtime->resolveActor(new ActorReference('1', 'BrokenState'), fn($actor) => null);
+        $runtime->resolveActor(new ActorReference('1', 'Broken'), fn($actor) => null);
     }
 }

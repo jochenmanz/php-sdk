@@ -6,7 +6,6 @@ namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
@@ -21,7 +20,7 @@ interface WorkersCounterApi
     public function increment(): int;
 }
 
-final class WorkersCounterState extends ActorState
+final class WorkersCounterState
 {
     public int $count = 0;
 }
@@ -29,13 +28,6 @@ final class WorkersCounterState extends ActorState
 final class WorkersCounter extends Actor implements WorkersCounterApi
 {
     public static int $activations = 0;
-
-    public function __construct(
-        string $id,
-        private WorkersCounterState $state,
-    ) {
-        parent::__construct($id);
-    }
 
     #[\Override]
     public function getType(): string
@@ -52,7 +44,7 @@ final class WorkersCounter extends Actor implements WorkersCounterApi
     #[\Override]
     public function increment(): int
     {
-        return ++$this->state->count;
+        return ++$this->state(WorkersCounterState::class)->count;
     }
 }
 

@@ -10,6 +10,7 @@ use Dapr\Exceptions\DaprException;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -19,6 +20,9 @@ final class MockTransport implements SidecarTransport, \Countable
 {
     /** @var list<array{request: Request, options: array<string, mixed>}> */
     public array $history = [];
+
+    /** Whether actors have no state yet: reads of it need no queued answer and are not kept. */
+    public bool $withoutActorState = false;
 
     /**
      * @param list<array{request: Request, options: array<string, mixed>}> $history also receives the requests
@@ -51,6 +55,9 @@ final class MockTransport implements SidecarTransport, \Countable
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface
     {
+        if ($this->withoutActorState && $method === 'GET' && preg_match('#^/v1\.0/actors/[^/]+/[^/]+/state/#', $path)) {
+            return Create::promiseFor(new Response(204));
+        }
         $query = $options['query'] ?? '';
         $query = is_array($query) ? http_build_query($query, '', '&', PHP_QUERY_RFC3986) : $query;
         $request = new Request(

@@ -33,8 +33,8 @@ class ActorRuntime
     private readonly Activation $activation;
 
     /**
-     * @param ActorHandler $actorHandler backs the state, timers and reminders of the actors when the object factory did not
-     *                                   bind them via `init()`. They always address the reference passed by the sidecar.
+     * @param ActorHandler $actorHandler backs the state of the actors, and their timers and reminders when the object factory
+     *                                   did not bind these via `init()`
      */
     public function __construct(
         ActorConfig $actorConfig,

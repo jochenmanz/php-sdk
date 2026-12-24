@@ -24,13 +24,6 @@ final class HostedAliasActor extends Actor implements HostedAliasActorApi
 
     public static ?Closure $whileNaming = null;
 
-    public function __construct(
-        string $id,
-        private HostedAliasState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     #[\Override]
     public function getType(): string
     {
@@ -58,7 +51,7 @@ final class HostedAliasActor extends Actor implements HostedAliasActorApi
     {
         ++self::$deactivations;
         if (self::$writeOnDeactivation) {
-            $this->state->value = 'goodbye';
+            $this->state(HostedAliasState::class)->value = 'goodbye';
         }
         if (self::$whileDeactivating !== null) {
             (self::$whileDeactivating)();
@@ -67,7 +60,7 @@ final class HostedAliasActor extends Actor implements HostedAliasActorApi
 
     public function put(string $value): void
     {
-        $this->state->value = $value;
+        $this->state(HostedAliasState::class)->value = $value;
     }
 
     public function timers(): void

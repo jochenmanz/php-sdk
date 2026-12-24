@@ -22,7 +22,7 @@ class CallbackActor extends Actor implements CallbackActorApi
 
     public function __construct(
         protected string $id,
-        private readonly CallbackActorState $state,
+        
         private readonly ActorHandler $actors,
         private readonly LoggerInterface $logger,
     ) {
@@ -51,12 +51,12 @@ class CallbackActor extends Actor implements CallbackActorApi
 
     public function bump(): int
     {
-        return ++$this->state->count;
+        return ++$this->state(CallbackActorState::class)->count;
     }
 
     public function bumpAndFail(): never
     {
-        $this->state->count++;
+        $this->state(CallbackActorState::class)->count++;
 
         throw new RuntimeException('boom');
     }

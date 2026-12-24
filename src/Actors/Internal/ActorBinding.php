@@ -19,17 +19,16 @@ final class ActorBinding
     private function __construct() {}
 
     /**
-     * Binds `$handler` unless the object factory called `init()` already, and always addresses `$reference`. The states are
-     * new also when the factory returns an actor that was used before.
+     * Always addresses `$reference`. Timers and reminders use `$handler` unless the object factory called `init()` already.
+     * The states are new also when the factory returns an actor that was used before.
      */
     public static function bind(Actor $actor, ActorHandler $handler, ActorReference $reference): ActorStates
     {
-        $bound = new ReflectionProperty(Actor::class, 'actorHandler');
-        if ($bound->isInitialized($actor)) {
-            /** @var ActorHandler $handler */
-            $handler = $bound->getValue($actor);
+        if (new ReflectionProperty(Actor::class, 'actorHandler')->isInitialized($actor)) {
+            new ReflectionProperty(Actor::class, 'reference')->setValue($actor, $reference);
+        } else {
+            $actor->init($handler, $reference);
         }
-        $actor->init($handler, $reference);
         $states = new ActorStates($handler, $reference);
         new ReflectionProperty(Actor::class, 'states')->setValue($actor, $states);
 

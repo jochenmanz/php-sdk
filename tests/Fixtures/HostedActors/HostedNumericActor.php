@@ -15,7 +15,7 @@ final class HostedNumericActor extends Actor implements HostedNumericActorApi
 
     public function __construct(
         string $id,
-        private HostedAliasState $state,
+        
     ) {
         parent::__construct($id);
         $this->instance = ++self::$instances;
@@ -53,7 +53,7 @@ final class HostedNumericActor extends Actor implements HostedNumericActorApi
 
     public function put(string $value): void
     {
-        $this->state->value = $value;
+        $this->state(HostedAliasState::class)->value = $value;
     }
 
     public function instance(): int

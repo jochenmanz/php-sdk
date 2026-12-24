@@ -5,18 +5,14 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\Activating;
 use Dapr\Actors\Internal\ActivationTicket;
 use Dapr\Actors\Internal\Active;
-use Dapr\Actors\Internal\Clearing;
-use Dapr\Actors\Internal\ClearTicket;
+use Dapr\Actors\Internal\ActorStates;
 use Dapr\Actors\Internal\Evicting;
 use Dapr\Actors\Internal\EvictTicket;
 use Dapr\Actors\Internal\KeyLedger;
 use Dapr\Actors\Internal\NestedRollbackTicket;
-use Dapr\Actors\Internal\PoisonedTurn;
-use Dapr\Actors\Internal\Retention;
 use Dapr\Actors\Internal\RollingBackNested;
 use Dapr\Actors\Internal\SettleTicket;
 use Dapr\Actors\Internal\Settling;
@@ -76,10 +72,9 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         self::assertArrayHasKey(Active::class, $seenSlotTypes);
         self::assertArrayHasKey(RollingBackNested::class, $seenSlotTypes);
         self::assertArrayHasKey(Settling::class, $seenSlotTypes);
-        self::assertArrayHasKey(Clearing::class, $seenSlotTypes);
         self::assertArrayHasKey(Evicting::class, $seenSlotTypes);
-        self::assertGreaterThan(60, $exploredStates);
-        self::assertGreaterThan(300, $transitionsChecked);
+        self::assertGreaterThan(30, $exploredStates);
+        self::assertGreaterThan(100, $transitionsChecked);
     }
 
     public function testNoSequenceOfStepsLetsTwoActorsShareAnInstance(): void
@@ -112,25 +107,20 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         $ledger->unwind($turnA);
 
         self::assertNull($ledger->slot($keyA));
-        self::assertTrue($ledger->isDirty($keyA));
         self::assertNull($ledger->holderOf($actor1));
         self::assertInstanceOf(Active::class, $ledger->slot($keyB));
-        self::assertFalse($ledger->isDirty($keyB));
         self::assertSame($keyB, $ledger->holderOf($actor2)?->key);
         self::assertSame(1, $this->holderCount($ledger));
 
         $settleB = $ledger->leaveTurn($turnB, TurnExit::Returned);
         self::assertInstanceOf(SettleTicket::class, $settleB);
-        self::assertNull($ledger->finishSettle($settleB, true));
+        $ledger->finishSettle($settleB);
         self::assertSame($keyB, $ledger->holderOf($actor2)?->key);
 
         $actA2 = $ledger->admitTurn($refA);
         self::assertInstanceOf(ActivationTicket::class, $actA2);
-        self::assertTrue($actA2->clearFirst);
-        $ledger->markPreActivationCleared($actA2);
         self::assertNull($ledger->bindInstance($actA2, $actor1));
         $turnA2 = $ledger->succeedActivation($actA2, $actor1, $states);
-        self::assertFalse($ledger->isDirty($keyA));
         self::assertSame(2, $this->holderCount($ledger));
 
         $deactB = $ledger->beginDeactivateInstance($actor2, $refA);
@@ -138,9 +128,7 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         self::assertSame($keyB, $deactB->key);
         $settleB2 = $ledger->leaveTurn($deactB, TurnExit::Returned);
         self::assertInstanceOf(SettleTicket::class, $settleB2);
-        $clearB = $ledger->finishSettle($settleB2, true);
-        self::assertInstanceOf(ClearTicket::class, $clearB);
-        $ledger->finishClear($clearB, true);
+        $ledger->finishSettle($settleB2);
 
         self::assertNull($ledger->slot($keyB));
         self::assertNull($ledger->holderOf($actor2));
@@ -152,7 +140,6 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
 
     /**
      * @param list<string> $trace
-     * @param array<string, ActorState> $states
      * @return array{
      *     0: KeyLedger,
      *     1: array{
@@ -162,14 +149,12 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
      *         openTurns: array<int, TurnTicket>,
      *         rollback: ?NestedRollbackTicket,
      *         settle: ?SettleTicket,
-     *         clear: ?ClearTicket,
      *         evict: ?EvictTicket,
-     *         stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|ClearTicket|EvictTicket>,
-     *         expectDirty: bool,
+     *         stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket>,
      *     }
      * }
      */
-    private function replayTrace(array $trace, ActorReference $ref, array $states): array
+    private function replayTrace(array $trace, ActorReference $ref, ActorStates $states): array
     {
         $ledger = new KeyLedger();
         $env = [
@@ -179,10 +164,8 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
             'openTurns' => [],
             'rollback' => null,
             'settle' => null,
-            'clear' => null,
             'evict' => null,
             'stale' => [],
-            'expectDirty' => false,
         ];
 
         foreach ($trace as $action) {
@@ -200,19 +183,16 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
      *     openTurns: array<int, TurnTicket>,
      *     rollback: ?NestedRollbackTicket,
      *     settle: ?SettleTicket,
-     *     clear: ?ClearTicket,
      *     evict: ?EvictTicket,
-     *     stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|ClearTicket|EvictTicket>,
-     *     expectDirty: bool,
+     *     stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket>,
      * } $env
-     * @param array<string, ActorState> $states
      */
     private function applyAction(
         KeyLedger $ledger,
         array &$env,
         string $action,
         ActorReference $ref,
-        array $states,
+        ActorStates $states,
     ): void {
         switch ($action) {
             case 'admitTurn':
@@ -236,24 +216,13 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                     $env['evict'] = $res;
                 } else {
                     self::assertInstanceOf(UnheldLiveCollision::class, $res);
-                    $ledger->finishUnheldCollision($res);
+                    $ledger->unwind($res);
                 }
-                return;
-
-            case 'markPreActivationCleared':
-                self::assertNotNull($env['activation']);
-                $ledger->markPreActivationCleared($env['activation']);
-                $env['expectDirty'] = false;
                 return;
 
             case 'bindInstance':
                 self::assertNotNull($env['activation']);
                 self::assertNull($ledger->bindInstance($env['activation'], $env['actor1']));
-                return;
-
-            case 'markStatesResolved':
-                self::assertNotNull($env['activation']);
-                $ledger->markStatesResolved($env['activation']);
                 return;
 
             case 'succeedActivation':
@@ -263,47 +232,13 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                 $env['stale'][] = $ticket;
                 $env['activation'] = null;
                 $env['openTurns'][$turn->turnId] = $turn;
-                $env['expectDirty'] = false;
-                return;
-
-            case 'failActivationEmpty':
-            case 'failActivationStates':
-                self::assertNotNull($env['activation']);
-                $ticket = $env['activation'];
-                $slotBefore = $ledger->slot($ticket->key);
-                self::assertInstanceOf(Activating::class, $slotBefore);
-                $passedStates = $action === 'failActivationStates' ? $states : [];
-                $clear = $ledger->failActivation($ticket, $passedStates);
-                $env['stale'][] = $ticket;
-                $env['activation'] = null;
-                if ($clear !== null) {
-                    $env['clear'] = $clear;
-                } elseif (
-                    $slotBefore->ticket->clearFirst && !$slotBefore->preActivationCleared
-                    || $slotBefore->deferredClear
-                    || $slotBefore->statesResolved
-                    || $passedStates !== []
-                ) {
-                    $env['expectDirty'] = true;
-                }
                 return;
 
             case 'unwindActivation':
                 self::assertNotNull($env['activation']);
-                $ticket = $env['activation'];
-                $slotBefore = $ledger->slot($ticket->key);
-                self::assertInstanceOf(Activating::class, $slotBefore);
-                $ledger->unwind($ticket);
-                $env['stale'][] = $ticket;
+                $ledger->unwind($env['activation']);
+                $env['stale'][] = $env['activation'];
                 $env['activation'] = null;
-                if (
-                    $slotBefore->ticket->clearFirst
-                    || $slotBefore->statesResolved
-                    || $slotBefore->deferredClear
-                    || $slotBefore->actor() !== null
-                ) {
-                    $env['expectDirty'] = true;
-                }
                 return;
 
             case 'claimDeactivationHook':
@@ -323,8 +258,6 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                     $env['rollback'] = $decision;
                 } elseif ($decision instanceof SettleTicket) {
                     $env['settle'] = $decision;
-                } elseif ($decision instanceof PoisonedTurn) {
-                    $env['expectDirty'] = true;
                 }
                 return;
 
@@ -333,7 +266,6 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                 self::assertInstanceOf(TurnTicket::class, $turn);
                 $ledger->unwind($turn);
                 $env['stale'][] = $turn;
-                $env['expectDirty'] = true;
                 return;
 
             case 'finishNestedRollbackOk':
@@ -341,15 +273,9 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                 self::assertNotNull($env['rollback']);
                 $rb = $env['rollback'];
                 $ok = $action === 'finishNestedRollbackOk';
-                $settle = $ledger->finishNestedRollback($rb, $ok);
+                $ledger->finishNestedRollback($rb, $ok);
                 $env['stale'][] = $rb;
                 $env['rollback'] = null;
-                if (!$ok) {
-                    $env['expectDirty'] = true;
-                }
-                if ($settle !== null) {
-                    $env['settle'] = $settle;
-                }
                 return;
 
             case 'unwindNestedRollback':
@@ -358,23 +284,13 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                 $ledger->unwind($rb);
                 $env['stale'][] = $rb;
                 $env['rollback'] = null;
-                $env['expectDirty'] = true;
                 return;
 
-            case 'finishSettleOk':
-            case 'finishSettleFail':
+            case 'finishSettle':
                 self::assertNotNull($env['settle']);
-                $settle = $env['settle'];
-                $ok = $action === 'finishSettleOk';
-                $clear = $ledger->finishSettle($settle, $ok);
-                $env['stale'][] = $settle;
+                $ledger->finishSettle($env['settle']);
+                $env['stale'][] = $env['settle'];
                 $env['settle'] = null;
-                if (!$ok) {
-                    $env['expectDirty'] = true;
-                }
-                if ($clear !== null) {
-                    $env['clear'] = $clear;
-                }
                 return;
 
             case 'unwindSettle':
@@ -383,38 +299,6 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                 $ledger->unwind($settle);
                 $env['stale'][] = $settle;
                 $env['settle'] = null;
-                $env['expectDirty'] = true;
-                return;
-
-            case 'finishClearOk':
-            case 'finishClearFail':
-                self::assertNotNull($env['clear']);
-                $clear = $env['clear'];
-                $ok = $action === 'finishClearOk';
-                $ledger->finishClear($clear, $ok);
-                $env['stale'][] = $clear;
-                $env['clear'] = null;
-                $env['expectDirty'] = !$ok;
-                return;
-
-            case 'unwindClear':
-                self::assertNotNull($env['clear']);
-                $clear = $env['clear'];
-                $ledger->unwind($clear);
-                $env['stale'][] = $clear;
-                $env['clear'] = null;
-                $env['expectDirty'] = true;
-                return;
-
-            case 'finishEvictOk':
-            case 'finishEvictFail':
-                self::assertNotNull($env['evict']);
-                $evict = $env['evict'];
-                $ok = $action === 'finishEvictOk';
-                $ledger->finishClear($evict, $ok);
-                $env['stale'][] = $evict;
-                $env['evict'] = null;
-                $env['expectDirty'] = !$ok;
                 return;
 
             case 'unwindEvict':
@@ -423,7 +307,6 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                 $ledger->unwind($evict);
                 $env['stale'][] = $evict;
                 $env['evict'] = null;
-                $env['expectDirty'] = true;
                 return;
         }
 
@@ -438,10 +321,8 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
      *     openTurns: array<int, TurnTicket>,
      *     rollback: ?NestedRollbackTicket,
      *     settle: ?SettleTicket,
-     *     clear: ?ClearTicket,
      *     evict: ?EvictTicket,
-     *     stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|ClearTicket|EvictTicket>,
-     *     expectDirty: bool,
+     *     stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket>,
      * } $env
      * @return list<string>
      */
@@ -455,23 +336,13 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         }
 
         if ($slot instanceof Activating) {
-            if ($slot->ticket->clearFirst && !$slot->preActivationCleared) {
-                $actions[] = 'markPreActivationCleared';
-            }
             if ($slot->actor() === null) {
                 $actions[] = 'bindInstance';
             }
-            if (!$slot->statesResolved) {
-                $actions[] = 'markStatesResolved';
-            }
-            if ($slot->actor() !== null && (!$slot->ticket->clearFirst || $slot->preActivationCleared)) {
+            if ($slot->actor() !== null) {
                 $actions[] = 'succeedActivation';
             }
-            if (!$slot->deferredClear) {
-                $actions[] = 'beginDeactivateInstanceUnheld';
-            }
-            $actions[] = 'failActivationEmpty';
-            $actions[] = 'failActivationStates';
+            $actions[] = 'beginDeactivateInstanceUnheld';
             $actions[] = 'unwindActivation';
 
             return $actions;
@@ -484,7 +355,7 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
             }
             $actions[] = 'beginDeactivateInstanceUnheld';
             if (!$slot->isIdle()) {
-                if (!$slot->hookCalled && $slot->retention->atLeast(Retention::Clear)) {
+                if (!$slot->hookCalled) {
                     $actions[] = 'claimDeactivationHook';
                 }
                 $actions[] = 'leaveTurnReturned';
@@ -509,14 +380,10 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         }
 
         if ($slot instanceof Settling) {
-            return ['finishSettleOk', 'finishSettleFail', 'unwindSettle'];
+            return ['finishSettle', 'unwindSettle'];
         }
 
-        if ($slot instanceof Clearing) {
-            return ['finishClearOk', 'finishClearFail', 'unwindClear'];
-        }
-
-        return ['finishEvictOk', 'finishEvictFail', 'unwindEvict'];
+        return ['unwindEvict'];
     }
 
     /**
@@ -527,10 +394,8 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
      *     openTurns: array<int, TurnTicket>,
      *     rollback: ?NestedRollbackTicket,
      *     settle: ?SettleTicket,
-     *     clear: ?ClearTicket,
      *     evict: ?EvictTicket,
-     *     stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|ClearTicket|EvictTicket>,
-     *     expectDirty: bool,
+     *     stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket>,
      * } $env
      */
     private function assertInvariants(KeyLedger $ledger, string $key, ActorReference $ref, array $env): void
@@ -566,7 +431,6 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         }
 
         if ($slot !== null && !$slot instanceof Active) {
-            $dirtyBefore = $ledger->isDirty($key);
             $this->assertBusy(static fn() => $ledger->admitTurn($ref), $ref);
             if ($heldActor !== null) {
                 $this->assertBusy(
@@ -577,19 +441,15 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
             if ($slot instanceof Evicting) {
                 $this->assertBusy(static fn() => $ledger->beginDeactivateInstance($env['actor2'], $ref), $ref);
             }
-            if ($slot instanceof RollingBackNested || $slot instanceof Settling || $slot instanceof Clearing) {
+            if ($slot instanceof RollingBackNested || $slot instanceof Settling) {
                 $collision = $ledger->beginDeactivateInstance($env['actor2'], $ref);
                 self::assertInstanceOf(UnheldLiveCollision::class, $collision);
-                self::assertFalse($collision->deferredToActivation);
-                $ledger->finishUnheldCollision($collision);
+                $ledger->unwind($collision);
             }
             self::assertSame($slot, $ledger->slot($key));
-            self::assertSame($dirtyBefore, $ledger->isDirty($key));
         }
 
         self::assertSame($isHeld ? 1 : 0, $this->holderCount($ledger), 'Refused calls must not reserve an instance');
-
-        self::assertSame($env['expectDirty'], $ledger->isDirty($key));
     }
 
     /**
@@ -600,24 +460,20 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
      *     openTurns: array<int, TurnTicket>,
      *     rollback: ?NestedRollbackTicket,
      *     settle: ?SettleTicket,
-     *     clear: ?ClearTicket,
      *     evict: ?EvictTicket,
-     *     stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|ClearTicket|EvictTicket>,
-     *     expectDirty: bool,
+     *     stale: list<ActivationTicket|TurnTicket|NestedRollbackTicket|SettleTicket|EvictTicket>,
      * } $env
-     * @param array<string, ActorState> $states
      */
-    private function assertStaleTicketsDoNotMutate(KeyLedger $ledger, string $key, array $env, array $states): void
+    private function assertStaleTicketsDoNotMutate(KeyLedger $ledger, string $key, array $env, ActorStates $states): void
     {
         $recent = array_slice($env['stale'], -3);
         $slotBefore = $ledger->slot($key);
-        $dirtyBefore = $ledger->isDirty($key);
         $heldBefore = $this->holderCount($ledger);
 
         foreach ($recent as $ticket) {
             if ($ticket instanceof ActivationTicket) {
                 $this->assertIllegal(static fn() => $ledger->succeedActivation($ticket, $env['actor1'], $states));
-                $this->assertIllegal(static fn() => $ledger->failActivation($ticket));
+                $this->assertIllegal(static fn() => $ledger->bindInstance($ticket, $env['actor2']));
                 $ledger->unwind($ticket);
             } elseif ($ticket instanceof TurnTicket) {
                 $this->assertIllegal(static fn() => $ledger->leaveTurn($ticket, TurnExit::Returned));
@@ -627,27 +483,21 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
                 $this->assertIllegal(static fn() => $ledger->finishNestedRollback($ticket, true));
                 $ledger->unwind($ticket);
             } elseif ($ticket instanceof SettleTicket) {
-                $this->assertIllegal(static fn() => $ledger->finishSettle($ticket, true));
-                $ledger->unwind($ticket);
-            } elseif ($ticket instanceof ClearTicket) {
-                $this->assertIllegal(static fn() => $ledger->finishClear($ticket, true));
+                $this->assertIllegal(static fn() => $ledger->finishSettle($ticket));
                 $ledger->unwind($ticket);
             } else {
-                $this->assertIllegal(static fn() => $ledger->finishClear($ticket, true));
                 $ledger->unwind($ticket);
             }
 
             self::assertSame($slotBefore, $ledger->slot($key));
-            self::assertSame($dirtyBefore, $ledger->isDirty($key));
             self::assertSame($heldBefore, $this->holderCount($ledger));
         }
     }
 
     /**
      * @param list<string> $trace
-     * @param array<string, ActorState> $states
      */
-    private function assertCanReachQuiescence(array $trace, ActorReference $ref, array $states): void
+    private function assertCanReachQuiescence(array $trace, ActorReference $ref, ActorStates $states): void
     {
         [$ledger, $env] = $this->replayTrace($trace, $ref, $states);
         $key = KeyLedger::keyOf($ref);
@@ -663,9 +513,6 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         }
         if ($env['settle'] !== null) {
             $ledger->unwind($env['settle']);
-        }
-        if ($env['clear'] !== null) {
-            $ledger->unwind($env['clear']);
         }
         if ($env['evict'] !== null) {
             $ledger->unwind($env['evict']);
@@ -683,28 +530,18 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
      */
     private function stateSignature(KeyLedger $ledger, string $key, array $openTurns): string
     {
-        $dirty = $ledger->isDirty($key) ? 'D' : 'C';
         $slot = $ledger->slot($key);
         if ($slot === null) {
-            return "Vacant:{$dirty}";
+            return 'Vacant';
         }
 
         if ($slot instanceof Activating) {
-            return sprintf(
-                'Activating:%s:cf=%d:act=%d:pac=%d:sr=%d:dc=%d',
-                $dirty,
-                (int) $slot->ticket->clearFirst,
-                (int) ($slot->actor() !== null),
-                (int) $slot->preActivationCleared,
-                (int) $slot->statesResolved,
-                (int) $slot->deferredClear,
-            );
+            return 'Activating:act=' . (int) ($slot->actor() !== null);
         }
 
         if ($slot instanceof Active) {
             return sprintf(
-                'Active:%s:t=%d:r=%d:h=%d:ot=%d',
-                $dirty,
+                'Active:t=%d:r=%d:h=%d:ot=%d',
                 count($slot->openTurns),
                 $slot->retention->value,
                 (int) $slot->hookCalled,
@@ -714,8 +551,7 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
 
         if ($slot instanceof RollingBackNested) {
             return sprintf(
-                'RollingBackNested:%s:t=%d:r=%d:h=%d:ot=%d',
-                $dirty,
+                'RollingBackNested:t=%d:r=%d:h=%d:ot=%d',
                 count($slot->active->openTurns),
                 $slot->active->retention->value,
                 (int) $slot->active->hookCalled,
@@ -724,13 +560,9 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         }
 
         if ($slot instanceof Settling) {
-            return sprintf('Settling:%s:op=%s:r=%d', $dirty, $slot->ticket->op->name, $slot->active->retention->value);
+            return 'Settling:r=' . $slot->active->retention->value;
         }
 
-        if ($slot instanceof Clearing) {
-            return sprintf('Clearing:%s:act=%d', $dirty, (int) ($slot->actor() !== null));
-        }
-
-        return "Evicting:{$dirty}";
+        return 'Evicting';
     }
 }

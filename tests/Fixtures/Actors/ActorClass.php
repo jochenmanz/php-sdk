@@ -9,11 +9,6 @@ use JetBrains\PhpStorm\Pure;
 
 class ActorClass extends Actor implements ITestActor
 {
-    #[Pure] public function __construct(protected string $id, private readonly TestActorState $state)
-    {
-        parent::__construct($id);
-    }
-
     public function getType(): string
     {
         return 'TestActor';
@@ -21,7 +16,7 @@ class ActorClass extends Actor implements ITestActor
 
     public function aFunction($value): array
     {
-        $this->state->value = $value;
+        $this->state(TestActorState::class)->value = $value;
 
         return [$value];
     }

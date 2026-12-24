@@ -21,22 +21,6 @@ class ActorConfigTest extends DaprTests
         new ActorConfig([ActorClass::class]);
     }
 
-    public function testActorClassCanBeRegisteredUnderTwoAliases(): void
-    {
-        $config = new ActorConfig(['first' => ActorClass::class, 'second' => ActorClass::class]);
-
-        $this->assertSame(ActorClass::class, $config->getActorClass('first'));
-        $this->assertSame(ActorClass::class, $config->getActorClass('second'));
-        $this->assertNotEmpty($config->getStateTypes(ActorClass::class));
-    }
-
-    public function testDuplicateStateTypesAreRejectedBeforeActivation(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('injects state type');
-        new ActorConfig(['duplicate' => DuplicateStateActor::class]);
-    }
-
     public function testRemoteInterfaceCannotDeclareAnSdkLifecycleMethod(): void
     {
         $this->expectException(InvalidArgumentException::class);
@@ -148,19 +132,6 @@ class ActorConfigTest extends DaprTests
         new ActorConfig(remindersStoragePartitions: 0);
     }
 
-}
-
-class DuplicateStateActor extends \Dapr\Actors\Actor
-{
-    public function __construct(
-        public \Dapr\Tests\Fixtures\Actors\TestActorState $first,
-        public \Dapr\Tests\Fixtures\Actors\TestActorState $second,
-    ) {}
-
-    public function getType(): string
-    {
-        return 'duplicate';
-    }
 }
 
 #[\Dapr\Actors\Attributes\ActorInterface]

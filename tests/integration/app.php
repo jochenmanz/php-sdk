@@ -7,7 +7,6 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use Dapr\Client\DaprClient;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\ActorState;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\AppCallback\BindingEvent;
@@ -68,7 +67,7 @@ class SimpleObject
     }
 }
 
-class SimpleActorState extends ActorState
+class SimpleActorState
 {
     public int $count = 0;
     public ?SimpleObject $complex_object = null;
@@ -76,13 +75,6 @@ class SimpleActorState extends ActorState
 
 class SimpleActor extends Actor implements ISimpleActor
 {
-    public function __construct(
-        protected string $id,
-        private readonly SimpleActorState $state,
-    ) {
-        parent::__construct($id);
-    }
-
     public function getType(): string
     {
         return 'SimpleActor';
@@ -100,22 +92,22 @@ class SimpleActor extends Actor implements ISimpleActor
 
     public function increment(int $amount = 1): void
     {
-        $this->state->count += $amount;
+        $this->state(SimpleActorState::class)->count += $amount;
     }
 
     public function getCount(): int
     {
-        return $this->state->count ?? 0;
+        return $this->state(SimpleActorState::class)->count ?? 0;
     }
 
     public function setObject(SimpleObject $object): void
     {
-        $this->state->complex_object = $object;
+        $this->state(SimpleActorState::class)->complex_object = $object;
     }
 
     public function getObject(): SimpleObject
     {
-        return $this->state->complex_object;
+        return $this->state(SimpleActorState::class)->complex_object;
     }
 
     public function aFunction(): bool

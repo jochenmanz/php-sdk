@@ -12,7 +12,7 @@ use Dapr\Workflow\Internal\Worker\WorkItemKind;
 use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\NonRetriableException;
 use Dapr\Workflow\Registry;
-use Dapr\Workflow\RegistryException;
+use Dapr\Workflow\Internal\RegistryException;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\TaskFailedException;
 use Dapr\Workflow\WorkflowContext;

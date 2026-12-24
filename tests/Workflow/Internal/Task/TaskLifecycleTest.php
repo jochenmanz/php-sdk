@@ -158,11 +158,6 @@ class TaskLifecycleTest extends TestCase
         self::assertSame(1, $chain->taskId, 'Retry chain keeps the sequence ID of its first attempt');
     }
 
-    public function testAWorkflowCanReadTheKindOfATaskAsAString(): void
-    {
-        self::assertSame('childWorkflow', new ResolvableTask(1, TaskKind::ChildWorkflow, 'Child')->type);
-    }
-
     public function testEventWaitWithoutTimeoutHasNoTimeoutTaskId(): void
     {
         $wait = new EventWaitTask('approved', timeoutTaskId: null);

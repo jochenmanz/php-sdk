@@ -131,7 +131,7 @@ class WorkflowChildRetryTest extends TestCase
             5,
             1,
             handle: static function (TaskFailedException $e) use (&$seen): bool {
-                $seen[] = [$e->taskKind, $e->taskName, $e->errorMessage];
+                $seen[] = [$e->taskKind->value, $e->taskName, $e->errorMessage];
 
                 return $e->errorMessage !== 'second';
             },
@@ -330,7 +330,7 @@ class WorkflowChildRetryTest extends TestCase
             $child = $ctx->callChildWorkflow('Fulfil', ['order' => 7], retryPolicy: new RetryPolicy(3, 1));
             $deadline = $ctx->createTimer(600);
             $winner = yield $ctx->whenAny([$child, $deadline]);
-            $seen[] = [$winner === $child ? 'child' : 'deadline', $winner->type];
+            $seen[] = [$winner === $child ? 'child' : 'deadline', $winner->kind->value];
 
             return $winner->getResult();
         });
@@ -486,7 +486,7 @@ class WorkflowChildRetryTest extends TestCase
 
                 return $result;
             } catch (TaskFailedException $e) {
-                $seen[] = ['failed', $e->taskKind, $e->taskName, $e->errorType, $e->errorMessage, $clock()];
+                $seen[] = ['failed', $e->taskKind->value, $e->taskName, $e->errorType, $e->errorMessage, $clock()];
 
                 return 'gave-up';
             }

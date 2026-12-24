@@ -44,7 +44,9 @@ final class RetryingTask extends ResolvableTask
     ) {
         parent::__construct($firstAttemptTaskId, $kind, $name);
         if ($kind !== TaskKind::Activity && $kind !== TaskKind::ChildWorkflow) {
-            throw new \InvalidArgumentException('Only activities and child workflows retry, not ' . $this->type . '.');
+            throw new \InvalidArgumentException(
+                'Only activities and child workflows retry, not ' . $this->kind->value . '.',
+            );
         }
         $this->position = new AttemptInFlight(1, $firstAttemptTaskId);
     }

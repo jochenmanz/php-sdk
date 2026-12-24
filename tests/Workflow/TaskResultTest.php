@@ -23,7 +23,7 @@ final class TaskResultTest extends TestCase
             } catch (TaskFailedException $e) {
                 $seen[] = [
                     $e->taskName,
-                    $e->taskKind,
+                    $e->taskKind->value,
                     $e->errorType,
                     $e->errorMessage,
                     $e->stackTrace,
@@ -83,7 +83,7 @@ final class TaskResultTest extends TestCase
             try {
                 yield $ctx->callChildWorkflow('Fulfil');
             } catch (TaskFailedException $e) {
-                $seen[] = [$e->taskName, $e->taskKind, $e->errorType, $e->errorMessage, $e->isNonRetriable];
+                $seen[] = [$e->taskName, $e->taskKind->value, $e->errorType, $e->errorMessage, $e->isNonRetriable];
             }
         });
 
@@ -142,8 +142,7 @@ final class TaskResultTest extends TestCase
                 $seen[] = [
                     $task->isCompleted(),
                     $task->isFailed(),
-                    $task->getFailureType(),
-                    $task->getFailureMessage(),
+                    $task->getException() === $e,
                 ];
                 try {
                     $task->getResult();
@@ -156,7 +155,7 @@ final class TaskResultTest extends TestCase
         $harness->turn();
         $harness->turn([ReplayHarness::failed(1, 'Boom', 'bad')]);
 
-        $this->assertSame([[true, true, 'Boom', 'bad'], true], $harness->observed());
+        $this->assertSame([[true, true, true], true], $harness->observed());
         $harness->assertReplayStable();
     }
 

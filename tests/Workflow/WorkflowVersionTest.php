@@ -13,7 +13,6 @@ use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
 use Dapr\Workflow\Internal\Worker\WorkItemAddress;
 use Dapr\Workflow\Registry;
-use Dapr\Workflow\RegistryException;
 use Dapr\Workflow\WorkflowContext;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -228,7 +227,7 @@ class WorkflowVersionTest extends TestCase
 
     public function testAWorkflowNeedsAVersion(): void
     {
-        $this->expectException(RegistryException::class);
+        $this->expectException(\InvalidArgumentException::class);
         new Registry()->versionedWorkflow('W', []);
     }
 

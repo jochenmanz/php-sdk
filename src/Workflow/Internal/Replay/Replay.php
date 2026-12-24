@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Replay;
 
-use Dapr\Workflow\ContinueAsNewException;
 use Dapr\Workflow\HistoryPropagation;
 use Dapr\Workflow\Internal\Action\ContinueAsNew;
 use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
@@ -13,6 +12,7 @@ use Dapr\Workflow\Internal\Action\OrchestrationAction;
 use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
 use Dapr\Workflow\Internal\Action\StartIndependentWorkflow;
+use Dapr\Workflow\Internal\ContinueAsNewException;
 use Dapr\Workflow\Internal\Task\ResolvableTask;
 use Dapr\Workflow\Internal\Task\RetryingTask;
 use Dapr\Workflow\Internal\Worker\WorkflowVersion;
@@ -215,19 +215,9 @@ final class Replay
         );
     }
 
-    /**
-     * Version 2 uses a distinct call ordinal. Version 1 uses the next task position, which repeats until a task is
-     * scheduled.
-     */
-    public function randomId(string $purpose, int $version): string
+    public function randomId(string $purpose): string
     {
-        $position = match ($version) {
-            1 => $this->schedule->nextTaskId,
-            2 => $this->randomIds++,
-            default => throw new \InvalidArgumentException("Unsupported random ID version: {$version}"),
-        };
-
-        return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $position);
+        return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $this->randomIds++);
     }
 
     public function continueAsNew(mixed $newInput): never

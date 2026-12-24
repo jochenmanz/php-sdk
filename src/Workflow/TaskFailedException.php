@@ -13,14 +13,8 @@ use Dapr\Exceptions\DaprThrowable;
  * `catch (\RuntimeException)` around the call keeps working. The properties carry the failure
  * details the protocol recorded.
  */
-class TaskFailedException extends \RuntimeException implements DaprThrowable
+final class TaskFailedException extends \RuntimeException implements DaprThrowable
 {
-    /** @var string Task kind of an activity call */
-    public const string ACTIVITY = 'activity';
-
-    /** @var string Task kind of a child workflow call */
-    public const string CHILD_WORKFLOW = 'childWorkflow';
-
     public readonly string $errorType;
     public readonly string $errorMessage;
     public readonly ?string $stackTrace;
@@ -28,12 +22,14 @@ class TaskFailedException extends \RuntimeException implements DaprThrowable
     public readonly ?FailureDetails $innerFailure;
 
     /**
+     * @internal
+     *
      * @param string $taskName Name of the activity or child workflow that failed
-     * @param string $taskKind self::ACTIVITY or self::CHILD_WORKFLOW
+     * @param TaskKind $taskKind an activity or a child workflow
      */
     public function __construct(
         public readonly string $taskName,
-        public readonly string $taskKind,
+        public readonly TaskKind $taskKind,
         FailureDetails $failure,
     ) {
         parent::__construct($failure->errorType . ': ' . $failure->errorMessage);

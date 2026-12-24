@@ -27,15 +27,14 @@ class ResolvableTask implements Task
     /** What the workflow asked for: a class name or a raw type. */
     private string $resultType = 'mixed';
 
-    public readonly string $type;
-
+    /**
+     * @param int $taskId sequence ID in the workflow's history, or -1 for a task that has none
+     */
     public function __construct(
         public readonly int $taskId,
         public readonly TaskKind $kind,
         public readonly string $name,
-    ) {
-        $this->type = $kind->value;
-    }
+    ) {}
 
     /**
      * Converts the result to `$type`. A result that does not fit fails the task when it arrives.
@@ -123,13 +122,11 @@ class ResolvableTask implements Task
         return $this->outcome instanceof TaskFailed ? $this->outcome->exception : null;
     }
 
-    #[\Override]
     public function getFailureType(): ?string
     {
         return $this->outcome instanceof TaskFailed ? $this->outcome->type : null;
     }
 
-    #[\Override]
     public function getFailureMessage(): ?string
     {
         return $this->outcome instanceof TaskFailed ? $this->outcome->message : null;

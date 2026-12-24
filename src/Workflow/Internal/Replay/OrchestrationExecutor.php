@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Replay;
 
 use Dapr\Exceptions\TaskCancelled;
-use Dapr\Workflow\ContinueAsNewException;
 use Dapr\Workflow\FailureDetails;
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;
 use Dapr\Workflow\Internal\Action\ContinueAsNew;
 use Dapr\Workflow\Internal\Action\FailOrchestration;
 use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Internal\Action\TerminateOrchestration;
+use Dapr\Workflow\Internal\ContinueAsNewException;
 use Dapr\Workflow\Internal\History\HistoryEvent;
 use Dapr\Workflow\Internal\Task\ResolvableTask;
 use Dapr\Workflow\Internal\Worker\PropagatedHistories;

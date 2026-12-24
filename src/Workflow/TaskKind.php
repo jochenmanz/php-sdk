@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow;
 
 /**
- * What a task waits for. The values are the strings that history comparisons, failure messages and orchestrator code
- * (`$task->type`) have always used.
+ * What a task waits for. The values appear in failure messages.
  */
 enum TaskKind: string
 {

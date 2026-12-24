@@ -144,7 +144,7 @@ class WorkflowActivityRetryTest extends TestCase
     {
         $seen = [];
         $policy = new RetryPolicy(5, 1, handle: static function (TaskFailedException $e) use (&$seen): bool {
-            $seen[] = [$e->taskName, $e->taskKind, $e->errorType, $e->errorMessage];
+            $seen[] = [$e->taskName, $e->taskKind->value, $e->errorType, $e->errorMessage];
 
             return $e->errorType !== 'Fatal';
         });
@@ -644,7 +644,7 @@ class WorkflowActivityRetryTest extends TestCase
             $deadline = $ctx->createTimer(600);
             $winner = yield $ctx->whenAny([$a, $deadline]);
             if ($winner === $a) {
-                $seen[] = ['winner', $a->type, $a->getResult()];
+                $seen[] = ['winner', $a->kind->value, $a->getResult()];
 
                 return $a->getResult();
             }

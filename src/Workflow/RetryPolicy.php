@@ -4,21 +4,27 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow;
 
-/** Immutable retry configuration. Numeric constructor durations are seconds; stored durations are milliseconds. */
+/** Immutable retry configuration. Numbers are seconds. */
 final readonly class RetryPolicy
 {
+    /** @internal */
     public int $firstRetryInterval;
+    /** @internal */
     public ?int $maxRetryInterval;
+    /** @internal */
     public ?int $retryTimeout;
 
     /** @param ?\Closure(TaskFailedException): bool $handle Pure predicate, evaluated again during replay. */
     // @mago-expect lint:excessive-parameter-list — public policy options follow the workflow retry contract
     public function __construct(
+        /** @internal */
         public int $maxAttempts,
         int|float|\DateInterval $firstRetryInterval,
+        /** @internal */
         public float $backoffCoefficient = 1.0,
         int|float|\DateInterval|null $maxRetryInterval = null,
         int|float|\DateInterval|null $retryTimeout = null,
+        /** @internal */
         public ?\Closure $handle = null,
     ) {
         if ($maxAttempts < 1 || !is_finite($backoffCoefficient) || $backoffCoefficient < 1) {

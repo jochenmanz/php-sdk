@@ -80,7 +80,7 @@ final readonly class RetryChains
      */
     private function onAttemptFailed(RetryingTask $chain, FailureDetails $failure, TaskResolution $at): void
     {
-        $exception = new TaskFailedException($chain->name, $chain->type, $failure);
+        $exception = new TaskFailedException($chain->name, $chain->kind, $failure);
         $decidedAt = $at->time ?? $this->clock->now();
 
         $fireAt = $this->shouldRetry($chain, $exception, $decidedAt)

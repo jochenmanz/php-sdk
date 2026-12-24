@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Workflow;
+namespace Dapr\Workflow\Internal;
 
 use Dapr\Exceptions\DaprThrowable;
 
 /**
- * A workflow or activity could not be registered or looked up in the {@see Registry}: its name is taken, none can be
- * derived, the registry is frozen because a worker already ran, or the sidecar requested a name that is not
- * registered.
+ * The sidecar asked for a workflow or an activity that is not registered, or whose class cannot be called.
+ *
+ * @internal
  */
 class RegistryException extends \RuntimeException implements DaprThrowable {}

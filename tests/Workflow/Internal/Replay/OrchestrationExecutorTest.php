@@ -6,7 +6,7 @@ namespace Dapr\Tests\Workflow\Internal\Replay;
 
 use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Tests\DaprTests;
-use Dapr\Workflow\ContinueAsNewException;
+use Dapr\Workflow\Internal\ContinueAsNewException;
 use Dapr\Workflow\ExternalEventTimeoutException;
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;
 use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
@@ -629,8 +629,8 @@ class OrchestrationExecutorTest extends DaprTests
         $orchestrator = static function (WorkflowContext $context): \Generator {
             yield $context->callActivity('Capture', [
                 'ids' => [
-                    $context->getRandomId('purpose', version: 2),
-                    $context->getRandomId('purpose', version: 2),
+                    $context->getRandomId('purpose'),
+                    $context->getRandomId('purpose'),
                 ],
             ]);
         };
@@ -649,36 +649,7 @@ class OrchestrationExecutorTest extends DaprTests
         self::assertNotSame($firstIds, $otherIds);
     }
 
-    public function testRandomIdsPreserveLegacyIdsAcrossCompletedTasks(): void
-    {
-        $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('legacy');
-        $orchestrator = static function (WorkflowContext $context): \Generator {
-            $id = $context->getRandomId('entity', version: 1);
-            yield $context->callActivity('Create', $id);
-            yield $context->callActivity('Update', $id);
-        };
-        $result = $executor->execute($orchestrator, null, [
-            ['type' => 'taskScheduled', 'taskId' => 1],
-            ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null],
-        ]);
-        self::assertSame(hash('sha256', 'legacy-entity-1'), $result->actions[2]->input);
-    }
-
-    public function testLegacyRandomIdSequenceStillUsesTaskPositions(): void
-    {
-        $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('legacy');
-        $orchestrator = static function (WorkflowContext $context): \Generator {
-            yield $context->callActivity('First', $context->getRandomId('entity', version: 1));
-            yield $context->callActivity('Second', $context->getRandomId('entity', version: 1));
-        };
-        $result = $executor->execute($orchestrator, null, [
-            ['type' => 'taskScheduled', 'taskId' => 1],
-            ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null],
-        ]);
-        self::assertSame(hash('sha256', 'legacy-entity-2'), $result->actions[2]->input);
-    }
-
-    public function testRandomIdDefaultsToVersionTwo(): void
+    public function testRandomIdsDependOnlyOnInstancePurposeAndCall(): void
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('default');
         $orchestrator = static function (WorkflowContext $context): \Generator {
@@ -755,15 +726,6 @@ class OrchestrationExecutorTest extends DaprTests
         }, null);
 
         self::assertSame('first', array_first($result->actions)->newInput);
-    }
-
-    public function testAnUnknownVersionOfRandomIdsIsRefused(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1')->execute(
-            static fn(WorkflowContext $ctx): string => $ctx->getRandomId('a', version: 3),
-            null,
-        );
     }
 
     public function testAnEventTimeoutMayBeZeroButMustEndInTheRangeOfDapr(): void

@@ -143,7 +143,10 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         $two = ['a' => ['write', 'chain a'], 'b' => ['write', 'chain b']];
         yield 'two calls' => ['calls' => $two, 'statuses' => [200, 503]];
         yield 'two calls, kept in memory' => ['calls' => $two, 'statuses' => [200, 503], 'keepActive' => true];
-        yield 'two calls without a token' => ['calls' => ['a' => ['write'], 'b' => ['write']], 'statuses' => [200, 503]];
+        yield 'two calls without a token' => [
+            'calls' => ['a' => ['write'], 'b' => ['write']],
+            'statuses' => [200, 503],
+        ];
         yield 'two calls of one chain' => [
             'calls' => ['a' => ['write', 'chain'], 'b' => ['write', 'chain']],
             'statuses' => [200, 503],
@@ -231,7 +234,11 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
                     );
                 }
                 if (in_array(200, [$answers['goodbye'] ?? null, $answers['goodbye again'] ?? null], true)) {
-                    self::assertSame(['text' => 'saved'], $this->store['goodbye'] ?? null, "onDeactivation() after: {$order}");
+                    self::assertSame(
+                        ['text' => 'saved'],
+                        $this->store['goodbye'] ?? null,
+                        "onDeactivation() after: {$order}",
+                    );
                 }
                 self::assertArrayNotHasKey('nested', $this->store, $order);
 
@@ -298,7 +305,9 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         if ($method === 'GET') {
             $value = $this->store[basename($path)] ?? null;
 
-            return new FulfilledPromise($value === null ? new Response(204) : new Response(200, [], json_encode($value)));
+            return new FulfilledPromise(
+                $value === null ? new Response(204) : new Response(200, [], json_encode($value)),
+            );
         }
         ScheduleExplorer::pause();
         if ($this->refusesNextSave) {
@@ -326,8 +335,10 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
     {
         $headers = $token === null ? [] : ['Dapr-Reentrancy-Id' => $token];
 
-        return $this->app->handle($method === 'deactivate'
-            ? new ServerRequest('DELETE', '/actors/Scheduled/1', $headers)
-            : new ServerRequest('PUT', "/actors/Scheduled/1/method/{$method}", $headers, json_encode($key)));
+        return $this->app->handle(
+            $method === 'deactivate'
+                ? new ServerRequest('DELETE', '/actors/Scheduled/1', $headers)
+                : new ServerRequest('PUT', "/actors/Scheduled/1/method/{$method}", $headers, json_encode($key)),
+        );
     }
 }

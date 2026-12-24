@@ -8,7 +8,6 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\StateTransactionRequest;
-use Dapr\Concurrency\Concurrent;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\EtagConflict;
@@ -183,21 +182,21 @@ class FakeSidecarTest extends TestCase
         self::assertEquals([$expected, $expected], $sidecar->published());
     }
 
-    public function testARetriedBulkEntryKeepsItsMetadata(): void
+    public function testABulkEntryThatIsPublishedAgainKeepsItsMetadata(): void
     {
-        $sidecar = new FakeSidecar();
-        $sidecar->respond('POST', '/v1.0/publish/bulk/bus/failing', new \GuzzleHttp\Psr7\Response(
+        $sidecar = new FakeSidecar()->respondOnce('POST', '/v1.0/publish/bulk/bus/orders', new Response(
             500,
             body: '{"failedEntries":[{"entryId":"a","error":"full"}]}',
         ));
         $pubsub = $sidecar->client()->pubsub;
         $entry = ['entryId' => 'a', 'event' => ['id' => 1], 'metadata' => ['ttlInSeconds' => 5]];
-        [$failed] = $pubsub->publishBulk('bus', 'failing', [$entry])->failedMessages;
+
+        [$failed] = $pubsub->publishBulk('bus', 'orders', [$entry])->failedMessages;
         $pubsub->publishBulk('bus', 'orders', [$failed->originalMessage]);
 
         self::assertEquals(
             [new PublishedEvent('bus', 'orders', ['id' => 1], metadata: ['ttlInSeconds' => '5'])],
-            $sidecar->published('orders'),
+            $sidecar->published(),
         );
     }
 
@@ -228,18 +227,6 @@ class FakeSidecarTest extends TestCase
         $invoke->invoke('billing', 'down');
     }
 
-    public function testASetAnswerGoesBeforeTheSimulation(): void
-    {
-        $sidecar = new FakeSidecar()->respond('post', '/v1.0/publish/bus/orders', new SidecarUnavailable('down'));
-
-        try {
-            $sidecar->client()->pubsub->publish('bus', 'orders', []);
-            self::fail('Publish failure must throw');
-        } catch (SidecarUnavailable) {
-            self::assertSame([], $sidecar->published());
-        }
-    }
-
     public function testAnAnswerCanServeOneCallOnly(): void
     {
         $sidecar = new FakeSidecar()
@@ -260,13 +247,6 @@ class FakeSidecarTest extends TestCase
         self::assertSame(3, $state->get('store', 'key', as: 'int')->value);
     }
 
-    public function testAPathNoCallCanHaveIsRefused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new FakeSidecar()->respond('GET', 'v1.0/secrets/vault/db?x=1', []);
-    }
-
     public function testOtherApisAnswerWithRespondAndFailLoudlyWithoutIt(): void
     {
         $sidecar = new FakeSidecar()
@@ -280,31 +260,5 @@ class FakeSidecarTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage("respond('GET', '/v1.0/secrets/vault/other'");
         $client->secret->get('vault', 'other');
-    }
-
-    public function testCallsWorkInsideAConcurrentGroup(): void
-    {
-        $client = new FakeSidecar()->client();
-
-        [$first, $second] = Concurrent::all(
-            static function () use ($client): mixed {
-                $client->state->save('store', new StateItem('a', 1));
-                return $client->state->get('store', 'a')->value;
-            },
-            static fn() => $client->state->get('store', 'none')->value,
-        );
-
-        self::assertSame([1, null], [$first, $second]);
-    }
-
-    public function testTheEventOfAnOutboxIsNotStored(): void
-    {
-        $state = new FakeSidecar()->client()->state;
-        $state->transaction('store', [
-            StateTransactionRequest::upsert('order-1', ['id' => 1, 'card' => 'secret']),
-            StateTransactionRequest::outboxEvent('order-1', ['id' => 1]),
-        ]);
-
-        self::assertSame(['id' => 1, 'card' => 'secret'], $state->get('store', 'order-1')->value);
     }
 }

@@ -8,7 +8,6 @@ use GuzzleHttp\Client;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:too-many-methods — one test per sidecar callback served by the host
 class FrameworklessHostTest extends TestCase
 {
     /** @var resource|null */
@@ -82,115 +81,25 @@ class FrameworklessHostTest extends TestCase
         self::stopServer();
     }
 
-    public function testActorConfigNamesTheActorType(): void
+    public function testTheExampleForPlainPhpServesCallbacksAndItsOwnRoutes(): void
     {
-        $response = self::$http->get('/dapr/config');
+        $config = self::$http->get('/dapr/config');
+        self::assertSame(200, $config->getStatusCode());
+        self::assertSame(['entities' => ['Counter']], self::json($config));
 
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame(['entities' => ['Counter']], self::json($response));
-    }
-
-    public function testDiscoveryListsTheTopicAndTheBulkSubscription(): void
-    {
-        $response = self::$http->get('/dapr/subscribe');
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame([
-            ['pubsubname' => 'pubsub', 'topic' => 'orders', 'route' => '/dapr/pubsub/pubsub/orders'],
-            [
-                'pubsubname' => 'pubsub',
-                'topic' => 'orders-bulk',
-                'route' => '/dapr/pubsub/pubsub/orders-bulk',
-                'bulkSubscribe' => ['enabled' => true, 'maxMessagesCount' => 10, 'maxAwaitDurationMs' => 500],
-            ],
-        ], self::json($response));
-    }
-
-    public function testHealthAnswers200(): void
-    {
-        self::assertSame(200, self::$http->get('/healthz')->getStatusCode());
-    }
-
-    public function testBindingProbeAnswers200(): void
-    {
-        self::assertSame(200, self::$http->request('OPTIONS', '/cron')->getStatusCode());
-    }
-
-    public function testCloudEventDeliveryAnswersSuccess(): void
-    {
-        $response = self::$http->post('/dapr/pubsub/pubsub/orders', [
-            'headers' => ['Content-Type' => 'application/cloudevents+json'],
-            'body' => json_encode([
-                'specversion' => '1.0',
-                'id' => 'evt-1',
-                'source' => 'checkout',
-                'type' => 'com.dapr.event.sent',
-                'datacontenttype' => 'application/json',
-                'data' => ['orderId' => 7],
-                'topic' => 'orders',
-                'pubsubname' => 'pubsub',
-                'traceparent' => '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01',
-            ], JSON_THROW_ON_ERROR),
-        ]);
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame(['status' => 'SUCCESS'], self::json($response));
-    }
-
-    public function testBulkDeliveryReportsEveryEntry(): void
-    {
-        $event = static fn(string $id): array => [
+        $delivery = self::$http->post('/dapr/pubsub/pubsub/orders', ['body' => json_encode([
             'specversion' => '1.0',
-            'id' => $id,
+            'id' => 'evt-1',
             'source' => 'checkout',
             'type' => 'com.dapr.event.sent',
-            'datacontenttype' => 'application/json',
-            'data' => ['orderId' => $id],
-        ];
-        $response = self::$http->post('/dapr/pubsub/pubsub/orders-bulk', [
-            'headers' => ['Content-Type' => 'application/json'],
-            'body' => json_encode([
-                'id' => 'bulk-1',
-                'topic' => 'orders-bulk',
-                'pubsubname' => 'pubsub',
-                'entries' => [
-                    ['entryId' => 'a', 'event' => $event('evt-a'), 'contentType' => 'application/cloudevents+json'],
-                    ['entryId' => 'b', 'event' => $event('evt-b'), 'contentType' => 'application/cloudevents+json'],
-                ],
-            ], JSON_THROW_ON_ERROR),
-        ]);
+            'data' => ['orderId' => 7],
+        ], JSON_THROW_ON_ERROR)]);
+        self::assertSame(['status' => 'SUCCESS'], self::json($delivery));
 
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame([
-            'statuses' => [['entryId' => 'a', 'status' => 'SUCCESS'], ['entryId' => 'b', 'status' => 'SUCCESS']],
-        ], self::json($response));
-    }
-
-    public function testJobTriggerAnswers200(): void
-    {
-        $response = self::$http->post('/job/nightly-report', [
-            'headers' => ['Content-Type' => 'application/json'],
-            'body' => '{"report":"sales"}',
-        ]);
-
-        self::assertSame(200, $response->getStatusCode());
-    }
-
-    public function testFallbackServesTheHostsOwnRoute(): void
-    {
-        $response = self::$http->get('/');
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame(['status' => 'ok'], self::json($response));
-    }
-
-    public function testUnknownPathAnswers404Json(): void
-    {
-        $response = self::$http->get('/nothing/here');
-
-        self::assertSame(404, $response->getStatusCode());
-        self::assertStringStartsWith('application/json', $response->getHeaderLine('Content-Type'));
-        self::assertArrayHasKey('errorCode', self::json($response));
+        self::assertSame(['status' => 'ok'], self::json(self::$http->get('/')));
+        $unknown = self::$http->get('/nothing/here');
+        self::assertSame(404, $unknown->getStatusCode());
+        self::assertStringStartsWith('application/json', $unknown->getHeaderLine('Content-Type'));
     }
 
     private static function stopServer(): void

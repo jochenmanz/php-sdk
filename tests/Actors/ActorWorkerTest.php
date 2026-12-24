@@ -459,10 +459,9 @@ class ActorWorkerTest extends TestCase
         self::assertIsResource($socket);
         $address = (string) stream_socket_get_name($socket, false);
         fclose($socket);
-        $null = ['file', '/dev/null', 'w'];
         $server = proc_open(
             [PHP_BINARY, '-S', $address, __DIR__ . '/../Fixtures/actor-app.php'],
-            [1 => $null, 2 => $null],
+            [['null'], ['null'], ['null']],
             $pipes,
             env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
         );

@@ -42,6 +42,7 @@ final class SecretsInDumpsTest extends TestCase
     {
         putenv('DAPR_API_TOKEN');
         putenv('APP_API_TOKEN');
+        gc_collect_cycles(); // The scheduler counts the dropped "call in flight" until PHP collects it.
     }
 
     /** @return iterable<string, array{Closure(): object}> */

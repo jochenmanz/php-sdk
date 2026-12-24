@@ -90,6 +90,7 @@
     "orchestra/testbench": "^11.3",
     "php-di/php-di": "^7.1",
     "guzzlehttp/guzzle": "^8.8.1",
+    "infection/infection": "^0.35.16",
     "phpstan/phpstan": "^2.4",
     "phpunit/phpunit": "^12.2.7",
     "psr/cache": "^3.0",
@@ -131,6 +132,14 @@
     "test": "phpunit -c phpunit.xml",
     "test:coverage": "phpunit -c phpunit.xml --coverage-clover coverage.xml",
     "test:probes": "phpunit -c phpunit.xml --group probe",
+    "mutation": [
+      "Composer\\Config::disableProcessTimeout",
+      "@php scripts/mutation-score.php"
+    ],
+    "mutation:changed": [
+      "Composer\\Config::disableProcessTimeout",
+      "infection --git-diff-lines --git-diff-base=origin/main --only-covering-test-cases --with-uncovered --show-mutations=max"
+    ],
     "integration-tests": [
       "Composer\\Config::disableProcessTimeout",
       "bash .github/scripts/integration.sh"
@@ -142,6 +151,7 @@
   },
   "config": {
     "allow-plugins": {
+      "infection/extension-installer": false,
       "php-http/discovery": false,
       "tbachert/spi": false
     }

@@ -1,0 +1,12 @@
+{
+    "$schema": "vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": ["src"]
+    },
+    "tmpDir": "var/infection",
+    // Seconds. A mutant that takes longer counts as detected, because it hangs. All tests of a line together must need clearly
+    // less: otherwise a busy machine raises the score, or Infection leaves the mutant out of it.
+    "timeout": 30,
+    "testFramework": "phpunit",
+    "mutators": { "@default": true }
+}

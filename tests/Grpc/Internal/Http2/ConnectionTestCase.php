@@ -10,6 +10,13 @@ use PHPUnit\Framework\TestCase;
 
 abstract class ConnectionTestCase extends TestCase
 {
+    /** The scheduler counts the open calls of a dropped connection until PHP collects it, which other tests would see. */
+    #[\Override]
+    protected function tearDown(): void
+    {
+        gc_collect_cycles();
+    }
+
     /** @return resource */
     protected static function fileWith(string $bytes): mixed
     {

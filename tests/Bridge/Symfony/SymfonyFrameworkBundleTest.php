@@ -81,6 +81,7 @@ class SymfonyFrameworkBundleTest extends TestCase
         self::assertSame('1h0m0s0us', $config['actorIdleTimeout']);
         self::assertSame('', $this->send('GET', '/healthz')->getContent());
         self::assertSame('app page about', $this->send('GET', '/about')->getContent());
+        self::assertSame('app page cron', $this->send('GET', '/cron')->getContent(), 'Dapr calls this path with other methods');
     }
 
     /**
@@ -121,8 +122,6 @@ class SymfonyFrameworkBundleTest extends TestCase
         yield 'a topic with braces' => ['/dapr/pubsub/bus/axb'];
         yield 'a topic with a dot' => ['/dapr/pubsub/bus/xzy%7B'];
         yield 'a topic with a slash' => ['/dapr/pubsub/bus/eu/orders'];
-        yield 'a job' => ['/job-board/a/b'];
-        yield 'an actor' => ['/actors-ui/a/b/method/run'];
     }
 
     #[DataProvider('lookalikes')]
@@ -131,6 +130,16 @@ class SymfonyFrameworkBundleTest extends TestCase
         self::assertSame(404, $this->send('POST', $path, self::EVENT, 'application/cloudevents+json')->getStatusCode());
         self::assertSame([], $this->service('app.topic_handler')->received);
         self::assertSame([], $this->service('app.any_job_handler')->received);
+    }
+
+    public function testOtherPathsAreLeftToTheRoutesOfTheApp(): void
+    {
+        foreach (['/job-board/a/b', '/actors-ui/a/b/method/run', '/hooks/%7Bx%7D/42/items'] as $path) {
+            $response = $this->send('POST', $path);
+
+            self::assertSame(404, $response->getStatusCode(), $path);
+            self::assertStringNotContainsString('ERR_', (string) $response->getContent(), "Dapr has answered {$path}");
+        }
     }
 
     /** @return iterable<string, array{string, string}> */

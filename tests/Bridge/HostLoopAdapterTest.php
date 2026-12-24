@@ -13,12 +13,12 @@ use Dapr\Tests\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The thin host adapters of {@see \Dapr\Bridge\Amp}, {@see \Dapr\Bridge\React} and {@see \Dapr\Bridge\Swoole}: each
+ * The thin host adapters of {@see \Dapr\Bridge\Amp} and {@see \Dapr\Bridge\React}: each
  * installs the scheduler waiter and pumps {@see Scheduler::pump()} from its own loop's timer.
  *
  * The tests that need a host library skip when it is missing, so the suite runs without the host-specific Composer
- * packages. The suites under `tests/HostLoops/{amp,react,swoole}` exercise the same adapters against a local fixture server
- * in CI.
+ * packages. The suites under `tests/HostLoops/{amp,react,swoole}` exercise these adapters and that of Swoole against a local
+ * fixture server in CI.
  */
 final class HostLoopAdapterTest extends TestCase
 {

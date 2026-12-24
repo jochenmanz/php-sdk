@@ -245,6 +245,7 @@ $loader = require "$root/vendor/autoload.php";
 
 // PHP can load a class only once, so each side is read in a process of its own.
 if (($argv[1] ?? '') === '--list') {
+    ini_set('display_errors', 'stderr'); // the output is JSON
     $loader->setPsr4('Dapr\\', $argv[2]);
     exit(json_encode(publicApi($argv[2]), JSON_THROW_ON_ERROR));
 }

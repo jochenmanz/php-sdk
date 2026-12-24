@@ -219,7 +219,7 @@ final readonly class AppTokenCheck
 }
 ```
 
-In Symfony, pass it `'%env(APP_API_TOKEN)%'`, and in Laravel `getenv('APP_API_TOKEN') ?: config('dapr.environment.APP_API_TOKEN')`.
+In Symfony, pass it `'%env(APP_API_TOKEN)%'`, and in Laravel `getenv('APP_API_TOKEN') ?: config('dapr.environment.APP_API_TOKEN', '')`.
 Answer with a `401` if it returns `false`. A [handler](hosting.md#handlers) needs none of this.
 
 ## Failures

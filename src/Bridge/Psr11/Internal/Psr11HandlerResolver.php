@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Internal;
+namespace Dapr\Bridge\Psr11\Internal;
 
 use Dapr\AppCallback\Internal\HandlerResolver;
 use LogicException;
@@ -13,6 +13,8 @@ use Psr\Container\ContainerInterface;
  *
  * Symfony wires it with a service locator, which reaches private services and builds a handler only when the first
  * event for it arrives.
+ *
+ * @internal
  *
  * @internal
  */

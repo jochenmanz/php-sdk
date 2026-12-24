@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\Internal\Console;
 
+use Dapr\Bridge\Symfony\Internal\FreshServices;
 use Dapr\Worker\Internal\WorkerOptions;
 use Dapr\Workflow\Registry;
 use Psr\Log\LoggerInterface;
@@ -25,6 +26,7 @@ final class RunWorkflows extends Command
     public function __construct(
         private readonly Registry $registry,
         private readonly LoggerInterface $logger,
+        private readonly FreshServices $services,
     ) {
         parent::__construct();
     }
@@ -46,10 +48,11 @@ final class RunWorkflows extends Command
     #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        new WorkerOptions($input->getOption('dispatch'), $input->getOption('concurrency'))->workflowWorker(
-            $this->registry,
-            $this->logger,
-        )->run();
+        new WorkerOptions(
+            $input->getOption('dispatch'),
+            $input->getOption('concurrency'),
+            $this->services->reset(...),
+        )->workflowWorker($this->registry, $this->logger)->run();
 
         return self::SUCCESS;
     }

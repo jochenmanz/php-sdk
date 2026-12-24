@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel\Internal\Console;
 
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Bridge\Laravel\Internal\FreshServices;
 use Dapr\Worker\Internal\WorkerOptions;
 use Illuminate\Console\Command;
 use Psr\Log\LoggerInterface;
@@ -26,7 +27,11 @@ final class RunTopics extends Command
 
     public function handle(DaprAppHandler $app, LoggerInterface $logger): int
     {
-        new WorkerOptions($this->option('dispatch'), $this->option('concurrency'))->topicWorker($app, $logger)->run();
+        new WorkerOptions(
+            $this->option('dispatch'),
+            $this->option('concurrency'),
+            fn() => FreshServices::reset($this->laravel),
+        )->topicWorker($app, $logger)->run();
 
         return self::SUCCESS;
     }

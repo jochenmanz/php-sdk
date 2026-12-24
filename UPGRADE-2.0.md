@@ -106,7 +106,7 @@ Then rename the classes. Search for the old names, also in configuration files:
 | `Dapr\State\IManageState` | `Dapr\State\StateManager` |
 | `Dapr\DaprClient` (the client before 1.2) | `Dapr\Client\DaprClient`, see [step 4](#4-client) |
 | `Dapr\exceptions\SaveStateFailure` | `Dapr\Exceptions\DaprException`; for an outdated ETag its subclass `EtagConflict` |
-| `Dapr\exceptions\Http\NotFound` | removed; to answer an invoked method with a 404, return a PSR-7 response |
+| `Dapr\exceptions\Http\NotFound`, `Dapr\exceptions\Http\HttpException` | removed; to answer an invoked method with a 404, return a PSR-7 response |
 | `Dapr\exceptions\StateAlreadyCommitted` | `Dapr\Exceptions\IllegalStateTransition` |
 | other `Dapr\exceptions\…` | `Dapr\Exceptions\…` |
 | `Dapr\consistency\…` | the enum `Dapr\Consistency\Consistency`, see [step 6](#6-state) |
@@ -635,7 +635,7 @@ each proxy class to a file once. See [Generated proxy classes](docs/actors.md#ge
 | `new ActorConfig(actor_name_to_type: …)` | `new ActorConfig(actors: …)`; the keys are the actor types |
 | `$reference->get_actor_id()`, `get_actor_type()` | `$reference->id`, `$reference->actorType` |
 | `#[Get]`, `#[Post]`, `#[Put]`, `#[Delete]` on a method | remove them; Dapr does not pass the HTTP method on to the actor |
-| the caches `FileCache`, `MemoryCache` and your own | removed |
+| `FileCache`, `MemoryCache`, `CacheInterface` and `KeyNotFound` in `Dapr\Actors\Internal\Caches` | removed |
 
 ## 9. Pub/sub
 

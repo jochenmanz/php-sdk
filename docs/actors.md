@@ -159,7 +159,7 @@ After that, take nested objects from the state again: `$address = $cart->address
 
 With [concurrent tasks](concurrency.md), a task can write while the call is already being saved at its end. This write comes too late:
 it is undone, and the log has an error that names the property. The call still succeeds. (If an inner call of the actor still runs,
-the write is saved with that one.) So wait for all tasks before the
+the write is saved with that one, or lost without a log entry if that one fails.) So wait for all tasks before the
 method returns, as `Concurrent::all()` does.
 
 ## Timers and reminders

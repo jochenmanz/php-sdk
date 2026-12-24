@@ -17,11 +17,17 @@ use WeakMap;
  */
 final class WorkflowFiber
 {
-    /** @var WeakMap<Fiber, true>|null the fibers of workflows, in contrast to those of Concurrent, Amp or the app */
+    /** Then PHP's error, or a loop in a `finally` block that waits for a condition would never end. */
+    private const int WAITS_WHILE_CLOSING = 100;
+
+    /** @var WeakMap<Fiber, \stdClass>|null the fibers of workflows, in contrast to those of Concurrent, Amp or the app */
     private static ?WeakMap $all = null;
 
     /** @var Fiber<void, void, mixed, mixed> */
     private readonly Fiber $fiber;
+
+    /** Has `isReleased` and `waits`. Apart from this object, which would keep the fiber alive as a value of the map. */
+    private readonly \stdClass $state;
 
     private mixed $current;
 
@@ -30,12 +36,12 @@ final class WorkflowFiber
     {
         $this->fiber = new Fiber($workflow);
         self::$all ??= new WeakMap();
-        self::$all[$this->fiber] = true;
-        $this->current = $this->fiber->start();
+        self::$all[$this->fiber] = $this->state = (object) ['isReleased' => false, 'waits' => 0];
+        $this->current = $this->refuseOthers($this->fiber->start());
     }
 
-    /** Called in the workflow: ends the turn, or comes back once the task has an outcome. */
-    public static function suspendOn(ResolvableTask $task): void
+    /** Called in the workflow: ends the turn, or comes back once the task has an outcome. False if it never gets one. */
+    public static function suspendOn(ResolvableTask $task): bool
     {
         $fiber = Fiber::getCurrent();
         if ($fiber === null || !isset(self::$all[$fiber])) {
@@ -46,12 +52,19 @@ final class WorkflowFiber
                 $fiber === null ? 'outside a running workflow' : 'in another fiber (Concurrent::all(), Amp\async() or new Fiber)',
             ));
         }
+        if (self::$all[$fiber]->isReleased && self::$all[$fiber]->waits++ < self::WAITS_WHILE_CLOSING) {
+            // A `finally` block waits while PHP closes the fiber. PHP forbids that with an error, which would leave the block
+            // and could get into a `catch` of the workflow, which then goes on, even for ever.
+            return false;
+        }
         // A fiber that holds itself on its own stack is a cycle: its `finally` blocks would run at some later garbage
         // collection instead of at the end of the turn.
         unset($fiber);
         if (!$task->isCompleted()) {
             Fiber::suspend($task);
         }
+
+        return true;
     }
 
     public function valid(): bool
@@ -59,18 +72,37 @@ final class WorkflowFiber
         return !$this->fiber->isTerminated();
     }
 
-    public function current(): ResolvableTask
+    public function current(): mixed
     {
-        return $this->current instanceof ResolvableTask ? $this->current : throw new LogicException(
-            'Something other than await() has suspended the workflow, for example Amp\delay() or a client call under an '
-            . 'event loop. Workflows wait only with await(); do I/O in an activity.',
-        );
+        return $this->current;
     }
 
     /** await() reads the outcome from the task, also a failure. */
     public function resume(): void
     {
-        $this->current = $this->fiber->resume();
+        $this->current = $this->refuseOthers($this->fiber->resume());
+    }
+
+    /**
+     * The error appears in the workflow, at the call that has suspended it. If the turn only ended here, an event loop could
+     * wake the abandoned fiber later.
+     */
+    private function refuseOthers(mixed $suspended): mixed
+    {
+        while (!$this->fiber->isTerminated() && !$suspended instanceof ResolvableTask) {
+            $suspended = $this->fiber->throw(new LogicException(
+                'Something other than await() has suspended the workflow, for example Amp\delay() or a client call under an '
+                . 'event loop. Workflows wait only with await(); do I/O in an activity.',
+            ));
+        }
+
+        return $suspended;
+    }
+
+    /** The caller drops this object next, so PHP closes the fiber and runs the `finally` blocks of the workflow. */
+    public function release(): void
+    {
+        $this->state->isReleased = true;
     }
 
     public function getReturn(): mixed

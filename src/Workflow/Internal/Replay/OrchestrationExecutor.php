@@ -173,6 +173,9 @@ class OrchestrationExecutor
                 $turn = $this->replay;
                 $this->replay = $this->emptyReplay();
                 try {
+                    if ($generator instanceof WorkflowFiber) {
+                        $generator->release();
+                    }
                     unset($generator);
                 } catch (TaskCancelled $cancelled) {
                     throw $cancelled;

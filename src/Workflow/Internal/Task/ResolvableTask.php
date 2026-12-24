@@ -51,9 +51,7 @@ class ResolvableTask implements Task
     #[\Override]
     public function await(): mixed
     {
-        WorkflowFiber::suspendOn($this);
-
-        return $this->getResult();
+        return WorkflowFiber::suspendOn($this) ? $this->getResult() : null;
     }
 
     #[\Override]

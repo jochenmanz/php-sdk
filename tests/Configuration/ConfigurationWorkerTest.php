@@ -153,10 +153,9 @@ class ConfigurationWorkerTest extends TestCase
         self::assertSame('2', $this->updates[1]->items['a']->value);
     }
 
-    public function testAnUpdateThatFailedIsRepeated(): void
+    public function testAnUpdateThatFailedIsRepeatedEvenIfTheStoreIsEmpty(): void
     {
-        $values = ['a' => ['value' => '1', 'version' => '1']];
-        $this->receive([[]], [$values, $values], stopAfter: 2, onUpdate: function (): void {
+        $this->receive([[]], [[], []], stopAfter: 2, onUpdate: function (): void {
             count($this->updates) === 1 && throw new RuntimeException('cannot apply');
         }, compareEvery: 0.05);
 
@@ -203,7 +202,7 @@ class ConfigurationWorkerTest extends TestCase
         self::assertLessThan(1.5, (hrtime(true) - $began) / 1e9);
     }
 
-    public function testARejectedSubscriptionEndsTheWorkerAfterSeveralAttempts(): void
+    public function testARejectedSubscriptionEndsTheWorker(): void
     {
         $this->sidecars = array_map(static fn(): GrpcServer => new GrpcServer(
             static fn(GrpcServer $server, int $stream) => $server->end($stream, 3, 'no such store'),

@@ -53,7 +53,7 @@ class TopicWorkerTest extends TestCase
     /** @var list<GrpcServer> kept alive, because the scheduler holds its tickers weakly */
     private array $sidecars = [];
 
-    public function testEventsReachTheHandlerAndAreConfirmedWithItsStatus(): void
+    public function testEventsReachTheHandlerAndAreConfirmedAlsoAfterALostConnection(): void
     {
         putenv('APP_API_TOKEN=secret');
         $statuses = ['a' => null, 'b' => DeliveryStatus::Retry, 'c' => DeliveryStatus::Drop];
@@ -68,7 +68,7 @@ class TopicWorkerTest extends TestCase
             self::event('c'),
             self::event('d'),
             self::event(''),
-        ]], stopAfter: 5);
+        ]], stopAfter: 5, before: [new GrpcServer(static fn(GrpcServer $server) => $server->close())]);
 
         self::assertSame(
             [['a', 0], ['b', 1], ['c', 2], ['d', 1], ['', 2]],
@@ -289,7 +289,7 @@ class TopicWorkerTest extends TestCase
         self::assertSame(2, $most);
     }
 
-    public function testARejectedSubscriptionEndsTheWorkerAfterSeveralAttempts(): void
+    public function testARejectedSubscriptionEndsTheWorker(): void
     {
         $rejecting = static fn(): GrpcServer => new GrpcServer(static fn(GrpcServer $server, int $stream) => $server->end(
             $stream,

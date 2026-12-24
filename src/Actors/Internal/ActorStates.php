@@ -8,6 +8,7 @@ use Closure;
 use Dapr\Actors\ActorReference;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
@@ -54,13 +55,19 @@ final class ActorStates
     }
 
     /**
-     * Saves the changes of all states in one transaction. A write meanwhile stays a change for the next save.
+     * Saves the changes of all states in one transaction. A write meanwhile stays a change for the next save. In a task,
+     * waits for the save or rollback of an overlapping turn.
      *
-     * @throws IllegalStateTransition during another save or a rollback
+     * @throws IllegalStateTransition when discarded, or outside of a task during another save or a rollback
      * @throws \Dapr\Exceptions\DaprException when the sidecar does not confirm the transaction
      */
     public function save(): void
     {
+        Await::until(fn(): bool => in_array(
+            $this->phase,
+            [ActorStatesPhase::Ready, ActorStatesPhase::Discarded],
+            strict: true,
+        ));
         $this->exclusively(ActorStatesPhase::Saving, 'save', function (): void {
             $states = array_values($this->states); // One that is loaded meanwhile is not part of this save.
             $transaction = Transaction::merge(...array_map(
@@ -92,6 +99,12 @@ final class ActorStates
                 $state->refresh();
             }
         });
+    }
+
+    /** Refuses every further save, so that no open turn saves the changes of a failed one. */
+    public function discard(): void
+    {
+        $this->phase = ActorStatesPhase::Discarded;
     }
 
     /** @return array<class-string, list<string>> names of the properties that differ from what was saved last, by class */
@@ -142,7 +155,9 @@ final class ActorStates
         try {
             $step();
         } finally {
-            $this->phase = ActorStatesPhase::Ready;
+            if ($this->phase === $phase) { // not discarded meanwhile
+                $this->phase = ActorStatesPhase::Ready;
+            }
         }
     }
 }

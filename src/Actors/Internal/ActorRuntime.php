@@ -51,8 +51,8 @@ class ActorRuntime
 
     /**
      * Executes `$loan` as a turn on the activation for `$reference`, activating the actor first if needed.
-     * Reentrant calls arriving while a turn is active nest within it, and the outermost turn commits. A callback nests only
-     * if it carries the reentrancy token of that turn.
+     * Reentrant calls arriving while a turn is active nest within it, and the outermost turn commits. One that is still
+     * running after that commits for itself. A callback nests only if it carries the reentrancy token of the outermost turn.
      *
      * @param callable(Actor): mixed $loan
      *

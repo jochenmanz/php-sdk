@@ -34,9 +34,10 @@ final readonly class RollingBackNested implements Slot
     }
 
     /** What is left after the rollback, or null when every enclosing turn has left meanwhile, and failed. */
-    public function rolledBack(): ?Active
+    // @mago-expect lint:no-boolean-flag-parameter — outcome of the rollback
+    public function rolledBack(bool $ok): ?Active
     {
-        return $this->active->isIdle() ? null : $this->active;
+        return $ok && !$this->active->isIdle() ? $this->active : $this->active->unwound($this->ticket);
     }
 
     /** An enclosing turn that leaves poisons the activation, because the states it shares are being rolled back. */

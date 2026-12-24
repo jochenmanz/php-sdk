@@ -14,4 +14,6 @@ enum ActorStatesPhase
     case Ready;
     case Saving;
     case RollingBack;
+    /** For good: they may have changes of a failed turn. */
+    case Discarded;
 }

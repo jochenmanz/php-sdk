@@ -19,4 +19,10 @@ final readonly class TurnTicket
         public Actor $actor,
         public bool $isDeactivationTurn,
     ) {}
+
+    /** No other turn has called a deactivation, so none would learn that its changes were undone with it. */
+    public function failsOpenTurns(TurnExit $exit): bool
+    {
+        return $this->isDeactivationTurn && $exit === TurnExit::Threw;
+    }
 }

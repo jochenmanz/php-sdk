@@ -353,25 +353,27 @@ final class ActorStateTest extends TestCase
         self::assertSame([['upsert', 'count', 1]], self::simplify($this->commits[1]));
     }
 
-    public function testASaveOrRollbackDuringASaveIsRefusedAndLosesNothing(): void
+    public function testDuringASaveARollbackIsRefusedAndASecondSaveWaits(): void
     {
         $refused = [];
         $this->turn(static function (Cart $cart, Closure $save, Closure $state, Closure $rollBack) use (&$refused): void {
             $cart->count = 1;
             Concurrent::all($save, static function () use ($cart, $save, $rollBack, &$refused): void {
                 $cart->price = '2.00';
-                foreach ([$save, $rollBack] as $step) {
-                    try {
-                        $step();
-                    } catch (IllegalStateTransition) {
-                        $refused[] = $cart->price;
-                    }
+                try {
+                    $rollBack();
+                } catch (IllegalStateTransition) {
+                    $refused[] = $cart->price;
                 }
+                $save();
             });
         });
 
-        self::assertSame(['2.00', '2.00'], $refused);
-        self::assertSame(['count' => '1', 'price' => '"2.00"'], $this->store);
+        self::assertSame(['2.00'], $refused);
+        self::assertSame(
+            [[['upsert', 'count', 1]], [['upsert', 'price', '2.00']]],
+            array_map(self::simplify(...), $this->commits),
+        );
     }
 
     public function testAWriteWhileARollbackReadsTheStoreIsKept(): void

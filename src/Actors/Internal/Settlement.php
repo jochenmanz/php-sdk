@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Internal\Scheduler;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 use Psr\Log\LogLevel;
@@ -22,9 +21,6 @@ use Throwable;
  */
 final readonly class Settlement
 {
-    /** Seconds between two looks at the commit of another turn. */
-    private const float LOOK = 0.005;
-
     public function __construct(
         private KeyLedger $ledger,
         private RuntimeLog $log,
@@ -53,11 +49,8 @@ final readonly class Settlement
      */
     public function leaveReturnedTurn(TurnTicket $ticket): void
     {
-        // Outside of a task, a wait would also stop the other turn. This one then fails instead.
-        while ($this->ledger->slot($ticket->key) instanceof Settling && Scheduler::get()->suspendable() !== null) {
-            Concurrent::delay(self::LOOK);
-        }
-
+        // If it cannot wait for the commit of another turn, this one fails.
+        Await::until(fn(): bool => !$this->ledger->slot($ticket->key) instanceof Settling);
         $decision = $this->ledger->leaveTurn($ticket, TurnExit::Returned);
         if ($decision instanceof PoisonedTurn) {
             throw new IllegalStateTransition(

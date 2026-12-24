@@ -60,6 +60,10 @@ interface ScheduledActorApi
 
     public function writeAndFail(string $key): void;
 
+    public function writeAndSave(string $key): void;
+
+    public function save(string $key): void;
+
     public function read(): ScheduledState;
 }
 
@@ -116,6 +120,20 @@ final class ScheduledActor extends Actor implements ScheduledActorApi
         $this->write($key);
 
         throw new RuntimeException('fails after it has written');
+    }
+
+    #[\Override]
+    public function writeAndSave(string $key): void
+    {
+        $this->write($key);
+        $this->saveState();
+    }
+
+    #[\Override]
+    public function save(string $key): void
+    {
+        $this->state(ScheduledState::class)->{$key} = new SlowText('saved');
+        $this->saveState();
     }
 
     #[\Override]
@@ -276,18 +294,57 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
         self::assertLessThanOrEqual(1, ScheduledActor::$mostDeactivations, 'onDeactivation() runs once');
     }
 
-    public function testAnOverlappingCallWaitsWhileAnotherOneIsSaved(): void
+    /** @return iterable<string, array{string}> */
+    public static function overlappingCalls(): iterable
+    {
+        yield 'one that ends while the other is saved' => ['write'];
+        yield 'one that saves early while the other is saved' => ['writeAndSave'];
+        yield 'one that is already saving when the other ends' => ['save'];
+    }
+
+    #[DataProvider('overlappingCalls')]
+    public function testOverlappingCallsAreSavedOneAfterTheOther(string $method): void
     {
         $this->app = $this->app(keepActive: true);
         self::assertSame(200, $this->send('read')->getStatusCode());
 
         $statuses = Concurrent::all(
             fn(): int => $this->send('write', 'a', 'chain')->getStatusCode(),
-            fn(): int => $this->send('write', 'b', 'chain')->getStatusCode(),
+            fn(): int => $this->send($method, 'b', 'chain')->getStatusCode(),
         );
 
         self::assertSame([200, 200], $statuses);
         self::assertSame(['a' => ['text' => 'saved'], 'b' => ['text' => 'saved']], $this->store);
+    }
+
+    /** @return iterable<string, array{string, bool}> */
+    public static function failingCalls(): iterable
+    {
+        yield 'it throws' => ['writeAndFail', false];
+        yield 'the sidecar refuses to save it' => ['write', true];
+    }
+
+    #[DataProvider('failingCalls')]
+    public function testAnOverlappingCallCannotSaveTheChangesOfAFailedOne(string $method, bool $refusesSave): void
+    {
+        $this->app = $this->app(keepActive: true);
+        self::assertSame(200, $this->send('read')->getStatusCode());
+        $this->refusesNextSave = $refusesSave;
+        $failing = new Fiber(fn(): int => $this->send($method, 'a', 'chain')->getStatusCode());
+        $overlapping = new Fiber(fn(): int => $this->send('writeAndSave', 'b', 'chain')->getStatusCode());
+        $failing->start();
+        $overlapping->start();
+
+        foreach ([$failing, $overlapping] as $call) {
+            while (!$call->isTerminated()) {
+                $call->resume();
+            }
+            self::assertSame(500, $call->getReturn());
+        }
+
+        self::assertSame([], $this->store);
+        self::assertSame(200, $this->send('write', 'a')->getStatusCode());
+        self::assertSame(['a' => ['text' => 'saved']], $this->store);
     }
 
     /** The sidecar answers a call at once, so what it reported as saved must not depend on calls that go on. */

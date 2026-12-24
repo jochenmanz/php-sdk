@@ -156,7 +156,7 @@ final class KeyLedger
 
         $isNested = array_key_exists($left->outermostTurn, $left->openTurns);
 
-        return $isNested && !($ticket->isDeactivationTurn && $exit === TurnExit::Threw)
+        return $isNested && !$ticket->failsOpenTurns($exit)
             ? $this->leaveNestedTurn($ticket->key, $left, $exit)
             : $this->leaveUnenclosedTurn($ticket, $left, $exit);
     }
@@ -205,7 +205,7 @@ final class KeyLedger
     public function finishNestedRollback(NestedRollbackTicket $ticket, bool $ok): void
     {
         $slot = $this->requireSlot($ticket, RollingBackNested::class, 'finishNestedRollback');
-        $this->continueWith($ticket->key, $ok ? $slot->rolledBack() : $slot->unwound($ticket));
+        $this->continueWith($ticket->key, $slot->rolledBack($ok));
     }
 
     /**
@@ -325,6 +325,9 @@ final class KeyLedger
     private function continueWith(string $key, ?Slot $next): void
     {
         if ($next !== null) {
+            if ($next instanceof Active && $next->retention === Retention::Poison) {
+                $next->states->discard();
+            }
             $this->slots[$key] = $next;
 
             return;

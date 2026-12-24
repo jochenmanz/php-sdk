@@ -277,7 +277,7 @@ final class DaprAppBuilder
             $logger,
             $this->callbacks,
             $this->handlerResolver ?? new ObjectFactoryHandlerResolver($objectFactory),
-            $client->reentrancy,
+            $client,
             $this->fallback,
         );
     }

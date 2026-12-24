@@ -18,6 +18,7 @@ use Dapr\AppCallback\Internal\JsonResponses;
 use Dapr\AppCallback\Internal\RouteTable;
 use Dapr\AppCallback\Internal\TopicCallbacks;
 use Dapr\AppCallback\Internal\WorkflowCallbacks;
+use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\Http\NotFound;
@@ -45,11 +46,13 @@ final class DaprAppHandler implements RequestHandlerInterface
 {
     private readonly RouteTable $routes;
 
+    private readonly ReentrancyTokenContext $reentrancy;
+
     /**
      * @internal use {@see DaprAppBuilder}; only the framework bridges call this directly
      *
-     * @param ReentrancyTokenContext $reentrancy the one of the client that the actors use: a call that comes back to an actor
-     *                                           must carry the token of the request, or it waits for itself
+     * @param DaprClient $client the one that the actors use: a call that comes back to an actor must carry the token of the
+     *                           request, or it waits for itself
      */
     // @mago-expect lint:excessive-parameter-list — the handler's collaborators, which DaprAppBuilder provides
     public function __construct(
@@ -59,9 +62,10 @@ final class DaprAppHandler implements RequestHandlerInterface
         private readonly LoggerInterface $logger,
         AppCallbacks $callbacks,
         HandlerResolver $handlerResolver,
-        private readonly ReentrancyTokenContext $reentrancy,
+        DaprClient $client,
         private readonly ?RequestHandlerInterface $fallback = null,
     ) {
+        $this->reentrancy = $client->reentrancy;
         $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck);
         $topics = new TopicCallbacks($callbacks->topics(), $handlerResolver, $logger);
         $bindings = new BindingCallbacks($callbacks->bindings(), $handlerResolver);

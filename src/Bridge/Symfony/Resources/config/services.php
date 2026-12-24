@@ -35,7 +35,6 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
-use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\SidecarConfig;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
@@ -88,14 +87,23 @@ return static function (ContainerConfigurator $configurator): void {
         \Dapr\Client\Handlers\SearchHandler::class,
         \Dapr\Client\Handlers\VectorHandler::class,
     ];
+    // An application may replace the client, for example with the one of a FakeSidecar: its handlers follow.
     foreach ($handlers as $handler) {
-        $services->set($handler);
+        $services
+            ->set($handler)
+            ->autowire(false)
+            ->factory([service(DaprClient::class), 'handler'])
+            ->args([$handler]);
     }
-    $services->get(ActorHandler::class)->arg('$reentrancy', service(ReentrancyTokenContext::class));
-
-    // Creates each handler on first use, from the container.
-    $located = service_locator(array_combine($handlers, array_map(service(...), $handlers)));
-    $services->set(DaprClient::class)->arg('$create', closure([$located, 'get']));
+    $services
+        ->set(DaprClient::class)
+        ->factory([DaprClient::class, 'over'])
+        ->autowire(false)
+        ->args([
+            service(\Dapr\Client\Internal\Transport\SidecarTransport::class),
+            service(\Dapr\Client\Internal\Transport\RpcTransport::class),
+            service('logger')->nullOnInvalid(),
+        ]);
 
     $services
         ->set(ActorConfig::class)
@@ -136,6 +144,4 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(DaprRouteLoader::class)->tag('routing.loader');
 
     $services->set(StateManager::class);
-
-    $services->set(ReentrancyTokenContext::class);
 };

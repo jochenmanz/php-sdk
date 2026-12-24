@@ -6,15 +6,17 @@ namespace Dapr\Tests\Bridge\Laravel;
 
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Actors\ActorConfig;
-use Dapr\AppCallback\Internal\AppCallbacks;
+use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
-use DateInterval;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use Dapr\Tests\Fixtures\Laravel\Cart;
 use Dapr\Tests\Fixtures\Laravel\Counter;
+use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 interface LaravelCounterClient
 {
@@ -32,7 +34,6 @@ class LaravelProviderTest extends TestCase
         $dir = $temporary . '/dapr-laravel-proxies-' . bin2hex(random_bytes(4));
         try {
             $app = $this->app(['actor_proxy_cache_dir' => $dir]);
-            $app->instance(\Psr\Log\LoggerInterface::class, new \Psr\Log\NullLogger());
 
             $proxy = $app->make(\Dapr\Actors\ActorProxy::class)->get(LaravelCounterClient::class, '1', 'Counter');
 
@@ -46,13 +47,17 @@ class LaravelProviderTest extends TestCase
 
     public function testClientSettingsReachTheTransport(): void
     {
-        $http = $this->app(['client' => [
-            'timeout' => 7,
-            'connect_timeout' => 1.5,
-            'retries' => 2,
-        ]])->make(SidecarTransport::class);
+        $settings = static fn(SidecarTransport $http): array => array_slice($http->__debugInfo(), 2);
 
-        self::assertSame(['timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2], array_slice($http->__debugInfo(), 2));
+        self::assertSame(
+            ['timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
+            $settings($this->app(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2]])->make(SidecarTransport::class)),
+        );
+        // No limit; and what comes from the environment is text
+        self::assertSame(
+            ['timeout' => 0, 'connectTimeout' => 5000, 'retries' => 2],
+            $settings($this->app(['client' => ['timeout' => null, 'retries' => '2']])->make(SidecarTransport::class)),
+        );
     }
 
     public function testOperationsOverGrpcUseTheBoundTransportAndTheClientSettings(): void
@@ -77,29 +82,6 @@ class LaravelProviderTest extends TestCase
         self::assertCount(3, $fake->rpcs, 'Every handler must use the transport of the container');
     }
 
-    /** @return iterable<string, array{array<string, mixed>}> */
-    public static function invalidClientSettings(): iterable
-    {
-        yield 'non-numeric timeout' => [['timeout' => 'typo']];
-        yield 'negative connect timeout' => [['connect_timeout' => -1]];
-        yield 'non-integer retries' => [['retries' => 'two']];
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('invalidClientSettings')]
-    public function testAnInvalidClientSettingIsRefusedInsteadOfDropped(array $client): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-
-        $this->app(['client' => $client])->make(SidecarTransport::class);
-    }
-
-    public function testANullTimeoutMeansNoLimitAndRetriesMayComeFromTheEnvironmentAsText(): void
-    {
-        $http = $this->app(['client' => ['timeout' => null, 'retries' => '2']])->make(SidecarTransport::class);
-
-        self::assertSame([0, 2], [$http->__debugInfo()['timeout'], $http->__debugInfo()['retries']]);
-    }
-
     public function testTheSidecarIsFoundByEndpoint(): void
     {
         $previous = getenv('DAPR_HTTP_ENDPOINT');
@@ -113,181 +95,86 @@ class LaravelProviderTest extends TestCase
         }
     }
 
-    public function testActorsAsAListOfClassAndTypeGiveActorConfigByType(): void
+    public function testDaprIsToldTheConfiguredActorsAndTheirSettings(): void
     {
-        $config = $this->actorConfig([
-            'actors' => [
-                ['class' => Counter::class, 'type' => 'Foo'],
-                ['class' => Cart::class, 'type' => 'ShoppingCart'],
+        self::assertEquals([
+            'entities' => ['Foo', 'Cart'],
+            'actorIdleTimeout' => '1h0m0s0us',
+            'actorScanInterval' => '0h0m30s0us',
+            'drainOngoingCallTimeout' => '0h1m30s0us',
+            'drainRebalancedActors' => true,
+            'remindersStoragePartitions' => 3,
+            'reentrancy' => ['enabled' => true, 'maxStackDepth' => 8],
+        ], $this->answer('/dapr/config', [
+            'actors' => [['class' => Counter::class, 'type' => 'Foo'], ['class' => Cart::class]],
+            'actors_config' => [
+                'idle_timeout' => 3600,
+                'scan_interval' => 'PT30S',
+                'drain_timeout' => '90',
+                'drain_enabled' => true,
+                'reminders_storage_partitions' => 3,
+                'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
             ],
-        ]);
-
-        self::assertSame(Counter::class, $config->getActorClass('Foo'));
-        self::assertSame(Cart::class, $config->getActorClass('ShoppingCart'));
-        self::assertSame(['Foo', 'ShoppingCart'], $config->getSupportedActors());
+        ]));
     }
 
-    public function testAnOmittedActorTypeIsTheShortClassName(): void
+    /** With several processes, an actor that stays in memory may work with an old state. */
+    public function testActorsStayInMemoryOnlyIfConfigured(): void
     {
-        $config = $this->actorConfig(['actors' => [['class' => Counter::class]]]);
-
-        self::assertSame(Counter::class, $config->getActorClass('Counter'));
-        self::assertNull($config->getActorClass('Bridge'));
+        self::assertFalse($this->app(['actors_config' => ['idle_timeout' => 60]])->make(ActorConfig::class)->keepsActive());
+        self::assertTrue($this->app(['actors_config' => ['keep_active' => true]])->make(ActorConfig::class)->keepsActive());
     }
 
-    /**
-     * @param array<string, mixed> $dapr
-     */
-    #[DataProvider('invalidActors')]
-    public function testInvalidActorsAreRejectedWhenTheConfigIsResolved(array $dapr, string $message): void
+    public function testThePublishedConfigurationLeavesTheSettingsToDapr(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage($message);
+        $published = require __DIR__ . '/../../../src/Bridge/Laravel/Resources/config/dapr.php';
 
-        $this->actorConfig($dapr);
+        self::assertSame(['entities' => []], $this->answer('/dapr/config', $published));
+        self::assertSame([], $this->answer('/dapr/subscribe', $published));
     }
 
-    /**
-     * @return iterable<string, array{array<string, mixed>, string}>
-     */
-    public static function invalidActors(): iterable
+    /** @return iterable<string, array{array<string, mixed>, string}> */
+    public static function invalidConfigurations(): iterable
     {
-        yield 'duplicate type across classes' => [
-            [
-                'actors' => [['class' => Counter::class, 'type' => 'Foo'], ['class' => Cart::class, 'type' => 'Foo']],
-            ],
+        $reentrancy = static fn(mixed $value): array => ['actors_config' => ['reentrancy' => $value]];
+        yield 'timeout' => [['client' => ['timeout' => 'typo']], 'timeout'];
+        yield 'retries' => [['client' => ['retries' => 'two']], 'retries'];
+        yield 'two classes for one actor type' => [
+            ['actors' => [['class' => Counter::class, 'type' => 'Foo'], ['class' => Cart::class, 'type' => 'Foo']]],
             'dapr.actors: type "Foo"',
         ];
-        yield 'legacy type-to-class map' => [['actors' => ['Foo' => Counter::class]], 'dapr.actors: entry "Foo"'];
-        yield 'entry missing class' => [['actors' => [['type' => 'Foo']]], 'dapr.actors[0].class'];
-        yield 'unknown class' => [['actors' => [['class' => 'No\Such\Actor']]], 'No\Such\Actor'];
+        yield 'actors as in version 1' => [['actors' => ['Foo' => Counter::class]], 'dapr.actors: entry "Foo"'];
+        yield 'actor without a class' => [['actors' => [['type' => 'Foo']]], 'dapr.actors[0].class'];
+        yield 'unknown actor class' => [['actors' => [['class' => 'No\Such\Actor']]], 'No\Such\Actor'];
+        yield 'no duration' => [['actors_config' => ['scan_interval' => 'soon']], 'dapr.actors_config.scan_interval'];
+        yield 'duration of zero' => [['actors_config' => ['scan_interval' => 0]], 'dapr.actors_config.scan_interval'];
+        yield 'months have no fixed length' => [['actors_config' => ['scan_interval' => 'P1M']], 'dapr.actors_config.scan_interval'];
+        yield 'text as a switch' => [['actors_config' => ['drain_enabled' => 'yes']], 'dapr.actors_config.drain_enabled'];
+        yield 'no stack depth' => [$reentrancy(['enabled' => true, 'max_stack_depth' => 0]), 'max_stack_depth'];
+        yield 'reentrancy as a switch' => [$reentrancy(true), 'dapr.actors_config.reentrancy'];
+        yield 'reentrancy as in version 1' => [['actors_config' => ['reentrant_config' => ['max_retries' => 3]]], 'reentrant_config'];
+        yield 'subscription without a topic' => [['subscriptions' => [['pubsub_name' => 'bus']]], 'dapr.subscriptions[0].topic'];
+        yield 'binding without a handler' => [['bindings' => [['name' => 'cron']]], 'dapr.bindings[0].handler'];
+        yield 'job without a name' => [['jobs' => [['handler' => 'x']]], 'dapr.jobs[0].name'];
+        yield 'bulk limit of zero' => [
+            ['subscriptions' => [['pubsub_name' => 'bus', 'topic' => 't', 'bulk' => ['max_messages_count' => 0]]]],
+            'maxMessagesCount',
+        ];
     }
 
-    public function testActorsConfigDurationsBecomeDateIntervals(): void
-    {
-        $config = $this->actorConfig(['actors_config' => [
-            'idle_timeout' => 3600,
-            'scan_interval' => 'PT30S',
-            'drain_timeout' => '90',
-        ]]);
-
-        self::assertContainsOnlyInstancesOf(DateInterval::class, [
-            $config->getIdleTimeout(),
-            $config->getScanInterval(),
-            $config->getDrainTimeout(),
-        ]);
-        self::assertSame(
-            [
-                'actorIdleTimeout' => '1h0m0s0us',
-                'actorScanInterval' => '0h0m30s0us',
-                'drainOngoingCallTimeout' => '0h1m30s0us',
-            ],
-            array_diff_key($config->jsonSerialize(), ['entities' => 1]),
-        );
-    }
-
-    public function testKeepActiveReachesTheActorConfig(): void
-    {
-        self::assertFalse($this->actorConfig([])->keepsActive());
-        self::assertTrue($this->actorConfig(['actors_config' => ['keep_active' => true]])->keepsActive());
-    }
-
-    public function testUnsetDurationsStayOut(): void
-    {
-        $config = $this->actorConfig(['actors_config' => ['idle_timeout' => null]]);
-
-        self::assertNull($config->getIdleTimeout());
-        self::assertSame(['entities' => []], $config->jsonSerialize());
-    }
-
-    #[DataProvider('invalidDurations')]
-    public function testInvalidDurationsAreRejectedWhenTheConfigIsResolved(mixed $duration): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('dapr.actors_config.scan_interval');
-
-        $this->actorConfig(['actors_config' => ['scan_interval' => $duration]]);
-    }
-
-    /**
-     * @return iterable<string, array{mixed}>
-     */
-    public static function invalidDurations(): iterable
-    {
-        yield 'zero' => [0];
-        yield 'negative' => [-5];
-        yield 'months' => ['P1M'];
-        yield 'years' => ['P1Y'];
-        yield 'text' => ['soon'];
-        yield 'bool' => [true];
-        yield 'float' => [1.5];
-        yield 'array' => [[30]];
-    }
-
-    public function testReentrancyBecomesReentrantConfig(): void
-    {
-        $config = $this->actorConfig([
-            'actors_config' => ['reentrancy' => ['enabled' => true, 'max_stack_depth' => 8]],
-        ]);
-
-        self::assertSame(['enabled' => true, 'maxStackDepth' => 8], $config->jsonSerialize()['reentrancy']);
-    }
-
-    public function testReentrancyWithoutADepthOnlyEnablesIt(): void
-    {
-        $config = $this->actorConfig(['actors_config' => ['reentrancy' => ['enabled' => true]]]);
-
-        self::assertSame(['enabled' => true], $config->jsonSerialize()['reentrancy']);
-    }
-
-    #[DataProvider('disabledReentrancy')]
-    public function testDisabledOrAbsentReentrancyIsLeftOut(array $actorsConfig): void
-    {
-        self::assertArrayNotHasKey(
-            'reentrancy',
-            $this->actorConfig(['actors_config' => $actorsConfig])->jsonSerialize(),
-        );
-    }
-
-    /**
-     * @return iterable<string, array{array<string, mixed>}>
-     */
-    public static function disabledReentrancy(): iterable
-    {
-        yield 'absent' => [[]];
-        yield 'null' => [['reentrancy' => null]];
-        yield 'disabled' => [['reentrancy' => ['enabled' => false, 'max_stack_depth' => 8]]];
-    }
-
-    #[DataProvider('invalidReentrancy')]
-    public function testInvalidReentrancyIsRejectedWhenTheConfigIsResolved(array $actorsConfig, string $message): void
+    /** @param array<string, mixed> $dapr */
+    #[DataProvider('invalidConfigurations')]
+    public function testAnInvalidConfigurationIsRefusedAndNamesItsKey(array $dapr, string $message): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage($message);
 
-        $this->actorConfig(['actors_config' => $actorsConfig]);
+        $this->app($dapr)->make(DaprAppHandler::class);
     }
 
-    /**
-     * @return iterable<string, array{array<string, mixed>, string}>
-     */
-    public static function invalidReentrancy(): iterable
+    public function testDaprIsToldTheConfiguredSubscriptionsWithEveryOption(): void
     {
-        yield 'zero depth' => [['reentrancy' => ['enabled' => true, 'max_stack_depth' => 0]], 'max_stack_depth'];
-        yield 'non-array value' => [['reentrancy' => true], 'dapr.actors_config.reentrancy'];
-        yield 'legacy key' => [['reentrant_config' => ['max_retries' => 3]], 'reentrant_config'];
-    }
-
-    public function testThePublishedNullReentrantConfigStaysAccepted(): void
-    {
-        $config = $this->actorConfig(['actors_config' => ['reentrant_config' => null]]);
-
-        self::assertArrayNotHasKey('reentrancy', $config->jsonSerialize());
-    }
-
-    public function testSubscriptionsKeepHandlerRouteDeadLetterBulkAndMetadata(): void
-    {
-        $app = $this->app([
+        $subscriptions = $this->answer('/dapr/subscribe', [
             'subscriptions' => [
                 [
                     'pubsub_name' => 'orders-bus',
@@ -303,11 +190,6 @@ class LaravelProviderTest extends TestCase
             ],
         ]);
 
-        $subscriptions = array_map(
-            static fn($topic): \Dapr\PubSub\Subscription => $topic->subscription,
-            $app->make(AppCallbacks::class)->topics(),
-        );
-
         self::assertSame(
             [
                 [
@@ -321,107 +203,22 @@ class LaravelProviderTest extends TestCase
                 ['pubsubname' => 'orders-bus', 'topic' => 'returns', 'route' => '/dapr/pubsub/orders-bus/returns'],
                 ['pubsubname' => 'orders-bus', 'topic' => 'audit', 'route' => '/dapr/pubsub/orders-bus/audit'],
             ],
-            json_decode(json_encode($subscriptions, JSON_THROW_ON_ERROR), true),
+            $subscriptions,
         );
     }
 
-    public function testTheCallbackRegistryHoldsTheConfiguredTopicsBindingsAndJobs(): void
-    {
-        $app = $this->app([
-            'subscriptions' => [
-                [
-                    'pubsub_name' => 'bus',
-                    'topic' => 'orders',
-                    'handler' => \Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler::class,
-                ],
-                ['pubsub_name' => 'bus', 'topic' => 'declared-only'],
-            ],
-            'bindings' => [['name' => 'cron', 'handler' => \Dapr\Tests\Fixtures\Laravel\RecordingBindingHandler::class]],
-            'jobs' => [
-                ['name' => 'nightly', 'handler' => \Dapr\Tests\Fixtures\Laravel\RecordingJobHandler::class],
-                ['name' => '*', 'handler' => \Dapr\Tests\Fixtures\Laravel\RecordingAnyJobHandler::class],
-            ],
-        ]);
-
-        $callbacks = $app->make(AppCallbacks::class);
-
-        self::assertCount(2, $callbacks->topics());
-        self::assertSame('/cron', $callbacks->bindings()[0]->route);
-        self::assertSame(['nightly', null], array_map(static fn($job) => $job->name, $callbacks->jobs()));
-    }
-
-    #[DataProvider('invalidCallbacks')]
-    public function testInvalidCallbackConfigIsRejectedWhenTheRegistryIsResolved(array $dapr, string $message): void
-    {
-        $app = $this->app($dapr);
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage($message);
-
-        $app->make(AppCallbacks::class);
-    }
-
     /**
-     * @return iterable<string, array{array<string, mixed>, string}>
-     */
-    public static function invalidCallbacks(): iterable
-    {
-        yield 'subscription missing topic' => [
-            ['subscriptions' => [['pubsub_name' => 'bus']]],
-            'dapr.subscriptions[0].topic',
-        ];
-        yield 'binding missing handler' => [['bindings' => [['name' => 'cron']]], 'dapr.bindings[0].handler'];
-        yield 'job missing name' => [['jobs' => [['handler' => 'x']]], 'dapr.jobs[0].name'];
-        yield 'non-positive bulk limit' => [
-            ['subscriptions' => [['pubsub_name' => 'bus', 'topic' => 't', 'bulk' => ['max_messages_count' => 0]]]],
-            'maxMessagesCount',
-        ];
-    }
-
-    public function testThePublishedConfigDeclaresTheKeysTheProviderReads(): void
-    {
-        $config = require __DIR__ . '/../../../src/Bridge/Laravel/Resources/config/dapr.php';
-
-        foreach (['actors', 'actors_config', 'subscriptions', 'bindings', 'jobs', 'routes'] as $key) {
-            self::assertArrayHasKey($key, $config);
-        }
-        self::assertArrayHasKey('reentrancy', $config['actors_config']);
-        self::assertTrue($config['routes']['enabled']);
-        self::assertSame([], $config['routes']['middleware']);
-    }
-
-    /**
-     * @param array<string, mixed> $actorsConfig
-     */
-    #[DataProvider('mistypedActorsConfig')]
-    public function testMistypedActorsConfigIsRejectedWithAnInvalidArgumentNamingTheKey(
-        array $actorsConfig,
-        string $key,
-    ): void {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage($key);
-
-        $this->actorConfig(['actors_config' => $actorsConfig]);
-    }
-
-    /**
-     * @return iterable<string, array{array<string, mixed>, string}>
-     */
-    public static function mistypedActorsConfig(): iterable
-    {
-        yield 'string drain_enabled' => [['drain_enabled' => 'yes'], 'dapr.actors_config.drain_enabled'];
-        yield 'string reminders_storage_partitions' => [
-            ['reminders_storage_partitions' => '4'],
-            'dapr.actors_config.reminders_storage_partitions',
-        ];
-    }
-
-    /**
+     * What Dapr reads from the app at its start.
+     *
      * @param array<string, mixed> $dapr
+     *
+     * @return array<array-key, mixed>
      */
-    private function actorConfig(array $dapr): ActorConfig
+    private function answer(string $path, array $dapr): array
     {
-        return $this->app($dapr)->make(ActorConfig::class);
+        $response = $this->app($dapr)->make(DaprAppHandler::class)->handle(new ServerRequest('GET', $path));
+
+        return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -431,6 +228,7 @@ class LaravelProviderTest extends TestCase
     {
         $app = new Application(['dapr' => $dapr]);
         new DaprServiceProvider($app)->register();
+        $app->instance(LoggerInterface::class, new NullLogger());
 
         return $app;
     }

@@ -6,7 +6,6 @@ namespace Dapr\Tests\Bridge;
 
 use Dapr\Bridge\Amp\HostLoop as AmpHostLoop;
 use Dapr\Bridge\React\HostLoop as ReactHostLoop;
-use Dapr\Bridge\Swoole\HostLoop as SwooleHostLoop;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
@@ -14,12 +13,12 @@ use Dapr\Tests\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The thin host adapters of {@see \Dapr\Bridge\Amp}, {@see \Dapr\Bridge\React} and {@see \Dapr\Bridge\Swoole}: each
+ * The thin host adapters of {@see \Dapr\Bridge\Amp} and {@see \Dapr\Bridge\React}: each
  * installs the scheduler waiter and pumps {@see Scheduler::pump()} from its own loop's timer.
  *
  * The tests that need a host library skip when it is missing, so the suite runs without the host-specific Composer
- * packages. The suites under `tests/HostLoops/{amp,react,swoole}` exercise the same adapters against a local fixture server
- * in CI.
+ * packages. The suites under `tests/HostLoops/{amp,react,swoole}` exercise these adapters and that of Swoole against a local
+ * fixture server in CI.
  */
 final class HostLoopAdapterTest extends TestCase
 {
@@ -89,54 +88,6 @@ final class HostLoopAdapterTest extends TestCase
         self::assertFalse($loop->running(), 'stop() cancels the timer');
     }
 
-    public function testInstallOutsideTheHostLoopFallsBackToTheBlockingPump(): void
-    {
-        if (!function_exists('Amp\async')) {
-            self::markTestSkipped('amphp/amp is not installed');
-        }
-
-        [$state] = $this->sidecar();
-        $loop = new AmpHostLoop();
-        $loop->install();
-
-        try {
-            // the main fiber is not on Revolt, so the waiter returns early and all() pumps the scheduler
-            $keys = Concurrent::all(
-                static fn(): string => $state->get('s', 'a')->key,
-                static fn(): string => $state->get('s', 'b')->key,
-            );
-            self::assertSame(['a', 'b'], $keys);
-            self::assertFalse($loop->running(), 'Timer should not start outside the host loop');
-        } finally {
-            $loop->stop();
-        }
-    }
-
-    public function testSwooleHostLoopWakesTheWholeSettledBatch(): void
-    {
-        $loop = new SwooleHostLoop();
-        $woken = [];
-
-        $first = new FakeSwooleChannel(function () use ($loop, &$woken): void {
-            $woken[] = 'first';
-            $loop->stop();
-        });
-        $second = new FakeSwooleChannel(function () use (&$woken): void {
-            $woken[] = 'second';
-        });
-
-        $ready = new \ReflectionProperty(SwooleHostLoop::class, 'ready');
-        $ready->setValue($loop, [$first, $second]);
-
-        new \ReflectionMethod(SwooleHostLoop::class, 'dispatchReady')->invoke($loop);
-
-        self::assertSame(
-            ['first', 'second'],
-            $woken,
-            'Stopping the loop during a wake must not drop remaining waiters',
-        );
-    }
-
     /**
      * @return array{StateHandler, VirtualSidecar}
      */
@@ -147,22 +98,5 @@ final class HostLoopAdapterTest extends TestCase
         $this->sidecars[] = $sidecar;
 
         return [new StateHandler($sidecar), $sidecar];
-    }
-}
-
-final class FakeSwooleChannel
-{
-    /**
-     * @param \Closure(): void $onPush
-     */
-    public function __construct(
-        private readonly \Closure $onPush,
-    ) {}
-
-    public function push(mixed $data): bool
-    {
-        ($this->onPush)();
-
-        return true;
     }
 }

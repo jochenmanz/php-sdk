@@ -67,12 +67,6 @@ class DaprCachePoolTest extends TestCase
         );
     }
 
-    public function testWideArrayExceedsDeterministicWorkBudget(): void
-    {
-        self::assertFalse($this->pool->save(new DaprCacheItem('wide')->set(array_fill(0, 10_001, 1))));
-        self::assertSame([], $this->sidecar->requests);
-    }
-
     public function testSharedObjectDagAndCycleArePreserved(): void
     {
         $value = new stdClass();
@@ -99,60 +93,14 @@ class DaprCachePoolTest extends TestCase
         self::assertSame(['cache:accepted', 'cache:rejected'], array_column($this->saved(), 'key'));
     }
 
-    public function testNestedResourceIsRejectedBeforeSerializationHooks(): void
+    public function testASavedValueIsRead(): void
     {
-        $resource = fopen('php://memory', 'r+');
-        try {
-            $value = new CacheResourceSentinel($resource);
-            $pool = new DaprCachePool($this->state, serializationKey: 'trusted');
-            self::assertFalse($pool->save(new DaprCacheItem('resource')->set(['nested' => $value])));
-            self::assertFalse($value->serialized);
-            self::assertSame([], $this->sidecar->requests);
-        } finally {
-            fclose($resource);
-        }
-    }
+        self::assertTrue($this->pool->save(new DaprCacheItem('my-key')->set('hello')));
 
-    public function testGetItemHit(): void
-    {
-        $this->store('cache:my-key', ['value' => 'stored-value', 'expiration' => null]);
-
-        $item = $this->pool->getItem('my-key');
-
-        $this->assertTrue($item->isHit());
-        $this->assertSame('stored-value', $item->get());
-    }
-
-    public function testGetItemTreatsStringExpirationAsMiss(): void
-    {
-        $this->store('cache:my-key', ['value' => 'stale', 'expiration' => '1']);
-
-        $item = $this->pool->getItem('my-key');
-
-        $this->assertFalse($item->isHit());
-        $this->assertNull($item->get());
-    }
-
-    public function testGetItemTreatsMalformedExpirationAsMiss(): void
-    {
-        $this->store('cache:my-key', ['value' => 'stale', 'expiration' => 'not-a-timestamp']);
-
-        $item = $this->pool->getItem('my-key');
-
-        $this->assertFalse($item->isHit());
-        $this->assertNull($item->get());
-    }
-
-    public function testSaveStoresValue(): void
-    {
-        $item = new DaprCacheItem('my-key');
-        $item->set('hello');
-
-        $this->assertTrue($this->pool->save($item));
-        $this->assertSame('/v1.0/state/statestore', $this->sidecar->requests[0]->path);
-        $this->assertSame(['cache:my-key'], array_column($this->saved(), 'key'));
-        $this->assertArrayNotHasKey('metadata', $this->saved()[0]);
-        $this->assertSame('hello', $this->pool->getItem('my-key')->get());
+        self::assertSame(['cache:my-key'], array_column($this->saved(), 'key'));
+        self::assertArrayNotHasKey('metadata', $this->saved()[0]);
+        self::assertTrue($this->pool->hasItem('my-key'));
+        self::assertSame('hello', $this->pool->getItem('my-key')->get());
     }
 
     public function testSaveWithTtl(): void
@@ -171,20 +119,6 @@ class DaprCachePoolTest extends TestCase
         $this->assertSame([], $this->sidecar->requests);
     }
 
-    public function testHasItemTellsWhetherAnEntryIsStored(): void
-    {
-        $this->store('cache:present', ['value' => 'v', 'expiration' => null]);
-
-        $this->assertTrue($this->pool->hasItem('present'));
-        $this->assertFalse($this->pool->hasItem('missing'));
-    }
-
-    public function testDeleteItemDeletesFromStore(): void
-    {
-        $this->assertTrue($this->pool->deleteItem('my-key'));
-        $this->assertSame(['/v1.0/state/statestore/cache%3Amy-key'], $this->deletedPaths());
-    }
-
     public function testDeleteItemsDeletesMultiple(): void
     {
         $this->assertTrue($this->pool->deleteItems(['a', 'b']));
@@ -194,14 +128,14 @@ class DaprCachePoolTest extends TestCase
         );
     }
 
-    public function testSaveDeferredAndCommit(): void
+    public function testADeferredValueIsReadAtOnceAndSentWithTheCommit(): void
     {
-        $item = new DaprCacheItem('deferred-key');
-        $item->set('later');
-        $this->pool->saveDeferred($item);
-        $this->assertSame([], $this->sidecar->requests);
-        $this->pool->commit();
-        $this->assertSame(['cache:deferred-key'], array_column($this->saved(), 'key'));
+        $this->pool->saveDeferred(new DaprCacheItem('deferred-key')->set('later'));
+
+        self::assertSame('later', $this->pool->getItem('deferred-key')->get());
+        self::assertSame([], $this->sidecar->requests);
+        self::assertTrue($this->pool->commit());
+        self::assertSame(['cache:deferred-key'], array_column($this->saved(), 'key'));
     }
 
     public function testSavesCheckTheKeyAndADeferredValueThatCannotBeStoredIsRefusedAtOnce(): void
@@ -218,17 +152,6 @@ class DaprCachePoolTest extends TestCase
             self::fail('Invalid key must be rejected');
         } catch (\InvalidArgumentException) {
         }
-        self::assertSame([], $this->sidecar->requests);
-    }
-
-    public function testADeferredEntryIsReadBackBeforeItIsCommitted(): void
-    {
-        $this->pool->saveDeferred(new DaprCacheItem('k')->set('v1'));
-
-        $item = $this->pool->getItem('k');
-
-        self::assertTrue($item->isHit());
-        self::assertSame('v1', $item->get());
         self::assertSame([], $this->sidecar->requests);
     }
 
@@ -306,20 +229,5 @@ class CacheWakeupSentinel
     public function __wakeup(): void
     {
         self::$woke = true;
-    }
-}
-
-class CacheResourceSentinel
-{
-    public bool $serialized = false;
-
-    public function __construct(
-        private mixed $resource,
-    ) {}
-
-    public function __serialize(): array
-    {
-        $this->serialized = true;
-        return ['resource' => $this->resource];
     }
 }

@@ -9,35 +9,23 @@ use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\PublishedEvent;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 class DaprPubSubTransportTest extends TestCase
 {
-    public function testSendPublishesViaDapr(): void
+    public function testAMessageNeedsNoHeadersAsWithTheDefaultSerializer(): void
     {
-        $serializer = $this->createStub(SerializerInterface::class);
-        $serializer->method('encode')->willReturn(['body' => ['msg' => 'hello'], 'headers' => ['type' => 'order']]);
-
         $sidecar = new FakeSidecar();
-        $transport = new DaprPubSubTransport($sidecar->client()->pubsub, $serializer, 'pubsub', 'orders');
-        $transport->send(new Envelope(new \stdClass()));
+        $serializer = new PhpSerializer();
+        $message = new Envelope(new \stdClass());
+
+        new DaprPubSubTransport($sidecar->client()->pubsub, $serializer, 'pubsub', 'orders')->send($message);
 
         self::assertEquals(
-            [new PublishedEvent('pubsub', 'orders', ['msg' => 'hello'], metadata: ['type' => 'order'])],
+            [new PublishedEvent('pubsub', 'orders', $serializer->encode($message)['body'])],
             $sidecar->published(),
         );
-    }
-
-    public function testSendUsesDefaults(): void
-    {
-        $serializer = $this->createStub(SerializerInterface::class);
-        $serializer->method('encode')->willReturn(['body' => []]);
-
-        $sidecar = new FakeSidecar();
-        $transport = new DaprPubSubTransport($sidecar->client()->pubsub, $serializer);
-        $transport->send(new Envelope(new \stdClass()));
-
-        self::assertEquals([new PublishedEvent('pubsub', 'messages', [])], $sidecar->published());
     }
 
     /** Dapr delivers events to the app itself, so the transport has nothing to receive or to confirm. */

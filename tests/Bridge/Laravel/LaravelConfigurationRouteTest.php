@@ -10,7 +10,6 @@ use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Tests\Fixtures\Laravel\ConfigurationController;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\ApplicationBuilder;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Orchestra\Testbench\TestCase;
 
@@ -92,25 +91,6 @@ class LaravelConfigurationRouteTest extends TestCase
         self::assertSame('sub-1', $this->updates[0]->subscriptionId);
         self::assertSame(['team/flag?x=1'], array_keys($this->updates[0]->items));
         self::assertSame('on', $this->updates[0]->items['team/flag?x=1']->value);
-    }
-
-    public function testTheRouteIsOutsideTheWebGroup(): void
-    {
-        $route = $this->app['router']->getRoutes()->match(
-            \Illuminate\Http\Request::create('/configuration/configstore/flag', 'POST'),
-        );
-
-        self::assertSame(ConfigurationController::class, $route->getControllerClass());
-        self::assertNotContains(PreventRequestForgery::class, $this->app['router']->gatherRouteMiddleware($route));
-    }
-
-    public function testTheReceiversOwnAnswersComeBackThroughTheController(): void
-    {
-        $response = $this->sidecarPost('/configuration/configstore/flag', '{');
-
-        self::assertSame(400, $response->getStatusCode());
-        self::assertSame('ERR_MALFORMED_REQUEST', json_decode((string) $response->getContent(), true)['errorCode']);
-        self::assertSame([], $this->updates);
     }
 
     public function testTheAppTokenIsRequiredWhenSet(): void

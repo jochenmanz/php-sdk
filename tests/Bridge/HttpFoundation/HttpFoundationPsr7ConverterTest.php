@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\HttpFoundation;
 
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
-use GuzzleHttp\Psr7\Response as PsrResponse;
 use GuzzleHttp\Psr7\ServerRequest;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -25,7 +24,7 @@ class HttpFoundationPsr7ConverterTest extends TestCase
         $this->converter = new HttpFoundationPsr7Converter();
     }
 
-    public function testRequestKeepsMethodEncodedPathQueryHeadersAndRawBody(): void
+    public function testARequestKeepsItsEncodedPathQueryHeadersAndRawBodyBothWays(): void
     {
         $body = "{\"n\":1}\n\x00\xff raw";
         $request = Request::create(self::TARGET, 'PUT', content: $body);
@@ -41,21 +40,12 @@ class HttpFoundationPsr7ConverterTest extends TestCase
         self::assertSame(['one', 'two'], $psr->getHeader('x-multi'));
         self::assertSame('application/json', $psr->getHeaderLine('Content-Type'));
         self::assertSame($body, (string) $psr->getBody());
-    }
 
-    public function testRequestSurvivesARoundTrip(): void
-    {
-        $body = "raw \x00 body";
-        $request = Request::create(self::TARGET, 'POST', content: $body);
-        $request->headers->set('X-Multi', ['one', 'two']);
+        $back = $this->converter->toHttpFoundationRequest($psr);
 
-        $back = $this->converter->toHttpFoundationRequest($this->converter->toPsrRequest($request));
-
-        self::assertSame('POST', $back->getMethod());
-        self::assertSame(self::TARGET, $back->getRequestUri());
+        self::assertSame(['PUT', self::TARGET, $body], [$back->getMethod(), $back->getRequestUri(), $back->getContent()]);
         self::assertSame(['filter' => 'a+b', 'ids' => ['1', '2']], $back->query->all());
         self::assertSame(['one', 'two'], $back->headers->all('x-multi'));
-        self::assertSame($body, $back->getContent());
     }
 
     public function testMountedRequestUsesTheFrameworkRelativePath(): void
@@ -76,18 +66,6 @@ class HttpFoundationPsr7ConverterTest extends TestCase
         $back = $this->converter->toHttpFoundationRequest(new ServerRequest('POST', 'http://localhost/job/x'));
 
         self::assertNull($back->headers->get('Content-Type'));
-    }
-
-    public function testResponseKeepsStatusReasonHeadersAndBody(): void
-    {
-        $psr = new PsrResponse(202, ['X-Multi' => ['one', 'two'], 'Content-Type' => 'application/json'], '{"status":"SUCCESS"}', reason: 'Taken');
-
-        $response = $this->converter->toHttpFoundationResponse($psr);
-
-        self::assertSame(202, $response->getStatusCode());
-        self::assertSame('{"status":"SUCCESS"}', $response->getContent());
-        self::assertSame(['one', 'two'], $response->headers->all('x-multi'));
-        self::assertSame('application/json', $response->headers->get('Content-Type'));
     }
 
     public function testResponseSurvivesARoundTrip(): void

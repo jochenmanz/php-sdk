@@ -336,8 +336,12 @@ events with a [topic handler](pubsub.md#subscribing).
 Give the transport a serializer that writes JSON. The default one of Messenger writes PHP's own format, which only PHP with the same
 classes can read:
 
+```bash
+composer require symfony/messenger symfony/serializer-pack
+```
+
 ```yaml
-# config/packages/messenger.yaml, with symfony/serializer installed
+# config/packages/messenger.yaml
 framework:
   messenger:
     transports:

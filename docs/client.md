@@ -189,5 +189,4 @@ must not call actors or workflows yet. A script that needs the app as well repea
 ## API stability
 
 The public API follows semantic versioning. Classes in an `Internal` namespace and members marked `@internal` may change in
-any release. A new optional parameter does not count as a breaking change, although it breaks a subclass that overrides the
-method, so prefer [`FakeSidecar`](testing.md) to subclasses of the client in tests.
+any release. The parts of the client are final, so use [`FakeSidecar`](testing.md) instead of mocks in your tests.

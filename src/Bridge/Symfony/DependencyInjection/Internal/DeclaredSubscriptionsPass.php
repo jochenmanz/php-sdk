@@ -6,7 +6,7 @@ namespace Dapr\Bridge\Symfony\DependencyInjection\Internal;
 
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\TopicRegistration;
-use Dapr\Bridge\Psr11\Psr11HandlerResolver;
+use Dapr\Bridge\Psr11\Internal\Psr11HandlerResolver;
 use Dapr\PubSub\Subscription;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;

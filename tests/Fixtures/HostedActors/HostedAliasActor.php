@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Dapr\Tests\Fixtures\HostedActors;
 
 use Closure;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\Timer;
 use DateInterval;
 
-final class HostedAliasActor extends AbstractActor implements HostedAliasActorApi
+final class HostedAliasActor extends Actor implements HostedAliasActorApi
 {
     public static bool $timerOnActivation = false;
     public static bool $writeOnDeactivation = false;

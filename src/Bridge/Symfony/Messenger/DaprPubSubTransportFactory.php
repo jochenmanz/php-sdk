@@ -11,6 +11,8 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
 
 /**
  * @implements TransportFactoryInterface<DaprPubSubTransport>
+ *
+ * @internal
  */
 final class DaprPubSubTransportFactory implements TransportFactoryInterface
 {

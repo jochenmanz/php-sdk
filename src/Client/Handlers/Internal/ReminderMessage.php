@@ -37,8 +37,8 @@ final class ReminderMessage
         $fields = $reminder->jsonSerialize();
 
         return [
-            'actor_type' => $actor->getActorType(),
-            'actor_id' => $actor->getActorId(),
+            'actor_type' => $actor->actorType,
+            'actor_id' => $actor->id,
             'name' => $reminder->name,
             'due_time' => $fields['dueTime'],
             'period' => $fields['period'],

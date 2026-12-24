@@ -120,7 +120,7 @@ final class ActorWorld
 
     public static function keyOf(ActorReference $reference): string
     {
-        return self::keyFor($reference->getActorType(), $reference->getActorId());
+        return self::keyFor($reference->actorType, $reference->id);
     }
 
     public static function keyFor(string $actorType, string $actorId): string

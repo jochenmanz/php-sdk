@@ -6,10 +6,10 @@ namespace Dapr\Tests\AppCallback;
 
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\JobEvent;
-use Dapr\Exceptions\Http\NotFound;
-use Dapr\Tests\Fixtures\AppCallback\CountingResolver;
+use Dapr\Exceptions\Internal\NotFound;
+use Dapr\Tests\Fixtures\AppCallback\CountingFactory;
 use Dapr\Tests\Fixtures\AppCallback\RecordingBindingHandler;
 use Dapr\Tests\Fixtures\AppCallback\RecordingJobHandler;
 use InvalidArgumentException;
@@ -191,9 +191,9 @@ final class JobCallbackTest extends CallbackTestCase
     public function testAStringJobHandlerIsResolvedLazilyAndExactlyOnce(): void
     {
         $job = new RecordingJobHandler();
-        $resolver = new CountingResolver($job);
+        $resolver = new CountingFactory($job);
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
-            ->handlerResolver($resolver)
+            ->objectFactory($resolver)
             ->job('nightly', 'nightly.handler'));
         self::assertSame([], $resolver->requested, 'Handler must not resolve at build time');
 
@@ -207,8 +207,8 @@ final class JobCallbackTest extends CallbackTestCase
     public function testAStringCatchAllIsResolvedOnceAcrossJobNames(): void
     {
         $job = new RecordingJobHandler();
-        $resolver = new CountingResolver($job);
-        $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->handlerResolver($resolver)->anyJob('any.job'));
+        $resolver = new CountingFactory($job);
+        $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->objectFactory($resolver)->anyJob('any.job'));
 
         $handler->handle($this->request('POST', '/job/a', '{}'));
         $handler->handle($this->request('POST', '/job/b', '{}'));
@@ -220,7 +220,7 @@ final class JobCallbackTest extends CallbackTestCase
     public function testAResolvedObjectThatIsNotAJobHandlerAnswers500(): void
     {
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
-            ->handlerResolver(new CountingResolver(new stdClass()))
+            ->objectFactory(new CountingFactory(new stdClass()))
             ->job('nightly', 'not.a.job.handler'));
 
         $response = $handler->handle($this->request('POST', '/job/nightly', '{}'));
@@ -232,11 +232,11 @@ final class JobCallbackTest extends CallbackTestCase
     public function testAResolverFailureAnswers500(): void
     {
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
-            ->handlerResolver(new class implements HandlerResolver {
+            ->objectFactory(new class implements ObjectFactory {
                 #[\Override]
-                public function resolve(string $id): object
+                public function make(string $class, array $parameters = []): object
                 {
-                    throw new RuntimeException("unknown service {$id}");
+                    throw new RuntimeException("unknown service {$class}");
                 }
             })
             ->job('nightly', 'missing.service'));

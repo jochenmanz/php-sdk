@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Dapr\Tests\Fixtures\AppCallback;
 
 use Closure;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Client\Handlers\ActorHandler;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 
-class CallbackActor extends AbstractActor implements CallbackActorApi
+class CallbackActor extends Actor implements CallbackActorApi
 {
     /** @var list<array{string, mixed}> */
     public static array $log = [];
@@ -68,7 +68,7 @@ class CallbackActor extends AbstractActor implements CallbackActorApi
 
     public function relay(): mixed
     {
-        return $this->actors->invoke('POST', new ActorReference('other', 'CallbackActor'), 'whoAmI', as: 'string');
+        return $this->actors->invoke(new ActorReference('other', 'CallbackActor'), 'whoAmI', as: 'string');
     }
 
     public function tick(mixed $data = null): void

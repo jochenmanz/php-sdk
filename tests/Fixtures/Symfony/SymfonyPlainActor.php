@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Symfony;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class SymfonyPlainActor extends AbstractActor
+final class SymfonyPlainActor extends Actor
 {
     #[\Override]
     public function getType(): string

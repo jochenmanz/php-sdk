@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Tests\Workflow;
 
 use Closure;
-use Dapr\Exceptions\GrpcException;
-use Dapr\Grpc\GrpcStatus;
+use Dapr\Exceptions\Internal\GrpcException;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Workflow\FailureDetails;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;

@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Tests\Mocks\MockTransport;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\Cache\FileCache;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Tests\Mocks\FileCache;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
@@ -36,7 +36,7 @@ interface TurnActorApi
     public function write(): int;
 }
 
-final class TurnActor extends AbstractActor implements TurnActorApi
+final class TurnActor extends Actor implements TurnActorApi
 {
     public static int $activations = 0;
 
@@ -160,7 +160,7 @@ final class ActorTurnsTest extends TestCase
 
         $http = new MockTransport(array_fill(0, 8, new Response(204)));
         $logger = new NullLogger();
-        $config = new ActorConfig(['Turn' => TurnActor::class], cacheClass: FileCache::class);
+        $config = new ActorConfig(['Turn' => TurnActor::class])->cachedIn(FileCache::class);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => new ActorHandler($http, new ReentrancyTokenContext()),
             \Psr\Log\LoggerInterface::class => $logger,
@@ -170,9 +170,9 @@ final class ActorTurnsTest extends TestCase
         $this->cacheDirectory =
             sys_get_temp_dir()
             . '/actor-cache/'
-            . hash('sha256', $reference->getActorType())
+            . hash('sha256', $reference->actorType)
             . '/'
-            . hash('sha256', $reference->getActorId());
+            . hash('sha256', $reference->id);
 
         return [$runtime, $reference, new StateHandler($this->sidecar)];
     }

@@ -141,7 +141,7 @@ class MalformedResponseTest extends DaprTests
             static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
                 $client,
                 new \Dapr\Client\Internal\ReentrancyTokenContext(),
-            )->invoke('GET', new ActorReference('1', 'Type'), 'm'),
+            )->invoke(new ActorReference('1', 'Type'), 'm'),
             'not json at all',
         ];
         yield 'alpha search response' => [

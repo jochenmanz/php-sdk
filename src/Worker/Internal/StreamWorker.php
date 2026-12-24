@@ -9,11 +9,11 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
-use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Psr\Log\LoggerInterface;
 

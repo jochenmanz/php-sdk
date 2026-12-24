@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback\Internal;
 
-use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Exceptions\Internal\Unauthorized;
 use Dapr\Helpers\Internal\Environment;
 use Psr\Http\Message\ServerRequestInterface;
 

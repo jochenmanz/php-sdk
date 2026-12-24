@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\PhpDi\PhpDiObjectFactory;
 use Dapr\Client\DaprClient;
@@ -78,7 +77,6 @@ return [
         drainEnabled: get('dapr.actors.drain_enabled'),
         reentrantConfig: get('dapr.actors.reentrant_config'),
         remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
-        cacheClass: get('dapr.actors.cache'),
         keepActive: get('dapr.actors.keep_active'),
     ),
     ObjectFactory::class => autowire(PhpDiObjectFactory::class),
@@ -91,6 +89,5 @@ return [
     'dapr.actors.drain_enabled' => null,
     'dapr.actors.reentrant_config' => null,
     'dapr.actors.reminders_storage_partitions' => null,
-    'dapr.actors.cache' => MemoryCache::class,
     'dapr.actors.keep_active' => false,
 ];

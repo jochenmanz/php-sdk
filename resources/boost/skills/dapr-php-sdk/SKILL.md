@@ -120,7 +120,7 @@ If many requests change the same key, use an actor instead: it takes them one at
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\AppCallback\TopicHandler;
-use Dapr\Exceptions\Http\MalformedPayload;
+use Dapr\Exceptions\MalformedPayload;
 use Dapr\PubSub\Subscription;
 
 #[Subscription('pubsub', 'orders')] // repeat it for more topics
@@ -226,7 +226,7 @@ One actor instance per ID, one call at a time, with its own persistent state. Th
 `actorStateStore: "true"`.
 
 ```php
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
@@ -244,7 +244,7 @@ class CounterState extends ActorState
     public int $count = 0; // public, with a default
 }
 
-class Counter extends AbstractActor implements ICounter
+class Counter extends Actor implements ICounter
 {
     public function __construct(string $id, private CounterState $state)
     {
@@ -380,8 +380,7 @@ $sidecar = new FakeSidecar()
     ->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x'])
     ->respond('POST', '/v1.0/publish/pubsub/audit', new SidecarUnavailable('down'))    // fail a publish
     ->respondOnce('POST', '/v1.0/state/statestore', new Response(409))                 // the next save: EtagConflict
-    ->respond('POST', '/v1.0/actors/Counter/customer-7/method/increment', null);       // an actor call: GET without
-                                                                                       // a parameter, POST with one
+    ->respond('POST', '/v1.0/actors/Counter/customer-7/method/increment', null);       // an actor call
 $client = $sidecar->client(); // a real DaprClient
 
 new Checkout($client)->placeOrder('book');

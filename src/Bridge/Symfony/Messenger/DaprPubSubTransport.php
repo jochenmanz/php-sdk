@@ -9,6 +9,9 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
+/**
+ * @internal
+ */
 final class DaprPubSubTransport implements TransportInterface
 {
     public function __construct(

@@ -6,15 +6,13 @@ namespace Dapr\Bridge\Laravel;
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\AppCallback\HandlerResolver;
 use Dapr\AppCallback\Internal\AppCallbacks;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\Bridge\Internal\CallbackSettings;
 use Dapr\Bridge\Laravel\Internal\ActorSettingsReader;
 use Dapr\Bridge\Laravel\Internal\Console\GenerateActorProxies;
@@ -22,9 +20,10 @@ use Dapr\Bridge\Laravel\Internal\Console\RunActors;
 use Dapr\Bridge\Laravel\Internal\Console\RunTopics;
 use Dapr\Bridge\Laravel\Internal\Console\RunWorkflows;
 use Dapr\Bridge\Laravel\Internal\DaprRouteRegistrar;
+use Dapr\Bridge\Laravel\Internal\LaravelObjectFactory;
 use Dapr\Bridge\Laravel\Internal\ProviderSettings;
 use Dapr\Bridge\Laravel\Internal\TransportFactory;
-use Dapr\Bridge\Psr11\Psr11HandlerResolver;
+use Dapr\Bridge\Psr11\Internal\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
@@ -207,8 +206,6 @@ final class DaprServiceProvider extends ServiceProvider
                     $app,
                     'dapr.actors_config.reminders_storage_partitions',
                 ),
-                // @mago-expect analysis:possibly-invalid-argument — a setting, which names a class
-                cacheClass: ProviderSettings::string($app, 'dapr.actors_config.cache_class', MemoryCache::class),
                 keepActive: ProviderSettings::nullableBool($app, 'dapr.actors_config.keep_active') ?? false,
             );
         });
@@ -225,12 +222,6 @@ final class DaprServiceProvider extends ServiceProvider
                 GenerateActorProxies::directory(ProviderSettings::repository($app)),
             ),
         );
-
-        $this->app->bind(CacheInterface::class, static function (Container $app): CacheInterface {
-            $cacheClass = ProviderSettings::string($app, 'dapr.actors_config.cache_class', MemoryCache::class);
-
-            return ProviderSettings::actorCache($app->make($cacheClass));
-        });
     }
 
     private function registerCallbacks(): void

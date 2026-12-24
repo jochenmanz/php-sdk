@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Reminder;
@@ -74,7 +74,7 @@ class SimpleActorState extends ActorState
     public ?SimpleObject $complex_object = null;
 }
 
-class SimpleActor extends AbstractActor implements ISimpleActor
+class SimpleActor extends Actor implements ISimpleActor
 {
     public function __construct(
         protected string $id,

@@ -6,10 +6,10 @@ namespace Dapr\Tests\AppCallback;
 
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DeliveryStatus;
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\TopicEvent;
-use Dapr\Exceptions\Http\MalformedRequest;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\MalformedRequest;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
 use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
@@ -198,7 +198,7 @@ final class TopicDeliveryTest extends TopicCallbackTestCase
     public function testAStringHandlerIsResolvedLazilyOnFirstDeliveryAndReused(): void
     {
         $topic = new RecordingTopicHandler();
-        $resolver = new class($topic) implements HandlerResolver {
+        $resolver = new class($topic) implements ObjectFactory {
             /** @var list<string> */
             public array $resolved = [];
 
@@ -207,15 +207,15 @@ final class TopicDeliveryTest extends TopicCallbackTestCase
             ) {}
 
             #[\Override]
-            public function resolve(string $id): object
+            public function make(string $class, array $parameters = []): object
             {
-                $this->resolved[] = $id;
+                $this->resolved[] = $class;
 
                 return $this->handler;
             }
         };
         $handler = $this->handler(static function (DaprAppBuilder $b) use ($resolver): void {
-            $b->handlerResolver($resolver)->topic(new Subscription('ps', 't', '/t'), 'app.orders');
+            $b->objectFactory($resolver)->topic(new Subscription('ps', 't', '/t'), 'app.orders');
         });
 
         self::assertSame([], $resolver->resolved, 'Nothing should be resolved while building');

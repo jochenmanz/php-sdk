@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Mocks\ActorSchedule;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class SeamActor extends AbstractActor
+final class SeamActor extends Actor
 {
     private readonly string $actorKey;
 
@@ -36,7 +36,7 @@ final class SeamActor extends AbstractActor
     }
 
     #[\Override]
-    public function getId(): mixed
+    public function getId(): string
     {
         $this->seams?->point(Seams::ACTOR_GET_ID, [
             'key' => $this->actorKey,

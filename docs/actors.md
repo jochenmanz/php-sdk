@@ -12,7 +12,7 @@ that is only read and written, use [state](building-blocks.md#state).
 An actor has an interface for its callers, a class, and a state class:
 
 ```php
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
 
@@ -29,7 +29,7 @@ class CountState extends ActorState
     public int $count = 0; // public, with a default
 }
 
-class Counter extends AbstractActor implements ICounter
+class Counter extends Actor implements ICounter
 {
     public function __construct(
         string $id,
@@ -92,20 +92,12 @@ Everything else answers `404 ERR_ACTOR_NOT_FOUND`.
 - A method has **at most one parameter**. Pass an object or an array for more.
 - Parameters and results travel as JSON and are built again from the declared types
   ([typed values](client.md#typed-values)).
-- A method without a parameter is called with `GET`, one with a parameter with `POST`. The attributes `#[Get]`, `#[Post]`,
-  `#[Put]` and `#[Delete]` from `Dapr\Actors\Attributes` change this, for example to call an actor written in another
-  language.
 - Methods cannot be static, and method names do not distinguish upper and lower case.
 
 A class that breaks these rules is rejected when you register it. To call an actor without an interface:
 
 ```php
-$client->actor->invoke(
-    httpMethod: 'POST',
-    actor: new \Dapr\Actors\ActorReference(id: 'customer-7', actorType: 'Counter'),
-    method: 'increment',
-    parameter: 5,
-);
+$client->actor->invoke(new \Dapr\Actors\ActorReference(id: 'customer-7', actorType: 'Counter'), 'increment', 5);
 ```
 
 ## State
@@ -136,7 +128,7 @@ Both call the actor later or regularly:
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 
-class Cart extends AbstractActor implements ICart
+class Cart extends Actor implements ICart
 {
     public function open(): void
     {

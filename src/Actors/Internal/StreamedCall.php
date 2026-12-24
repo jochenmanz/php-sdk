@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
-use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\AnyValue;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Worker\Internal\AppRequest;
 use Psr\Http\Message\ResponseInterface;

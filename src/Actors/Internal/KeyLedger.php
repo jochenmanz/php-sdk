@@ -7,8 +7,8 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\Internal\ActorBusy;
 use JsonException;
 use WeakMap;
 
@@ -53,7 +53,7 @@ final class KeyLedger
      */
     public static function keyOf(ActorReference $reference): string
     {
-        return json_encode([$reference->getActorType(), $reference->getActorId()], JSON_THROW_ON_ERROR);
+        return json_encode([$reference->actorType, $reference->id], JSON_THROW_ON_ERROR);
     }
 
     /**

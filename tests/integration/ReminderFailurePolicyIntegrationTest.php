@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorWorker;
 use Dapr\Actors\Attributes\ActorInterface;
@@ -21,7 +21,7 @@ interface UnreliableApi
     public function attempts(): int;
 }
 
-final class UnreliableActor extends AbstractActor implements UnreliableApi
+final class UnreliableActor extends Actor implements UnreliableApi
 {
     /** @var array<string, int> by reminder */
     public static array $attempts = [];

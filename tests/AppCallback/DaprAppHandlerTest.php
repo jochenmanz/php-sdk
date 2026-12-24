@@ -6,7 +6,7 @@ namespace Dapr\Tests\AppCallback;
 
 use Closure;
 use Dapr\Actors\HealthCheck;
-use Dapr\AppCallback\CallbackRoute;
+use Dapr\AppCallback\Internal\CallbackRoute;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
 use GuzzleHttp\Psr7\Response;
@@ -129,7 +129,7 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
             #[\Override]
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
-                throw new \Dapr\Exceptions\Http\MalformedRequest("Invalid name: \xFF");
+                throw new \Dapr\Exceptions\Internal\MalformedRequest("Invalid name: \xFF");
             }
         };
 
@@ -149,7 +149,7 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
             #[\Override]
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
-                throw new \Dapr\Exceptions\Http\NotFound('no such order');
+                throw new \Dapr\Exceptions\Internal\NotFound('no such order');
             }
         };
 

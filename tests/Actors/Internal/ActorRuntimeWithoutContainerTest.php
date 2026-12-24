@@ -8,10 +8,10 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\Actors\Cache\MemoryCache;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
+use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\Actors\ActivationCountingActor;
 use Dapr\Tests\Fixtures\Actors\ActorClass;
@@ -90,7 +90,7 @@ class ActorRuntimeWithoutContainerTest extends DaprTests
 
     public function testMissingStateDependencyIsReportedAsActorNotFound(): void
     {
-        $config = new ActorConfig(['TestActor' => ActorClass::class], cacheClass: RecordingCache::class);
+        $config = new ActorConfig(['TestActor' => ActorClass::class])->cachedIn(RecordingCache::class);
         $factory = new ConstructorObjectFactory();
         $runtime = new ActorRuntime($config, new ActorStateManager($config, $factory, new NullLogger()), $factory, new NullLogger());
 
@@ -103,7 +103,7 @@ class ActorRuntimeWithoutContainerTest extends DaprTests
     private function createRuntime(ActorHandler $handler, string $actorClass = ActorClass::class): ActorRuntime
     {
         $logger = new NullLogger();
-        $config = new ActorConfig(['TestActor' => $actorClass], cacheClass: RecordingCache::class, keepActive: true);
+        $config = new ActorConfig(['TestActor' => $actorClass], keepActive: true)->cachedIn(RecordingCache::class);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $handler,
             \Psr\Log\LoggerInterface::class => $logger,

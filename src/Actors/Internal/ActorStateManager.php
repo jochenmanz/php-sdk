@@ -7,7 +7,7 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\Internal\Cache\CacheInterface;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Exceptions\TaskCancelled;
@@ -60,7 +60,7 @@ final readonly class ActorStateManager
      */
     public function clearCache(ActorReference $reference): void
     {
-        $this->getCacheForActor($reference, '')->clearActor($reference->getActorType(), $reference->getActorId());
+        $this->getCacheForActor($reference, '')->clearActor($reference->actorType, $reference->id);
     }
 
     /**

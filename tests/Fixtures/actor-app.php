@@ -6,7 +6,7 @@ declare(strict_types=1);
  * App that hosts an actor for a dispatching actor worker; `ActorWorkerTest` runs it on PHP's built-in web server.
  */
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\Attributes\ActorInterface;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\SapiEmitter;
@@ -20,7 +20,7 @@ interface WhereActor
     public function where(): string;
 }
 
-final class WhereActorHost extends AbstractActor implements WhereActor
+final class WhereActorHost extends Actor implements WhereActor
 {
     #[\Override]
     public function getType(): string

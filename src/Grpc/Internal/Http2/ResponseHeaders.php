@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Grpc\Internal\Http2;
 
-use Dapr\Exceptions\GrpcException;
-use Dapr\Grpc\GrpcStatus;
+use Dapr\Exceptions\Internal\GrpcException;
+use Dapr\Grpc\Internal\GrpcStatus;
 
 /**
  * The decoded headers or trailers of a response.

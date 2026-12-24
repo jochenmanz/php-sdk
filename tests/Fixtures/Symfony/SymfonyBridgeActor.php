@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Symfony;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class SymfonyBridgeActor extends AbstractActor implements SymfonyBridgeActorApi
+final class SymfonyBridgeActor extends Actor implements SymfonyBridgeActorApi
 {
     #[\Override]
     public function getType(): string

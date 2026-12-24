@@ -30,6 +30,7 @@ class DaprException extends RuntimeException implements DaprThrowable
         parent::__construct($message, $code, $previous);
     }
 
+    /** @internal */
     public static function fromResponse(ResponseInterface $response, ?Throwable $previous = null): self
     {
         $body = (string) $response->getBody();

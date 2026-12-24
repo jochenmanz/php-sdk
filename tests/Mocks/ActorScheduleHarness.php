@@ -11,7 +11,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Exceptions\Http\ActorBusy;
+use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Tests\Mocks\ActorSchedule\ActorWorld;
 use Dapr\Tests\Mocks\ActorSchedule\BrokenGuardRuntime;
 use Dapr\Tests\Mocks\ActorSchedule\ScheduleSession;
@@ -59,7 +59,7 @@ final class ActorScheduleHarness
         $this->actorHandler = new ActorHandler($this->transport);
         $this->logger = new SeamLogger($this->world, $this->seams);
         $this->factory = new SeamObjectFactory($this->world, $this->seams, $this->actorHandler, $this->logger);
-        $this->config = new ActorConfig($actors, cacheClass: SeamCache::class, keepActive: true);
+        $this->config = new ActorConfig($actors, keepActive: true)->cachedIn(SeamCache::class);
         $this->stateManager = new ActorStateManager($this->config, $this->factory, $this->logger);
 
         $runtimeClass = $brokenGuard ? BrokenGuardRuntime::class : ActorRuntime::class;

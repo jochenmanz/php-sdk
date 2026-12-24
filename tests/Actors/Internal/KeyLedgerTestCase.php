@@ -7,7 +7,7 @@ namespace Dapr\Tests\Actors\Internal;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\KeyLedger;
-use Dapr\Exceptions\Http\ActorBusy;
+use Dapr\Exceptions\Internal\ActorBusy;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Tests\Fixtures\KeyLedger\KeyLedgerTestState;
 use PHPUnit\Framework\TestCase;
@@ -40,8 +40,8 @@ abstract class KeyLedgerTestCase extends TestCase
             $fn();
             self::fail('Expected ActorBusy to be thrown');
         } catch (ActorBusy $busy) {
-            self::assertSame($expectedReference->getActorType(), $busy->reference->getActorType());
-            self::assertSame($expectedReference->getActorId(), $busy->reference->getActorId());
+            self::assertSame($expectedReference->actorType, $busy->reference->actorType);
+            self::assertSame($expectedReference->id, $busy->reference->id);
         }
     }
 

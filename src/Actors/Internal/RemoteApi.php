@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
-use Dapr\Actors\ActorTrait;
 use Dapr\Actors\Attributes\ActorInterface;
 use InvalidArgumentException;
 use ReflectionClass;
@@ -13,7 +12,7 @@ use ReflectionMethod;
 
 /**
  * Builds an actor class's remote API from the `#[ActorInterface]` interfaces it implements (including inherited
- * methods), excluding static, magic, and `Actor` methods.
+ * methods), excluding static and magic methods.
  *
  * @internal
  */
@@ -47,11 +46,7 @@ final class RemoteApi
 
     private static function isExcluded(ReflectionMethod $method): bool
     {
-        return (
-            $method->isStatic()
-            || str_starts_with($method->getName(), '__')
-            || $method->getDeclaringClass()->getName() === Actor::class
-        );
+        return $method->isStatic() || str_starts_with($method->getName(), '__');
     }
 
     /**
@@ -77,10 +72,7 @@ final class RemoteApi
 
     private static function assertNotSdkMethod(ReflectionClass $interface, ReflectionMethod $method): void
     {
-        if (
-            new ReflectionClass(Actor::class)->hasMethod($method->getName())
-            || new ReflectionClass(ActorTrait::class)->hasMethod($method->getName())
-        ) {
+        if (new ReflectionClass(Actor::class)->hasMethod($method->getName())) {
             throw new InvalidArgumentException(
                 "{$interface->getName()}::{$method->getName()}() reuses an SDK actor method name and cannot be part of the remote API",
             );

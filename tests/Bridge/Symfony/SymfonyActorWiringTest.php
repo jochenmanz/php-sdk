@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony;
 
-use Dapr\Actors\AbstractActor;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\Cache\MemoryCache;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Timer;
 use Dapr\AppCallback\DaprAppHandler;
@@ -72,7 +70,7 @@ interface SymfonyTimerActorApi
     public function run(): string;
 }
 
-final class SymfonyTimerActor extends AbstractActor implements SymfonyTimerActorApi
+final class SymfonyTimerActor extends Actor implements SymfonyTimerActorApi
 {
     #[\Override]
     public function getType(): string
@@ -106,7 +104,7 @@ final class SymfonyRecordingTransport implements SidecarTransport
     }
 }
 
-final class SymfonyMailingActor extends AbstractActor
+final class SymfonyMailingActor extends Actor
 {
     public function __construct(
         string $id,
@@ -125,7 +123,7 @@ final class SymfonyMailingActor extends AbstractActor
     }
 }
 
-final class SymfonyMissingDependencyActor extends AbstractActor
+final class SymfonyMissingDependencyActor extends Actor
 {
     public function __construct(string $id, SymfonyUnregisteredAuditLog $auditLog)
     {
@@ -386,7 +384,6 @@ class SymfonyActorWiringTest extends TestCase
         $bundle->build($builder);
         $builder->loadFromExtension('dapr', [
             'actors' => $actors,
-            'actors_config' => ['cache_class' => MemoryCache::class],
         ]);
         $builder->register(LoggerInterface::class, NullLogger::class);
 

@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
+use Dapr\Tests\Mocks\FileCache;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
@@ -31,7 +31,7 @@ interface LifecycleActorApi
     public function fail(): void;
 }
 
-final class LifecycleActor extends AbstractActor implements LifecycleActorApi
+final class LifecycleActor extends Actor implements LifecycleActorApi
 {
     public static bool $writeOnDeactivation = false;
     public static bool $throwOnDeactivation = false;
@@ -351,7 +351,7 @@ class ActorLifecycleTest extends DaprTests
     public function testACancelledActorTypeLookupIsNotReportedAsNotFound(): void
     {
         $logger = new NullLogger();
-        $config = new class(['Lifecycle' => LifecycleActor::class], cacheClass: FileCache::class, keepActive: true) extends ActorConfig {
+        $config = new class(['Lifecycle' => LifecycleActor::class], keepActive: true) extends ActorConfig {
             #[\Override]
             public function getActorClass(string $daprType): ?string
             {
@@ -374,9 +374,8 @@ class ActorLifecycleTest extends DaprTests
         $logger = new NullLogger();
         $config = new ActorConfig(
             ['Lifecycle' => LifecycleActor::class],
-            cacheClass: FileCache::class,
             keepActive: true,
-        );
+        )->cachedIn(FileCache::class);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             \Psr\Log\LoggerInterface::class => $logger,
@@ -393,9 +392,9 @@ class ActorLifecycleTest extends DaprTests
         return (
             sys_get_temp_dir()
             . '/actor-cache/'
-            . hash('sha256', $reference->getActorType())
+            . hash('sha256', $reference->actorType)
             . '/'
-            . hash('sha256', $reference->getActorId())
+            . hash('sha256', $reference->id)
         );
     }
 

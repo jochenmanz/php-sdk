@@ -10,7 +10,7 @@ use Dapr\Client\ConfigurationItem;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Configuration\ConfigurationWorker;
 use Dapr\Configuration\Internal\ConfigurationStream;
-use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;

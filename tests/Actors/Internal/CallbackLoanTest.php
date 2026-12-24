@@ -6,8 +6,8 @@ namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\CallbackLoan;
-use Dapr\Exceptions\Http\ActorBusy;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\ActorBusy;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Tests\Fixtures\KeyLedger\KeyLedgerTestActor;
 
 final class CallbackLoanTest extends KeyLedgerTestCase

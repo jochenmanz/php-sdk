@@ -5,11 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use AllowDynamicProperties;
-use Dapr\Actors\ActorTrait;
-use Dapr\Actors\Attributes\Delete;
-use Dapr\Actors\Attributes\Get;
-use Dapr\Actors\Attributes\Post;
-use Dapr\Actors\Attributes\Put;
 use Dapr\Helpers\Internal\Hydrator;
 
 /**
@@ -19,18 +14,11 @@ use Dapr\Helpers\Internal\Hydrator;
 class InternalProxy
 {
     // An actor's interface may have methods of its own with these names, which the proxy has to call remotely.
-    use ActorTrait {
+    use ActorHelpers {
         getTimer as private;
         listTimers as private;
         listReminders as private;
     }
-
-    private const HTTP_METHODS = [
-        Get::class => 'GET',
-        Post::class => 'POST',
-        Put::class => 'PUT',
-        Delete::class => 'DELETE',
-    ];
 
     /**
      * @param class-string $interface
@@ -60,13 +48,8 @@ class InternalProxy
             );
         }
 
-        $httpMethod = $method->getNumberOfParameters() === 0 ? 'GET' : 'POST';
-        foreach ($method->getAttributes() as $attribute) {
-            $httpMethod = self::HTTP_METHODS[$attribute->getName()] ?? $httpMethod;
-        }
-
         // @mago-expect analysis:mixed-assignment — the actor handler returns the remote method's unconstrained value
-        $result = $this->actorHandler->invoke($httpMethod, $this->getActorReference(), $name, $arguments[0] ?? null);
+        $result = $this->actorHandler->invoke($this->getActorReference(), $name, $arguments[0] ?? null);
 
         $returnType = $method->getReturnType();
         if ($returnType instanceof \ReflectionNamedType) {

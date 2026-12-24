@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback\Internal;
 
 use Closure;
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\AppCallback\InvocationEvent;
 use Dapr\AppCallback\InvocationHandler;
 use LogicException;

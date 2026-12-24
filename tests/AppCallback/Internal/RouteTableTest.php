@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\AppCallback\Internal;
 
 use Closure;
-use Dapr\AppCallback\CallbackRoute;
+use Dapr\AppCallback\Internal\CallbackRoute;
 use Dapr\AppCallback\Internal\RouteTable;
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;

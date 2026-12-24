@@ -37,6 +37,7 @@ final readonly class HttpFoundationPsr7Converter
             ->withCookieParams($request->cookies->all());
     }
 
+    /** @internal */
     public function toHttpFoundationRequest(ServerRequestInterface $request): Request
     {
         $converted = Request::create(
@@ -54,6 +55,7 @@ final readonly class HttpFoundationPsr7Converter
         return $converted;
     }
 
+    /** @internal */
     public function toPsrResponse(Response $response): ResponseInterface
     {
         $content = $response->getContent();

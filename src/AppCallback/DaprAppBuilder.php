@@ -7,10 +7,10 @@ namespace Dapr\AppCallback;
 use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
@@ -31,8 +31,6 @@ final class DaprAppBuilder
     private ?LoggerInterface $logger = null;
 
     private ?ObjectFactory $objectFactory = null;
-
-    private ?HandlerResolver $handlerResolver = null;
 
     private ?HealthCheck $healthCheck = null;
 
@@ -76,7 +74,7 @@ final class DaprAppBuilder
     }
 
     /**
-     * Replaces the default factory used to create actors, actor state objects, and state caches. Services added with
+     * Replaces the default factory, which creates handlers, actors and their states. Services added with
      * {@see self::service()} are then ignored.
      */
     public function objectFactory(ObjectFactory $factory): static
@@ -95,13 +93,6 @@ final class DaprAppBuilder
     public function service(string $type, object $service): static
     {
         $this->services[$type] = $service;
-
-        return $this;
-    }
-
-    public function handlerResolver(HandlerResolver $resolver): static
-    {
-        $this->handlerResolver = $resolver;
 
         return $this;
     }
@@ -127,8 +118,8 @@ final class DaprAppBuilder
     /**
      * Registers a topic subscription.
      *
-     * Accepts a {@see TopicHandler}, a closure (one that returns nothing counts as {@see DeliveryStatus::Success}), or an identifier for
-     * {@see HandlerResolver}. Pass `null` to only declare the subscription: discovery lists it, and the fallback handler
+     * Accepts a {@see TopicHandler}, a closure (one that returns nothing counts as {@see DeliveryStatus::Success}), or a class name for
+     * {@see self::objectFactory()}. Pass `null` to only declare the subscription: discovery lists it, and the fallback handler
      * or the framework serves its route.
      *
      * @param TopicHandler|(Closure(TopicEvent): (DeliveryStatus|null|void))|string|null $handler
@@ -141,8 +132,8 @@ final class DaprAppBuilder
     }
 
     /**
-     * Registers handler classes for the topics their {@see Subscription} attributes name. Each is built through the
-     * {@see HandlerResolver} when its first event arrives. An explicit {@see self::topic()} for the same handler,
+     * Registers handler classes for the topics their {@see Subscription} attributes name. Each is built through
+     * {@see self::objectFactory()} when its first event arrives. An explicit {@see self::topic()} for the same handler,
      * component and topic overrides the attribute, whichever comes first.
      *
      * @param class-string<TopicHandler> ...$handlers
@@ -161,8 +152,8 @@ final class DaprAppBuilder
     /**
      * Registers an input binding handler.
      *
-     * Accepts an {@see InputBindingHandler}, a closure, or an identifier for
-     * {@see HandlerResolver}. `$route` must match the component's `route` metadata (defaults to `'/' . $name`); its
+     * Accepts an {@see InputBindingHandler}, a closure, or a class name for
+     * {@see self::objectFactory()}. `$route` must match the component's `route` metadata (defaults to `'/' . $name`); its
      * leading slash is optional.
      *
      * @param InputBindingHandler|(Closure(BindingEvent): mixed)|string $handler
@@ -177,8 +168,8 @@ final class DaprAppBuilder
     /**
      * Registers a method callable by other apps through service invocation.
      *
-     * Accepts an {@see InvocationHandler}, a closure, or an identifier for
-     * {@see HandlerResolver}. The sidecar forwards requests to `/{$method}`; templates such as `orders/{id}` are
+     * Accepts an {@see InvocationHandler}, a closure, or a class name for
+     * {@see self::objectFactory()}. The sidecar forwards requests to `/{$method}`; templates such as `orders/{id}` are
      * supported.
      *
      * @param InvocationHandler|(Closure(InvocationEvent): mixed)|string $handler
@@ -197,8 +188,8 @@ final class DaprAppBuilder
     /**
      * Registers a handler for the named job.
      *
-     * Accepts a {@see JobHandler}, a closure (its result is ignored), or an identifier for
-     * {@see HandlerResolver}.
+     * Accepts a {@see JobHandler}, a closure (its result is ignored), or a class name for
+     * {@see self::objectFactory()}.
      *
      * Because the sidecar appends the job name verbatim to `/job/{name}`, {@see self::build()} rejects empty names, `.`,
      * `..`, and names containing `/`, `%`, `?`, `#`, or control characters, as it does duplicates.
@@ -276,7 +267,7 @@ final class DaprAppBuilder
             $this->healthCheck ?? new HealthCheck(),
             $logger,
             $this->callbacks,
-            $this->handlerResolver ?? new ObjectFactoryHandlerResolver($objectFactory),
+            new ObjectFactoryHandlerResolver($objectFactory),
             $client,
             $this->fallback,
         );

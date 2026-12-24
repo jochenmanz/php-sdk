@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
-use Dapr\Exceptions\CacheFailure;
+use Dapr\Exceptions\Internal\CacheFailure;
 use ReflectionClass;
 
 /**
@@ -17,7 +17,7 @@ use ReflectionClass;
 final class ProxyClass
 {
     /** Bump whenever the generated source changes so cached files from older SDK versions are invalidated. */
-    private const string GENERATOR_VERSION = '2';
+    private const string GENERATOR_VERSION = '3';
 
     /**
      * @param class-string $interface
@@ -139,7 +139,7 @@ final class ProxyClass
 
     /**
      * Returns whether the proxy's own method satisfies the interface declaration (public, matching parameter and
-     * return types), so `ActorTrait` helpers such as `createReminder()` operate on the proxied actor.
+     * return types), so {@see ActorHelpers} methods such as `createReminder()` operate on the proxied actor.
      */
     private static function inheritable(\ReflectionMethod $own, \ReflectionMethod $declared): bool
     {

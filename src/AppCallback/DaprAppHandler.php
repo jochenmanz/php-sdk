@@ -12,6 +12,8 @@ use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\AppToken;
 use Dapr\AppCallback\Internal\BindingCallbacks;
 use Dapr\AppCallback\Internal\CallbackFailed;
+use Dapr\AppCallback\Internal\CallbackRoute;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\AppCallback\Internal\InvocationCallbacks;
 use Dapr\AppCallback\Internal\JobCallbacks;
 use Dapr\AppCallback\Internal\JsonResponses;
@@ -20,9 +22,9 @@ use Dapr\AppCallback\Internal\TopicCallbacks;
 use Dapr\AppCallback\Internal\WorkflowCallbacks;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\ReentrancyTokenContext;
-use Dapr\Exceptions\Http\MalformedRequest;
-use Dapr\Exceptions\Http\NotFound;
-use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Exceptions\Internal\MalformedRequest;
+use Dapr\Exceptions\Internal\NotFound;
+use Dapr\Exceptions\Internal\Unauthorized;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tracing\Internal\TracedCallback;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
@@ -104,6 +106,8 @@ final class DaprAppHandler implements RequestHandlerInterface
     }
 
     /**
+     * @internal the framework bridges register these
+     *
      * @return list<CallbackRoute>
      */
     public function routes(): array

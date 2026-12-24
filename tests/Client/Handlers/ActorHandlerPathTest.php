@@ -8,7 +8,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 use Dapr\Tests\DaprTests;
 use DateInterval;
 use GuzzleHttp\Psr7\Response;
@@ -30,7 +30,7 @@ class ActorHandlerPathTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '"ok"')]);
 
-        $this->getNewActorHandler($stack->client)->invoke('GET', $this->actor, 'do/it now');
+        $this->getNewActorHandler($stack->client)->invoke($this->actor, 'do/it now');
 
         $this->assertRequestUri(self::BASE . '/method/do%2Fit%20now', $stack->history[0]['request']);
     }
@@ -89,13 +89,13 @@ class ActorHandlerPathTest extends DaprTests
         $transport->expects(self::never())->method('request');
 
         $this->expectException(\InvalidArgumentException::class);
-        new ActorHandler($transport)->invoke('GET', new ActorReference($id, $type), $name);
+        new ActorHandler($transport)->invoke(new ActorReference($id, $type), $name);
     }
 
     public function testActorPathPreservesThreeDots(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '[]')]);
-        $this->getNewActorHandler($stack->client)->invoke('GET', new ActorReference('...', '...'), '...');
+        $this->getNewActorHandler($stack->client)->invoke(new ActorReference('...', '...'), '...');
 
         $this->assertRequestUri('/v1.0/actors/.../.../method/...', $stack->history[0]['request']);
     }

@@ -54,7 +54,7 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         $callback =
             new Fiber(static fn(): mixed => $runtime->resolveActor($reference, static fn(Actor $actor) => $runtime->deactivateActor(
                 $actor,
-                $reference->getActorType(),
+                $reference->actorType,
             )));
 
         $direct->start();
@@ -69,8 +69,8 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         $direct->resume();
         $replacement = $this->put($runtime, $reference, 'r');
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $whileClearing);
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $deactivateWhileClearing);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $whileClearing);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $deactivateWhileClearing);
         self::assertTrue($direct->isTerminated());
         self::assertSame(1, HostedAliasActor::$deactivations, 'onDeactivation() ran once');
         self::assertSame(1, HostedSuspendingFileCache::$clears, 'cache cleared once');
@@ -172,8 +172,8 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         $duringClear = $this->refusal(static fn() => $runtime->deactivateActor($stranger, 'AliasA'));
         $first->resume();
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $duringHook);
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $duringClear);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $duringHook);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $duringClear);
         self::assertTrue($first->isTerminated());
         self::assertSame(1, HostedAliasActor::$deactivations);
         self::assertSame(1, HostedSuspendingFileCache::$clears);
@@ -216,8 +216,8 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         $refusal = $this->refusal(static fn() => $runtime->deactivateActor($actor));
         $deactivation->resume();
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
-        self::assertSame('AliasA', $refusal->reference->getActorType());
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
+        self::assertSame('AliasA', $refusal->reference->actorType);
         self::assertSame(1, HostedAliasActor::$deactivations, 'Hook should not run again');
         self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
         self::assertSame([], $this->cacheFiles('AliasA'));
@@ -256,7 +256,7 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         $refusal = $this->refusal($deactivate);
         $first->resume();
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertTrue($first->isTerminated());
         self::assertSame(1, HostedSuspendingFileCache::$clears);
         self::assertSame(1, HostedAliasActor::$deactivations);
@@ -298,7 +298,7 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
             $first->resume();
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame(1, HostedAliasActor::$deactivations);
         self::assertSame(1, HostedSuspendingFileCache::$clears);
         self::assertSame([], $this->cacheFiles('AliasA'));
@@ -356,7 +356,7 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
                 $whileClearing = $this->refusal(fn(): Actor => $this->put($runtime, $reference, 'early'));
                 $activation->resume();
             }
-        } catch (\Dapr\Exceptions\Http\NotFound $failure) {
+        } catch (\Dapr\Exceptions\Internal\NotFound $failure) {
         }
 
         if (!$fails) {
@@ -375,9 +375,9 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
             return;
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $failure);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $failure);
         self::assertSame('onActivation failed', $failure->getPrevious()?->getMessage(), 'Root error should be preserved');
-        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $whileClearing, 'Rejected while clearing');
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $whileClearing, 'Rejected while clearing');
         self::assertSame(1, HostedSuspendingFileCache::$clears, 'Cleared once for both deactivations');
         self::assertSame([], $this->cacheFiles('AliasA'), 'No turn should read the stale cache');
         self::assertCount(0, $stack->history);
@@ -406,7 +406,7 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         $failure = null;
         try {
             $activation->resume();
-        } catch (\Dapr\Exceptions\Http\NotFound $failure) {
+        } catch (\Dapr\Exceptions\Internal\NotFound $failure) {
         }
 
         self::assertSame('onActivation failed', $failure?->getPrevious()?->getMessage());
@@ -445,7 +445,7 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
 
         $secondBusy = $this->refusal(static fn() => $runtime->deactivateActor($actor, 'AliasA'));
         if ($vacant) {
-            self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $secondBusy);
+            self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $secondBusy);
         } else {
             self::assertNull($secondBusy, 'Second deactivation should nest on the live activation without error');
         }

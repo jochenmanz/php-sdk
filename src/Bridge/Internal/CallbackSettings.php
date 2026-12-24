@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Internal;
 
-use Dapr\AppCallback\HandlerResolver;
 use Dapr\AppCallback\Internal\AppCallbacks;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\Registry;
@@ -53,7 +53,7 @@ final readonly class CallbackSettings
 
     public function workflows(HandlerResolver $resolver): Registry
     {
-        $registry = new Registry($resolver);
+        $registry = Registry::ofServices($resolver);
         foreach (WorkflowSettings::workflows($this->config['workflows'] ?? []) as $name => $versions) {
             $registry->versionedWorkflow((string) $name, $versions);
         }

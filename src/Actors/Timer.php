@@ -18,6 +18,8 @@ final readonly class Timer implements \JsonSerializable
     ) {}
 
     /**
+     * @internal
+     *
      * @param array{name?: string, dueTime?: string, period?: string, callback?: string, data?: mixed, ...} $data the
      *                                                               fields as Dapr returns them; a timer without a period
      *                                                               fires once

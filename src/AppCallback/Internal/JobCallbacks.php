@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback\Internal;
 
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\AppCallback\JobEvent;
 use Dapr\Exceptions\TaskCancelled;
 use InvalidArgumentException;

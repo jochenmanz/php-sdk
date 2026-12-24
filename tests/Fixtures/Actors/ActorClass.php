@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Actors;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use JetBrains\PhpStorm\Pure;
 
-class ActorClass extends AbstractActor implements ITestActor
+class ActorClass extends Actor implements ITestActor
 {
     #[Pure] public function __construct(protected string $id, private readonly TestActorState $state)
     {

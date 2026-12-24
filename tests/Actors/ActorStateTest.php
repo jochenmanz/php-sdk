@@ -6,8 +6,8 @@ namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\MemoryCache;
+use Dapr\Actors\Internal\Cache\CacheInterface;
+use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;

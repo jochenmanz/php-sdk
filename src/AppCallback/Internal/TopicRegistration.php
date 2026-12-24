@@ -6,7 +6,7 @@ namespace Dapr\AppCallback\Internal;
 
 use Closure;
 use Dapr\AppCallback\DeliveryStatus;
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\AppCallback\TopicHandler;
 use Dapr\PubSub\Subscription;

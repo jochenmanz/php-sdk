@@ -9,7 +9,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\Actors\ActorClass;
 use Dapr\Tests\Fixtures\Actors\BrokenActorWithState;
@@ -24,7 +24,7 @@ interface ActorTestNullableApi
     public function bare(string $value = 'bare'): string;
 }
 
-class ActorTestNullableActor extends \Dapr\Actors\AbstractActor implements ActorTestNullableApi
+class ActorTestNullableActor extends \Dapr\Actors\Actor implements ActorTestNullableApi
 {
     public function getType(): string
     {
@@ -51,7 +51,7 @@ final class ActorRuntimeTest extends DaprTests
     public function tearDown(): void
     {
         foreach ($this->ownedActorIds as $id) {
-            $cache = new \Dapr\Actors\Cache\FileCache(new ActorReference($id, 'TestActor'), 'cleanup');
+            $cache = new \Dapr\Tests\Mocks\FileCache(new ActorReference($id, 'TestActor'), 'cleanup');
             $cache->clearActor('TestActor', $id);
         }
         parent::tearDown();

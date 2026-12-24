@@ -10,7 +10,7 @@ namespace Dapr\Exceptions;
  * - {@see DaprException} and its subclasses: sidecar rejected a call, was unreachable, or state failed to persist.
  * - {@see IllegalStateTransition}: caller misused an object's lifecycle (e.g., committing a transaction twice).
  * - {@see ObjectCreationFailed}: an actor, state object, or callback handler could not be instantiated.
- * - {@see Http\HttpException}: an inbound callback was malformed, unknown, or unauthorized.
+ * - {@see MalformedPayload}: the payload of a callback does not fit the class passed to `dataAs()`.
  * - {@see TaskCancelled}: cancelled because a sibling in its `Concurrent::all()` or `race()` group settled first.
  *   Let it propagate; it represents group cancellation rather than an error.
  *

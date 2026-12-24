@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\HostedActors;
 
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Tests\Mocks\FileCache;
 use Fiber;
 use RuntimeException;
 

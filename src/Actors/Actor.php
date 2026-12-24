@@ -4,37 +4,44 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-interface Actor
+use Dapr\Actors\Internal\ActorHelpers;
+
+/**
+ * The base class of an actor. Callers reach only the methods of interfaces that are marked with `#[ActorInterface]`.
+ */
+abstract class Actor
 {
-    public function getType(): string;
+    use ActorHelpers;
 
-    public function getId(): mixed;
-
-    function remind(string $name, Reminder $data): void;
-
-    function onActivation(): void;
-
-    function onDeactivation(): void;
+    public function __construct(
+        protected string $id,
+    ) {}
 
     /**
-     * @throws \Dapr\Exceptions\DaprException unless the sidecar returns 204
+     * The type that the actor is registered under.
      */
-    function deleteTimer(string $name): void;
+    public function getType(): string
+    {
+        return $this->getActorReference()->actorType;
+    }
+
+    public function getId(): string
+    {
+        return $this->id;
+    }
 
     /**
-     * @throws \Dapr\Exceptions\DaprException unless the sidecar returns 204
+     * Dapr calls this when a reminder of this actor is due.
      */
-    function createTimer(Timer $timer): void;
+    public function remind(string $name, Reminder $data): void {}
 
     /**
-     * @throws \Dapr\Exceptions\DaprException unless the sidecar returns 204
+     * Runs before the first call that this object serves: before every call, unless the actors are kept in memory.
      */
-    function deleteReminder(string $name): void;
-
-    function getReminder(string $name): ?Reminder;
+    public function onActivation(): void {}
 
     /**
-     * @throws \Dapr\Exceptions\DaprException unless the sidecar returns 204
+     * Runs when Dapr has not used the actor for a while.
      */
-    function createReminder(Reminder $reminder): void;
+    public function onDeactivation(): void {}
 }

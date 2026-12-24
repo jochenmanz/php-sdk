@@ -4,68 +4,18 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors\Internal;
 
-use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorTrait;
-use Dapr\Actors\Cache\MemoryCache;
-use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\Actors\Reminder;
+use Dapr\Actors\Internal\Cache\MemoryCache;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedBindingFactory;
-use Dapr\Tests\Fixtures\HostedActors\HostedOverriddenInitActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedOwnInitActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedPropertyNameActor;
 use DateInterval;
 use Fiber;
 use GuzzleHttp\Psr7\Response;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-
-#[\Dapr\Actors\Attributes\ActorInterface]
-interface HostedTraitActorApi
-{
-    public function ping(): string;
-}
-
-final class HostedTraitActor implements Actor, HostedTraitActorApi
-{
-    use ActorTrait;
-
-    public function __construct(
-        private string $id,
-    ) {}
-
-    #[\Override]
-    public function getType(): string
-    {
-        return 'HostedTraitDeclared';
-    }
-
-    #[\Override]
-    public function getId(): mixed
-    {
-        return $this->id;
-    }
-
-    #[\Override]
-    public function remind(string $name, Reminder $data): void {}
-
-    #[\Override]
-    public function onActivation(): void
-    {
-        $this->createReminder(new Reminder('wake', new DateInterval('PT1M'), data: null));
-    }
-
-    #[\Override]
-    public function onDeactivation(): void {}
-
-    public function ping(): string
-    {
-        return 'pong';
-    }
-}
 
 final class ActorHelpersTest extends HostedActorTestCase
 {
@@ -254,18 +204,6 @@ final class ActorHelpersTest extends HostedActorTestCase
         );
     }
 
-    public function testAnActorThatUsesActorTraitMayDeclareAPropertyNamedLikeTheRuntimeScope(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = $this->handler($stack, MemoryCache::class, ['PropertyName' => HostedPropertyNameActor::class]);
-
-        $response = $this->call($handler, 'PUT', "/actors/PropertyName/{$this->id}/method/own");
-
-        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
-        self::assertSame('["the actor\'s own"]', (string) $response->getBody());
-        $this->assertRequestUri("/v1.0/actors/PropertyName/{$this->id}/reminders/wake", $stack->history[0]['request']);
-    }
-
     public function testAFourArgumentRuntimeKeepsTheHandlerTheFactoryBoundAndAddressesTheRegisteredAliasAndId(): void
     {
         HostedAliasActor::$timerOnActivation = true;
@@ -280,18 +218,6 @@ final class ActorHelpersTest extends HostedActorTestCase
         $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/timers/tick", $custom->history[0]['request']);
         self::assertCount(1, $host->history, 'State commit should use the host handler');
         $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/state", $host->history[0]['request']);
-    }
-
-    public function testAnActorThatOverridesTheTraitInitIsLeftToSetUpItsOwnHelpers(): void
-    {
-        $handler = $this->handler($this->getHttpClientStack([]), MemoryCache::class, [
-            'Overridden' => HostedOverriddenInitActor::class,
-        ]);
-
-        $response = $this->call($handler, 'PUT', "/actors/Overridden/{$this->id}/method/helpersBound");
-
-        self::assertSame('false', (string) $response->getBody(), 'Neither its init() nor the trait method should run');
-        self::assertSame(0, HostedOverriddenInitActor::$inits);
     }
 
     public function testATimerCreatedInOnActivationAddressesTheRegisteredAliasAndId(): void
@@ -312,25 +238,4 @@ final class ActorHelpersTest extends HostedActorTestCase
         $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/timers/tick", $timer);
     }
 
-    public function testAnActorThatUsesActorTraitItselfGetsTheHelpersBeforeActivation(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = $this->handler($stack, MemoryCache::class, ['TraitAlias' => HostedTraitActor::class]);
-
-        $response = $this->call($handler, 'PUT', "/actors/TraitAlias/{$this->id}/method/ping");
-
-        self::assertSame('"pong"', (string) $response->getBody());
-        $this->assertRequestUri("/v1.0/actors/TraitAlias/{$this->id}/reminders/wake", $stack->history[0]['request']);
-    }
-
-    public function testAnUnrelatedInitMethodOfACustomActorIsNotCalled(): void
-    {
-        $stack = $this->getHttpClientStack([]);
-        $handler = $this->handler($stack, MemoryCache::class, ['OwnInit' => HostedOwnInitActor::class]);
-
-        $response = $this->call($handler, 'PUT', "/actors/OwnInit/{$this->id}/method/ping");
-
-        self::assertSame('"pong"', (string) $response->getBody());
-        self::assertSame(0, HostedOwnInitActor::$inits);
-    }
 }

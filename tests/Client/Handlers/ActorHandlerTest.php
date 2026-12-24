@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Actors\ActorReference;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
 
@@ -92,24 +92,6 @@ final class ActorHandlerTest extends DaprTests
         }
     }
 
-    public function testInvokingAGetOrDeleteWithAParameterIsRefusedInsteadOfDroppingIt(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: '1'), new Response(200, body: '1')]);
-        $handler = $this->getNewActorHandler($stack->client);
-        $reference = new ActorReference('id', 'type');
-
-        foreach (['GET', 'DELETE'] as $verb) {
-            try {
-                $handler->invoke($verb, $reference, 'method', ['lost' => true]);
-                $this->fail("{$verb} must reject a parameter");
-            } catch (\InvalidArgumentException) {
-            }
-        }
-        $this->assertCount(0, $stack->history, 'No request should be sent');
-        $handler->invoke('GET', $reference, 'method');
-        $this->assertCount(1, $stack->history, 'GET without a parameter should still succeed');
-    }
-
     public function testCreateActorReminderStatus204(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -146,27 +128,6 @@ final class ActorHandlerTest extends DaprTests
         $reference = new ActorReference('id', 'type');
         $handler->deleteTimer($reference, 'test');
         $this->addToAssertionCount(1);
-    }
-
-    public function testAMethodCanBeCalledWithEveryHttpMethodThatDaprKnows(): void
-    {
-        $actor = new ActorReference('id', 'type');
-        $stack = $this->getHttpClientStack(array_fill(0, 4, new Response(200, body: '1')));
-        $handler = $this->getNewActorHandler($stack->client);
-
-        $handler->invoke('POST', $actor, 'm', 'body');
-        $handler->invoke('PUT', $actor, 'm', 'body');
-        $handler->invoke('GET', $actor, 'm');
-        $handler->invoke('DELETE', $actor, 'm');
-
-        $sent = array_map(static fn(array $call): array => [
-            $call['request']->getMethod(),
-            (string) $call['request']->getBody(),
-        ], $stack->history);
-        $this->assertSame([['POST', '"body"'], ['PUT', '"body"'], ['GET', ''], ['DELETE', '']], $sent);
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('PATCH is not a supported');
-        $handler->invoke('PATCH', $actor, 'm');
     }
 
     #[\PHPUnit\Framework\Attributes\TestWith(['', null])]

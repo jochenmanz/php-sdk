@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Tests\Grpc\Internal\Http2;
 
 use Dapr\Concurrency\Internal\Await;
-use Dapr\Exceptions\GrpcException;
-use Dapr\Grpc\GrpcStatus;
+use Dapr\Exceptions\Internal\GrpcException;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\Http2\Frame;
 use Dapr\Grpc\Internal\Http2\HeaderDecoder;
 use Dapr\Grpc\Internal\MalformedMessage;

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\KeyLedger;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class KeyLedgerTestActor extends AbstractActor
+final class KeyLedgerTestActor extends Actor
 {
     public function __construct(
         string $id,

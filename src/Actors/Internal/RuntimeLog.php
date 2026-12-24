@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Internal\NotFound;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 
@@ -44,7 +44,7 @@ final readonly class RuntimeLog
         $this->log(
             LogLevel::WARNING,
             'Deactivating actor {type}/{id} outside its active activation; that activation is kept',
-            ['type' => $reference->getActorType(), 'id' => $reference->getActorId()],
+            ['type' => $reference->actorType, 'id' => $reference->id],
         );
     }
 }

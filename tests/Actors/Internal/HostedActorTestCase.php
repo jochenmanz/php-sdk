@@ -9,8 +9,8 @@ use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\FileCache;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Tests\Mocks\FileCache;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
@@ -27,8 +27,6 @@ use Dapr\Tests\Fixtures\HostedActors\HostedBindingFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedCollisionFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedFaultyFileCache;
 use Dapr\Tests\Fixtures\HostedActors\HostedNumericActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedOverriddenInitActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedOwnInitActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedRecordingRuntime;
 use Dapr\Tests\Fixtures\HostedActors\HostedReusingFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedSuspendingFileCache;
@@ -61,8 +59,6 @@ abstract class HostedActorTestCase extends DaprTests
         HostedAliasActor::$deactivations = 0;
         HostedNumericActor::$activatedIds = [];
         HostedNumericActor::$deactivatedIds = [];
-        HostedOwnInitActor::$inits = 0;
-        HostedOverriddenInitActor::$inits = 0;
         HostedAliasActor::$whileActivating = null;
         HostedAliasActor::$whileDeactivating = null;
         HostedAliasActor::$betweenTimers = null;
@@ -125,11 +121,11 @@ abstract class HostedActorTestCase extends DaprTests
         return [$deactivation, $activation];
     }
 
-    protected function refusal(Closure $call): ?\Dapr\Exceptions\Http\ActorBusy
+    protected function refusal(Closure $call): ?\Dapr\Exceptions\Internal\ActorBusy
     {
         try {
             $call();
-        } catch (\Dapr\Exceptions\Http\ActorBusy $busy) {
+        } catch (\Dapr\Exceptions\Internal\ActorBusy $busy) {
             return $busy;
         }
 
@@ -152,7 +148,7 @@ abstract class HostedActorTestCase extends DaprTests
     }
 
     /**
-     * @param class-string<\Dapr\Actors\Cache\CacheInterface> $cacheClass
+     * @param class-string<\Dapr\Actors\Internal\Cache\CacheInterface> $cacheClass
      * @param array<string, class-string> $actors
      */
     protected function handler(
@@ -165,8 +161,7 @@ abstract class HostedActorTestCase extends DaprTests
         $builder = new DaprAppBuilder()
             ->actorConfig(
                 new ActorConfig(
-                    $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
-                    cacheClass: $cacheClass, keepActive: true),
+                    $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true)->cachedIn($cacheClass),
             )
             ->daprClient(DaprClient::over($stack->client));
         if ($logger !== null) {
@@ -178,7 +173,7 @@ abstract class HostedActorTestCase extends DaprTests
 
     /**
      * @param array<string, class-string>|null $actors
-     * @param class-string<\Dapr\Actors\Cache\CacheInterface> $cacheClass
+     * @param class-string<\Dapr\Actors\Internal\Cache\CacheInterface> $cacheClass
      */
     protected function runtime(
         MockedHttpClientContainer $stack,
@@ -190,8 +185,7 @@ abstract class HostedActorTestCase extends DaprTests
         bool $cloneInstances = false,
     ): ActorRuntime {
         $config = new ActorConfig(
-            $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
-            cacheClass: $cacheClass, keepActive: true);
+            $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true)->cachedIn($cacheClass);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             LoggerInterface::class => $logger,
@@ -219,7 +213,7 @@ abstract class HostedActorTestCase extends DaprTests
         LoggerInterface $logger = new NullLogger(),
         bool $collisionInstances = false,
     ): array {
-        $config = new ActorConfig($actors, cacheClass: FileCache::class, keepActive: true);
+        $config = new ActorConfig($actors, keepActive: true)->cachedIn(FileCache::class);
         $actorHandler = $this->getNewActorHandler($stack->client);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $actorHandler,
@@ -290,7 +284,7 @@ abstract class HostedActorTestCase extends DaprTests
         $cache = new FileCache($reference, HostedAliasState::class);
         $cache->setKey('value', $value);
         $cache->flushCache();
-        self::assertSame(['value' => $value], $this->cachedState($reference->getActorType(), $reference->getActorId()));
+        self::assertSame(['value' => $value], $this->cachedState($reference->actorType, $reference->id));
     }
 
     protected function cachedState(string $actorType, ?string $id = null): mixed

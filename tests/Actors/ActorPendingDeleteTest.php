@@ -6,7 +6,7 @@ namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Tests\Mocks\FileCache;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Tests\DaprTests;
 use DateTimeImmutable;
@@ -41,11 +41,11 @@ final class ActorPendingDeleteTest extends DaprTests
     public function tearDown(): void
     {
         new FileCache($this->reference, self::STATE_NAME)->clearActor(
-            $this->reference->getActorType(),
-            $this->reference->getActorId(),
+            $this->reference->actorType,
+            $this->reference->id,
         );
         // clearActor() keeps the actor type's directory; it holds only this test's actors.
-        $typeDirectory = sys_get_temp_dir() . '/actor-cache/' . hash('sha256', $this->reference->getActorType());
+        $typeDirectory = sys_get_temp_dir() . '/actor-cache/' . hash('sha256', $this->reference->actorType);
         if (is_dir($typeDirectory) && scandir($typeDirectory) === ['.', '..']) {
             rmdir($typeDirectory);
         }

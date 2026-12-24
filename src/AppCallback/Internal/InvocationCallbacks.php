@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback\Internal;
 
-use Dapr\AppCallback\CallbackRoute;
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\AppCallback\Internal\CallbackRoute;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\AppCallback\InvocationEvent;
-use Dapr\Exceptions\Http\MalformedPayload;
-use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Internal\MalformedRequest;
+use Dapr\Exceptions\MalformedPayload;
 use Dapr\Exceptions\TaskCancelled;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;

@@ -18,10 +18,10 @@ use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\KeyNotFound;
+use Dapr\Exceptions\Internal\KeyNotFound;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 
 // @mago-expect lint:too-many-methods — one method per actor operation
 // @mago-expect lint:cyclomatic-complexity — one small method per actor operation
@@ -48,46 +48,23 @@ final class ActorHandler
      *
      * @template T of object
      *
-     * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
      * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the result; a method without one gives `null`
      *
      * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))
      *
-     * @throws \InvalidArgumentException for unsupported HTTP methods, or when `$parameter` is passed with `GET` or
-     *                                   `DELETE` (which carry no request body)
      * @throws \InvalidArgumentException when the result does not fit `$as`
      * @throws DaprException when the sidecar or actor returns an error status
      */
-    public function invoke(
-        string $httpMethod,
-        ActorReference $actor,
-        string $method,
-        mixed $parameter = null,
-        string $as = 'mixed',
-    ): mixed {
+    public function invoke(ActorReference $actor, string $method, mixed $parameter = null, string $as = 'mixed'): mixed
+    {
         $options = [];
         if ($this->reentrancy->hasToken()) {
             /** @var non-empty-array<string> $token */
             $token = $this->reentrancy->getToken();
             $options['headers']['Dapr-Reentrancy-Id'] = $token;
         }
-        $carriesBody = match ($httpMethod) {
-            'POST', 'PUT' => true,
-            'GET', 'DELETE' => false,
-            default => throw new \InvalidArgumentException(
-                "{$httpMethod} is not a supported actor invocation method. Must be GET/POST/PUT/DELETE",
-            ),
-        };
-        if (!$carriesBody && $parameter !== null) {
-            throw new \InvalidArgumentException(
-                "{$httpMethod} carries no body, so the actor method parameter would be dropped. Use POST or PUT to send one.",
-            );
-        }
-        if ($carriesBody) {
-            $options['body'] = JsonHelper::encode($parameter);
-        }
-
-        $response = Await::response($this->transport, $httpMethod, self::path($actor, 'method', $method), $options);
+        $options['body'] = JsonHelper::encode($parameter);
+        $response = Await::response($this->transport, 'POST', self::path($actor, 'method', $method), $options);
         $body = $response->getBody()->getContents();
 
         // Actors in other SDKs return an empty body for void methods.
@@ -95,6 +72,8 @@ final class ActorHandler
     }
 
     /**
+     * @internal the actor runtime loads and commits states here
+     *
      * Persists a state transaction for the actor; empty transactions are skipped without sending a request.
      *
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
@@ -109,6 +88,8 @@ final class ActorHandler
     }
 
     /**
+     * @internal the actor runtime loads and commits states here
+     *
      * Reads one key of an actor's state.
      *
      * @template T of object
@@ -283,7 +264,7 @@ final class ActorHandler
 
     private static function path(ActorReference $actor, string ...$segments): string
     {
-        $parts = [$actor->getActorType(), $actor->getActorId(), ...$segments];
+        $parts = [$actor->actorType, $actor->id, ...$segments];
 
         return '/v1.0/actors/'
         . implode('/', array_map(static fn(string $part): string => PathSegment::encode(

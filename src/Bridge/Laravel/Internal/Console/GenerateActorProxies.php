@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel\Internal\Console;
 
 use Dapr\Actors\Internal\ProxyClass;
-use Dapr\Exceptions\CacheFailure;
+use Dapr\Exceptions\Internal\CacheFailure;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 

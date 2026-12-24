@@ -21,6 +21,7 @@ final class HostLoop
         private readonly float $period = 0.005,
     ) {}
 
+    /** @internal */
     public private(set) int $ticks = 0;
 
     public function install(): void
@@ -45,6 +46,7 @@ final class HostLoop
         $this->cancelTimer();
     }
 
+    /** @internal */
     public function running(): bool
     {
         return $this->timer !== null;

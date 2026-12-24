@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback\Internal;
 
 use Closure;
-use Dapr\AppCallback\CallbackRoute;
+use Dapr\AppCallback\Internal\CallbackRoute;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;

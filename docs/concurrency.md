@@ -212,6 +212,6 @@ a token, which the closures of `all()` and `race()` inherit. A fiber that you or
 $context = \Dapr\Concurrency\Concurrent::capture();
 
 $future = \Amp\async(static fn(): mixed => $context->run(
-    static fn(): mixed => $client->actor->invoke('POST', $actor, 'work'),
+    static fn(): mixed => $client->actor->invoke($actor, 'work'),
 ));
 ```

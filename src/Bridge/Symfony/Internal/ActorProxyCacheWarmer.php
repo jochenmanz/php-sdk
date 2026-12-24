@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Internal;
 
 use Dapr\Actors\Internal\ProxyClass;
-use Dapr\Exceptions\CacheFailure;
+use Dapr\Exceptions\Internal\CacheFailure;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpKernel\CacheWarmer\CacheWarmerInterface;

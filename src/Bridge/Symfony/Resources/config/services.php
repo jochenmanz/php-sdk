@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
@@ -13,7 +11,7 @@ use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
-use Dapr\Bridge\Psr11\Psr11HandlerResolver;
+use Dapr\Bridge\Psr11\Internal\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\Internal\Console\RunActors;
 use Dapr\Bridge\Symfony\Internal\Console\RunTopics;
@@ -112,17 +110,13 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$drainTimeout', null)
         ->arg('$drainEnabled', null)
         ->arg('$reentrantConfig', null)
-        ->arg('$remindersStoragePartitions', null)
-        ->arg('$cacheClass', MemoryCache::class);
+        ->arg('$remindersStoragePartitions', null);
 
     $services->alias(ObjectFactory::class, Psr11ObjectFactory::class);
     $services->set(Psr11ObjectFactory::class);
     $services->set(ActorStateManager::class);
     $services->set(ActorRuntime::class);
     $services->set(ActorProxy::class);
-
-    $services->alias(CacheInterface::class, MemoryCache::class);
-    $services->set(MemoryCache::class);
 
     $services->set(AppCallbacks::class);
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);

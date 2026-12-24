@@ -8,9 +8,9 @@ use Dapr\Client\DaprClient;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\FileCache;
-use Dapr\Actors\Cache\MemoryCache;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Tests\Mocks\FileCache;
+use Dapr\Actors\Internal\Cache\MemoryCache;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
@@ -64,7 +64,7 @@ final class ActivationFailureTest extends HostedActorTestCase
         $missing = new ActorReference($this->id, 'Unregistered');
         $work = [];
         $runtime->beforeResolving = static function (ActorReference $reference) use ($runtime, $missing, &$work): void {
-            $work[] = "{$reference->getActorType()}/{$reference->getActorId()}";
+            $work[] = "{$reference->actorType}/{$reference->id}";
             $runtime->resolveActor($missing, static fn() => null);
         };
 
@@ -152,7 +152,7 @@ final class ActivationFailureTest extends HostedActorTestCase
         $config = new ActorConfig([
             'AliasA' => HostedAliasActor::class,
             'AliasB' => HostedAliasActor::class,
-        ], cacheClass: FileCache::class, keepActive: true);
+        ], keepActive: true)->cachedIn(FileCache::class);
         $actorHandler = $this->getNewActorHandler($stack->client);
         $runtime = new ActorRuntime(
             $config,
@@ -181,10 +181,10 @@ final class ActivationFailureTest extends HostedActorTestCase
         $failure = null;
         try {
             $duplicate->resume();
-        } catch (\Dapr\Exceptions\Http\NotFound $failure) {
+        } catch (\Dapr\Exceptions\Internal\NotFound $failure) {
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $failure);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $failure);
         self::assertStringContainsString('AliasA', $failure->getMessage());
         self::assertSame($actorA, $runtime->resolveActor($a, static fn(Actor $actor): Actor => $actor));
         self::assertSame($actorB, $runtime->resolveActor($b, static fn(Actor $actor): Actor => $actor));
@@ -259,7 +259,7 @@ final class ActivationFailureTest extends HostedActorTestCase
     public function testAConfigurationLookupThatFailsIsNotFound(): void
     {
         $logger = new NullLogger();
-        $config = new HostedFailingConfig(['AliasA' => HostedAliasActor::class], cacheClass: FileCache::class);
+        $config = new HostedFailingConfig(['AliasA' => HostedAliasActor::class])->cachedIn(FileCache::class);
         $actorHandler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $actorHandler,
@@ -287,10 +287,10 @@ final class ActivationFailureTest extends HostedActorTestCase
                 $runtime->resolveActor($reference, static function () use (&$ran): void {
                     $ran = true;
                 });
-            } catch (\Dapr\Exceptions\Http\NotFound $failure) {
+            } catch (\Dapr\Exceptions\Internal\NotFound $failure) {
             }
 
-            self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $failure);
+            self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $failure);
             self::assertSame('the configuration store is unavailable', $failure->getPrevious()?->getMessage());
         }
         self::assertFalse($ran);
@@ -322,10 +322,10 @@ final class ActivationFailureTest extends HostedActorTestCase
         $failure = null;
         try {
             $activation->resume();
-        } catch (\Dapr\Exceptions\Http\NotFound $failure) {
+        } catch (\Dapr\Exceptions\Internal\NotFound $failure) {
         }
 
-        self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $failure);
+        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $failure);
         self::assertSame('onActivation failed', $failure->getPrevious()?->getMessage(), 'Root error should be preserved');
         self::assertSame(1, HostedFaultyFileCache::$clearAttempts, 'Leftover cache should be cleared once');
         if ($clearingFails) {
@@ -406,7 +406,7 @@ final class ActivationFailureTest extends HostedActorTestCase
     public function testAWithdrawnAliasCannotInvokeACachedActivation(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
-        $config = new class(['AliasA' => HostedAliasActor::class], cacheClass: MemoryCache::class) extends ActorConfig {
+        $config = new class(['AliasA' => HostedAliasActor::class]) extends ActorConfig {
             public bool $withdrawn = false;
 
             #[\Override]
@@ -455,7 +455,7 @@ final class ActivationFailureTest extends HostedActorTestCase
                 $called = true;
             });
             self::fail('An invalid UTF-8 actor ID must raise NotFound');
-        } catch (\Dapr\Exceptions\Http\NotFound) {
+        } catch (\Dapr\Exceptions\Internal\NotFound) {
             self::assertFalse($called, 'Turn must not run');
         }
 

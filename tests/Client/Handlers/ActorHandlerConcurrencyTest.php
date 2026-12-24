@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Closure;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\Cache\MemoryCache;
-use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
@@ -28,7 +27,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
-final class PingActor extends AbstractActor
+final class PingActor extends Actor
 {
     public static int $activations = 0;
 
@@ -50,7 +49,7 @@ final class StoredValueState extends ActorState
     public string $value = 'initial';
 }
 
-final class StatefulActor extends AbstractActor
+final class StatefulActor extends Actor
 {
     public function __construct(
         string $id,
@@ -74,7 +73,7 @@ final class StatefulActor extends AbstractActor
     }
 }
 
-final class ActivatingActor extends AbstractActor
+final class ActivatingActor extends Actor
 {
     public function __construct(
         string $id,
@@ -92,7 +91,7 @@ final class ActivatingActor extends AbstractActor
     #[\Override]
     public function onActivation(): void
     {
-        $this->handler->invoke('POST', new ActorReference('other', 'Ping'), 'ping');
+        $this->handler->invoke(new ActorReference('other', 'Ping'), 'ping');
     }
 }
 
@@ -117,11 +116,11 @@ final class ActorHandlerConcurrencyTest extends TestCase
         Concurrent::all(
             fn() => $this->runtime->resolveActor(
                 new ActorReference('a', 'Ping'),
-                fn() => $this->handler->invoke('POST', $other, 'ping'),
+                fn() => $this->handler->invoke($other, 'ping'),
             ),
             fn() => $this->runtime->resolveActor(
                 new ActorReference('b', 'Ping'),
-                fn() => $this->handler->invoke('POST', $other, 'ping'),
+                fn() => $this->handler->invoke($other, 'ping'),
             ),
         );
 
@@ -136,8 +135,8 @@ final class ActorHandlerConcurrencyTest extends TestCase
         $other = new ActorReference('other', 'Ping');
 
         Concurrent::all(
-            fn() => $this->handler->invoke('POST', $other, 'ping'),
-            fn() => Concurrent::all(fn() => $this->handler->invoke('POST', $other, 'ping')),
+            fn() => $this->handler->invoke($other, 'ping'),
+            fn() => Concurrent::all(fn() => $this->handler->invoke($other, 'ping')),
         );
 
         self::assertCount(2, $this->sidecar->headers);
@@ -161,7 +160,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
             ): mixed {
                 return $this->runtime->resolveActor($reference, function () use ($other, &$cancelledInTheTurn): mixed {
                     try {
-                        return $this->handler->invoke('POST', $other, 'ping');
+                        return $this->handler->invoke($other, 'ping');
                     } catch (TaskCancelled $cancelled) {
                         $cancelledInTheTurn = true;
 
@@ -204,7 +203,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
 
         self::assertInstanceOf(TaskCancelled::class, $thrown, 'Cancellation must propagate to the turn unchanged');
         $this->sidecar->requested = [];
-        $later = $this->runtime->resolveActor($reference, static fn(AbstractActor $actor): string => $actor->getId());
+        $later = $this->runtime->resolveActor($reference, static fn(Actor $actor): string => $actor->getId());
         self::assertSame('a', $later, 'Actor should reactivate on the next turn');
     }
 
@@ -329,7 +328,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
             'Ping' => PingActor::class,
             'Activating' => ActivatingActor::class,
             'Stateful' => StatefulActor::class,
-        ], cacheClass: MemoryCache::class);
+        ]);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->handler,
             \Psr\Log\LoggerInterface::class => $logger,

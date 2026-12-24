@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Laravel\Internal;
 
-use Dapr\Actors\Cache\CacheInterface;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Container\Container;
 use InvalidArgumentException;
@@ -68,14 +67,5 @@ final class ProviderSettings
         }
 
         throw new InvalidArgumentException("Config value '{$key}' must be a string");
-    }
-
-    public static function actorCache(mixed $cache): CacheInterface
-    {
-        return $cache instanceof CacheInterface
-            ? $cache
-            : throw new InvalidArgumentException(
-                "Config value 'dapr.actors_config.cache_class' must implement CacheInterface",
-            );
     }
 }

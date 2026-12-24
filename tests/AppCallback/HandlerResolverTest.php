@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
-use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\AppCallback\HandlerResolver;
+use Dapr\Actors\Internal\ConstructorObjectFactory;
+use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\AppCallback\Internal\LazyHandler;
 use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
 use Dapr\Exceptions\ObjectCreationFailed;

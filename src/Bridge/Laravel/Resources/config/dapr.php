@@ -28,7 +28,6 @@ return [
         'drain_timeout' => null,
         'drain_enabled' => null,
         'reminders_storage_partitions' => null,
-        'cache_class' => Dapr\Actors\Cache\MemoryCache::class,
         // Keep actors in memory between turns. Enable only when a single long-running process
         // serves the app.
         'keep_active' => false,

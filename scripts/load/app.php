@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorState;
@@ -159,7 +159,7 @@ final class LoadCounterState extends ActorState
     public int $count = 0;
 }
 
-final class LoadCounter extends AbstractActor implements ILoadCounter
+final class LoadCounter extends Actor implements ILoadCounter
 {
     public function __construct(
         string $id,

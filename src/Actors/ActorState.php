@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Internal\ActorStatePhase;
+use Dapr\Actors\Internal\Cache\CacheInterface;
 use Dapr\Actors\Internal\CommitFlush;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Exceptions\KeyNotFound;
+use Dapr\Exceptions\Internal\KeyNotFound;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
-use Dapr\State\Transaction;
+use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -64,8 +64,8 @@ abstract class ActorState
         $this->phase = ActorStatePhase::Ready;
         $this->transaction = new Transaction();
         $this->logger->debug('Starting a new transaction for {t}||{i}', [
-            't' => $reference->getActorType(),
-            'i' => $reference->getActorId(),
+            't' => $reference->actorType,
+            'i' => $reference->id,
         ]);
 
         $this->cache = $cache;
@@ -90,6 +90,8 @@ abstract class ActorState
     }
 
     /**
+     * @internal
+     *
      * Commits pending operations across all state objects of a single actor in one transaction.
      *
      * Operations remain pending until acknowledged by the sidecar, so a failed commit can be retried. Duplicate keys
@@ -112,8 +114,8 @@ abstract class ActorState
         foreach ($states as $state) {
             $state->assertPhase('save', ActorStatePhase::Ready);
             if (
-                $state->reference->getActorType() !== $first->reference->getActorType()
-                || $state->reference->getActorId() !== $first->reference->getActorId()
+                $state->reference->actorType !== $first->reference->actorType
+                || $state->reference->id !== $first->reference->id
             ) {
                 throw new InvalidArgumentException('Actor states must belong to the same actor');
             }
@@ -127,8 +129,8 @@ abstract class ActorState
                 array_values($states),
             ));
             $first->logger->debug('Committing transaction for {t}||{i}', [
-                't' => $first->reference->getActorType(),
-                'i' => $first->reference->getActorId(),
+                't' => $first->reference->actorType,
+                'i' => $first->reference->id,
             ]);
             $first->actorHandler->saveState($first->reference, $transaction);
 

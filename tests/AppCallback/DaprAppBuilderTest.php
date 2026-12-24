@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\AppCallback;
 
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\ReentrancyTokenContext;
@@ -21,7 +19,7 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
         $this->sidecar = $this->getHttpClientStack([new Response(200, [], '"other"')]);
         $client = DaprClient::over($this->sidecar->client, reentrancy: $context);
         $handler = new DaprAppBuilder()
-            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
+            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], keepActive: true))
             ->daprClient($client)
             ->build();
 
@@ -51,11 +49,7 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
             ->build();
         $actorId = 'builder-' . bin2hex(random_bytes(4));
 
-        try {
-            $response = $handler->handle($this->request('PUT', "/actors/CallbackActor/{$actorId}/method/bump"));
-        } finally {
-            self::removeFileCache($actorId);
-        }
+        $response = $handler->handle($this->request('PUT', "/actors/CallbackActor/{$actorId}/method/bump"));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('1', (string) $response->getBody());
@@ -71,11 +65,5 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
         self::assertSame(200, $config->getStatusCode());
         self::assertSame(['entities' => []], $this->json($config));
         self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
-    }
-
-    private static function removeFileCache(string $actorId): void
-    {
-        $cache = new \Dapr\Actors\Cache\FileCache(new ActorReference($actorId, 'CallbackActor'), 'cleanup');
-        $cache->clearActor('CallbackActor', $actorId);
     }
 }

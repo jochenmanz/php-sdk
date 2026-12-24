@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Laravel;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class Counter extends AbstractActor implements CounterApi
+final class Counter extends Actor implements CounterApi
 {
     #[\Override]
     public function getType(): string

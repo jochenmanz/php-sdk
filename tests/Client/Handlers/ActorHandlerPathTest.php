@@ -42,7 +42,7 @@ class ActorHandlerPathTest extends DaprTests
         $transaction = new Transaction();
         $transaction->upsert('k', 'v');
 
-        $handler->getState($this->actor, 'key/with?reserved');
+        $handler->getStates($this->actor, ['key/with?reserved']);
         $handler->saveState($this->actor, $transaction);
 
         $this->assertRequestUri(self::BASE . '/state/key%2Fwith%3Freserved', $stack->history[0]['request']);

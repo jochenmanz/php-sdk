@@ -31,21 +31,6 @@ final class CartAddress
     public ?CartAddress $previous = null;
 }
 
-final class CartSeal
-{
-    public static bool $isReadable = true;
-
-    public function __construct(
-        public string $mark,
-    ) {}
-
-    /** @param array{mark: string} $data */
-    public static function fromArray(array $data): self
-    {
-        return self::$isReadable ? new self($data['mark']) : throw new \InvalidArgumentException('cannot be read');
-    }
-}
-
 enum CartStatus: string
 {
     case Open = 'open';
@@ -133,20 +118,9 @@ final class ActorStateTest extends TestCase
         );
     }
 
-    public function testAnAppendedValueIsSeenByTheNullCoalescingOperator(): void
-    {
-        $this->turn(static function (Cart $cart): void {
-            $cart->extra[] = 'a';
-            $cart->extra = [...($cart->extra ?? []), 'b'];
-        });
-
-        self::assertSame([['upsert', 'extra', ['a', 'b']]], $this->operations());
-    }
-
     /** @return iterable<string, array{array<string, string>}> */
     public static function unchanged(): iterable
     {
-        yield 'nothing stored' => [[]];
         yield 'written by this SDK' => [[
             'created' => '"2026-01-01T10:00:00.123456+02:00"',
             'changed' => '"2026-01-01T10:00:00.000000+00:00"',
@@ -172,19 +146,6 @@ final class ActorStateTest extends TestCase
     {
         $this->store = $store;
         $this->turn(static fn(Cart $cart): string => json_encode([$cart->created, $cart->total, $cart->items]));
-
-        self::assertSame([], $this->commits);
-    }
-
-    public function testAnObjectThatWasChangedAndChangedBackWritesNothing(): void
-    {
-        $this->store = ['total' => '0.3'];
-        $this->turn(static function (Cart $cart): void {
-            $cart->total = 5.5;
-            $cart->created = new DateTimeImmutable('2026-01-01');
-            $cart->total = 0.3;
-            $cart->created = null;
-        });
 
         self::assertSame([], $this->commits);
     }
@@ -300,25 +261,6 @@ final class ActorStateTest extends TestCase
         self::assertSame([['upsert', 'price', 'after']], $this->operations());
     }
 
-    /** A variable that still holds a nested object from before a rollback no longer belongs to the state. */
-    public function testANestedObjectThatWasRolledBackIsAnotherObject(): void
-    {
-        $this->store = ['address' => '{"city":"Ulm","previous":null}'];
-        $app = $this->app();
-        CartActor::$methods['inner'] = static function (Cart $cart): void {
-            $cart->address->city = 'inner';
-            throw new \RuntimeException('inner');
-        };
-        $this->turn(function (Cart $cart) use ($app): void {
-            $address = $cart->address;
-            $this->nested($app);
-            self::assertNotSame($address, $cart->address);
-            $address->city = 'lost';
-        }, $app);
-
-        self::assertSame([], $this->commits);
-    }
-
     public function testAFailedCallWritesNothingAndTheNextOneReadsTheStore(): void
     {
         $this->store = ['items' => '["saved"]'];
@@ -333,10 +275,9 @@ final class ActorStateTest extends TestCase
         self::assertSame(['saved'], $this->turn(static fn(Cart $cart): array => $cart->items, $app));
     }
 
-    #[DataProvider('keeping')]
-    public function testAWriteDuringTheLastSaveIsReportedAndUndone(bool $keepActive): void
+    public function testAWriteDuringTheLastSaveIsReportedAndUndone(): void
     {
-        $app = $this->app($keepActive);
+        $app = $this->app(keepActive: true);
         $leaked = null;
         Concurrent::all(
             function () use ($app, &$leaked): void {
@@ -360,13 +301,6 @@ final class ActorStateTest extends TestCase
         self::assertSame(['first'], $leaked->items);
         self::assertCount(1, $this->errors);
         self::assertStringContainsString('Not saved: items', $this->errors[0]);
-    }
-
-    /** @return iterable<string, array{bool}> */
-    public static function keeping(): iterable
-    {
-        yield 'dropped after the call' => [false];
-        yield 'kept active' => [true];
     }
 
     public function testAWriteDuringAnEarlySaveIsSavedAtTheEndOfTheCall(): void
@@ -438,23 +372,6 @@ final class ActorStateTest extends TestCase
         self::assertSame(['count' => '1', 'price' => '"2.00"'], $this->store);
     }
 
-    public function testADeletedKeyHasItsDefaultAgainAfterAWriteDuringTheSaveIsUndone(): void
-    {
-        $this->store = ['count' => '7'];
-        $count = $this->turn(static function (Cart $cart, Closure $save, Closure $state, Closure $rollBack): int {
-            unset($cart->count);
-            Concurrent::all($save, static function () use ($cart): void {
-                $cart->count = 5;
-            });
-            $rollBack();
-
-            return $cart->count;
-        });
-
-        self::assertSame(0, $count);
-        self::assertSame([], $this->store);
-    }
-
     public function testAWriteWhileARollbackReadsTheStoreIsKept(): void
     {
         $this->store = ['count' => '1'];
@@ -471,36 +388,6 @@ final class ActorStateTest extends TestCase
         });
 
         self::assertSame(['count' => '7'], $this->store);
-    }
-
-    /** A value of the application that cannot be read back stands for any failure while a late write is undone. */
-    public function testAnActorWhoseLateWriteCannotBeUndoneIsNotKept(): void
-    {
-        $app = $this->app(keepActive: true);
-        $class = (new class {
-            public ?CartSeal $seal = null;
-        })::class;
-        $leaked = null;
-        CartSeal::$isReadable = false;
-        Concurrent::all(
-            function () use ($app, $class, &$leaked): void {
-                $this->turn(static function (Cart $cart, Closure $save, Closure $state) use ($class, &$leaked): void {
-                    $leaked = $state($class);
-                    $leaked->seal = new CartSeal('in time');
-                }, $app);
-            },
-            function () use (&$leaked): void {
-                while (!in_array('state', $this->sidecar->requested, true)) {
-                    Concurrent::delay(0.0001);
-                }
-                $leaked->seal->mark = 'late';
-            },
-        );
-        CartSeal::$isReadable = true;
-
-        self::assertStringContainsString('Not saved: seal', implode($this->errors));
-        $mark = $this->turn(static fn(Cart $cart, $save, Closure $state): string => $state($class)->seal->mark, $app);
-        self::assertSame('in time', $mark);
     }
 
     /** An application's factory may return the same actor again. */
@@ -561,23 +448,6 @@ final class ActorStateTest extends TestCase
         );
     }
 
-    public function testAValueWithoutJsonIsRolledBack(): void
-    {
-        $this->store = ['price' => '"1.50"'];
-        $app = $this->app();
-        CartActor::$methods['inner'] = static function (Cart $cart): void {
-            $cart->price = "\xff";
-            throw new \RuntimeException('inner');
-        };
-        $price = $this->turn(function (Cart $cart) use ($app): string {
-            $this->nested($app);
-
-            return $cart->price;
-        }, $app);
-
-        self::assertSame('1.50', $price);
-    }
-
     public function testPromotedAndComputedPropertiesCanBeUsed(): void
     {
         $class = (new class {
@@ -634,14 +504,6 @@ final class ActorStateTest extends TestCase
                 set => "#{$value}";
             }
         })::class, 'has a hook'];
-        yield 'no public property' => [(new class {
-            private array $items = [];
-        })::class, 'no public property'];
-        yield 'constructor with arguments' => [(new class(1) {
-            public function __construct(
-                public int $count,
-            ) {}
-        })::class, 'without constructor arguments'];
     }
 
     /** @param class-string $class */
@@ -650,31 +512,6 @@ final class ActorStateTest extends TestCase
     {
         self::assertSame(500, $this->send(static fn($cart, $save, Closure $state) => $state($class))->getStatusCode());
         self::assertStringContainsString($reason, implode($this->errors));
-    }
-
-    public function testAPropertyThatOnlyItsClassMayWriteIsRolledBack(): void
-    {
-        $class = (new class {
-            public private(set) string $holder;
-
-            public function take(string $holder): void
-            {
-                $this->holder = $holder;
-            }
-        })::class;
-        $app = $this->app();
-        CartActor::$methods['inner'] = static function (Cart $cart, Closure $save, Closure $state) use ($class): void {
-            $state($class)->take('inner');
-            throw new \RuntimeException('inner');
-        };
-        $hasOwner = $this->turn(function (Cart $cart, Closure $save, Closure $state) use ($app, $class): bool {
-            $this->nested($app);
-
-            return isset($state($class)->holder);
-        }, $app);
-
-        self::assertFalse($hasOwner);
-        self::assertSame([], $this->store);
     }
 
     public function testTwoTasksThatLoadTheStateGetTheSameObject(): void

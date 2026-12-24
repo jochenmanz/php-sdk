@@ -63,9 +63,6 @@ $methods = [
     'Dapr\Actors\IActorReference' => ['get_actor_id' => 'getActorId', 'get_actor_type' => 'getActorType'],
     'Dapr\Actors\HealthCheck' => ['do_health_check' => 'doHealthCheck'],
     'Dapr\State\IManageState' => [
-        'save_state' => 'save',
-        'load_state' => 'get',
-        'delete_keys' => 'deleteKeys',
         'save_object' => 'saveObject',
         'load_object' => 'loadObject',
     ],
@@ -94,7 +91,6 @@ Rector does not rename named arguments and properties. Rename these by hand:
 
 | 1.x | 2.0 |
 | --- | --- |
-| `store_name:`, `default_value:` (`StateManager`) | `storeName:`, `defaultValue:` |
 | `due_time:`, `$due_time` (`Timer`, `Reminder`) | `dueTime:`, `$dueTime` |
 | `actor_type:` (`ActorReference`), `override_type:` (`ActorProxy::get()`) | `actorType:` |
 | `max_stack_depth:` (`ReentrantConfig`) | `maxStackDepth:` |
@@ -171,8 +167,8 @@ Calls are grouped by building block. Unless the table says otherwise, arguments 
 | `getStateAndEtag()` | `state->get()`; the `StateItem` has `value` and `etag` instead of array keys |
 | `getBulkState()` | `state->getBulk()`, with a `BulkStateItem` per key: `value` and `etag` instead of array keys |
 | `saveState()`, `trySaveState()`, `saveBulkState()` | `state->save($storeName, ...$items)` with one or more `StateItem`s |
-| `deleteState()`, `tryDeleteState()` | `state->delete($storeName, ...$keys)`; for an ETag, pass a `DeleteTransactionRequest` as the key |
-| `executeStateTransaction()` | `state->transaction()` |
+| `deleteState()`, `tryDeleteState()` | `state->delete($storeName, ...$keys)`; to check the ETag, pass the `StateItem` instead of the key |
+| `executeStateTransaction()` | `state->transaction()`, with `StateTransactionRequest::upsert()` and `::delete()` instead of the two request classes |
 | `publishEvent()` | `pubsub->publish()` |
 | `invokeMethod()` | `invoke->invokeMethod($appId, $methodName, $data, $httpMethod)`: the HTTP method moved behind the data and is `POST` by default, `metadata` is now `headers`, and an app in another namespace is `'app.namespace'` instead of an `AppId`. `invoke->invoke()` returns the decoded body |
 | `invokeBinding()` | `binding->send($bindingName, $operation, json_encode($data), $metadata)` |
@@ -336,7 +332,8 @@ class Statistics extends \Dapr\State\TransactionalState { /* ... */ }
 $client->state->get('statestore', 'key', consistency: Consistency::StrongFirstWrite);
 ```
 
-**`StateManager`** takes the state handler of the client. Items are read-only, so replace the value instead of changing it:
+**`StateManager`** takes the state handler of the client, and only loads and saves objects. For single keys, use `$client->state`.
+Items are read-only, so replace the value instead of changing it:
 
 ```php
 // 1.x
@@ -344,19 +341,20 @@ $state = new \Dapr\State\StateManager($client);
 $item = $state->load_state('statestore', 'names', default_value: []);
 $item->value[] = 'Ada';
 $state->save_state('statestore', $item);
+$state->delete_keys('statestore', ['old-names']);
 ```
 
 ```php
 // 2.0
-$state = new \Dapr\State\StateManager($client->state);
-$item = $state->get('statestore', 'names', defaultValue: []);
-$state->save('statestore', $item->withValue([...$item->value, 'Ada']));
+$item = $client->state->get('statestore', 'names');
+$client->state->save('statestore', $item->withValue([...$item->value ?? [], 'Ada']));
+$client->state->delete('statestore', 'old-names');
 ```
 
-- `save()`, `saveObject()` and `deleteKeys()` throw `SaveStateFailure` or `DeleteStateFailure` if the store rejects the write,
-  for example because of an outdated ETag. 1.x ignored such failures.
+- `save()`, `delete()` and `saveObject()` throw an `EtagConflict` for an outdated ETag, and another `DaprException` if the store
+  rejects the write for another reason. 1.x ignored such failures.
 - `saveObject()` sends the ETags from `loadObject()` once. To save the same object again, load it again first, or pass a
-  last-write consistency. Otherwise it throws `StaleObjectEtags`.
+  last-write consistency. Otherwise it throws an `IllegalStateTransition`.
 - `loadObject()` takes an object, no longer a class name.
 - An item or operation without an ETag has `null` as its ETag (1.x: `''`). Without a consistency, the store decides (1.x: strong,
   last-write).
@@ -374,7 +372,7 @@ $statistics = new Statistics($client);
 $statistics = new Statistics(new \Dapr\State\StateManager($client->state), $logger);
 ```
 
-- Assigning a property before `begin()` throws `TransactionNotBegun`. Give properties a default instead of setting
+- Assigning a property before `begin()` throws an `IllegalStateTransition`. Give properties a default instead of setting
   them in the constructor.
 - **Check your use of prefixes.** `begin(prefix: 'a-')` now writes to the keys with the prefix. 1.x read those keys, but wrote to
   the keys without it. Values that 1.x saved this way are still under the keys without the prefix.
@@ -728,7 +726,7 @@ These classes are gone as well:
 | `Dapr\Client\DaprClientBuilder` | `DaprClient::create()` |
 | `Dapr\SecretManager` | `$client->secret` |
 | `Dapr\State\StateManagerOld`, `TransactionalStateOld` | `StateManager`, `TransactionalState` |
-| `get_consistency()`, `get_concurrency()` of the consistency classes | `consistency()`, `concurrency()` of the enum |
+| `get_consistency()`, `get_concurrency()` of the consistency classes | no replacement; pass the enum on |
 | `Tracing::$trace_parent`, `$trace_state` | read the headers `traceparent` and `tracestate` of the request |
 | `ActorToken::$token` | no replacement; the SDK passes the token on by itself |
 | the traits `Dapr\Client\Http…Trait` and `PromiseHandlingTrait`, `Dapr\State\FileWriter` | no replacement; they were internal |

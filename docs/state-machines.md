@@ -120,7 +120,7 @@ Invariants: a write after `begin()` is staged or refused, never lost; nothing is
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
 | New | `begin()` | nothing written yet | Loading | the properties become virtual |
-| New | `begin()` | written before | New | `TransactionNotBegun` |
+| New | `begin()` | written before | New | `IllegalStateTransition` |
 | Open, Committed | `begin()` | | Loading | staged changes are dropped once the load succeeds |
 | Loading | the store answers | values fit the types | Hydrating | |
 | Hydrating | all values applied | | Open | empty transaction, new ETags |
@@ -130,9 +130,9 @@ Invariants: a write after `begin()` is staged or refused, never lost; nothing is
 | Committing | the Sidecar confirms, or nothing was staged | | Committed | the ETags are spent if an operation carried one |
 | Committing | a failure or cancellation | | Open | staged changes stay for another `commit()` |
 
-Not allowed: a write is refused with `StateAlreadyCommitted` (Committed) or `IllegalStateTransition` (Loading,
+Not allowed: a write is refused with `IllegalStateTransition` (Committed) or `IllegalStateTransition` (Loading,
 Committing). Before the first `begin()` a property is plain PHP, so a write is accepted, and `begin()` then throws
-`TransactionNotBegun`; after a failed first `begin()` the write itself does. `IllegalStateTransition` also answers `begin()` while loading or committing, and `saveObject()`/`loadObject()` between `begin()` and the end of `commit()`.
+`IllegalStateTransition`; after a failed first `begin()` the write itself does. `IllegalStateTransition` also answers `begin()` while loading or committing, and `saveObject()`/`loadObject()` between `begin()` and the end of `commit()`.
 Reads are allowed in every phase: while loading they show the
 values from before, and a property whose delete is staged reads as its declared default (without one,
 a property that cannot be null ends in PHP's `TypeError`).
@@ -149,11 +149,11 @@ next `commit()` then ends in `EtagConflict` if an operation carries an ETag, and
 | any | `loadObject()`, `begin()` | | fresh | remembers the key prefix |
 | fresh | a write succeeds | same prefix, some ETag was loaded; for a transaction, an operation carried one | spent | |
 | fresh | a write fails | | fresh | |
-| spent | a write with ETags | | spent | `StaleObjectEtags`, nothing is sent |
+| spent | a write with ETags | | spent | `IllegalStateTransition`, nothing is sent |
 | spent | an explicit last-write save, or a save under another prefix | | spent | sent without ETags |
 
 In between: a load during a save replaces the ETags, and the save then does not spend the new ones. If that load was read
-before the write, the next save ends in `EtagConflict` instead of `StaleObjectEtags`; nothing is overwritten.
+before the write, the next save ends in `EtagConflict` instead of `IllegalStateTransition`; nothing is overwritten.
 
 ### Lock lease
 

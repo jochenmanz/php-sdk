@@ -110,7 +110,8 @@ See [State](docs/building-blocks.md#state).
 
 - The consistency is an enum, `Consistency`, also in `#[StateStore]`.
 - A write with an ETag fails if the stored value has changed, even if last-write was requested.
-- `StateManager` throws when a write fails, and refuses to save an object twice with the same ETags.
+- `StateManager` only loads and saves objects; use `$client->state` for single keys. It throws when a write fails, and refuses to save
+  an object twice with the same ETags.
 - `StateItem` is read-only.
 - `TransactionalState::begin()` with a prefix also writes to the keys with the prefix. 1.x only read them.
 

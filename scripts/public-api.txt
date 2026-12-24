@@ -308,22 +308,7 @@ final class Dapr\Bridge\Symfony\Messenger\DaprPubSubTransport implements Symfony
 final class Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory implements Symfony\Component\Messenger\Transport\TransportFactoryInterface
     public function __construct(Dapr\Client\Handlers\PubSubHandler $pubsub)
 
-final readonly class Dapr\Client\AppId
-    public function __construct(string $id, string $namespace = '')
-    public function getAddress(): string
-    public readonly string $id
-    public readonly string $namespace
-
-final readonly class Dapr\Client\BindingRequest
-    public function __construct(string $bindingName, string $operation, ?string $data = NULL, array $metadata = [])
-    public readonly ?string $data
-    public readonly array $metadata
-    public readonly string $bindingName
-    public readonly string $operation
-
 final readonly class Dapr\Client\BindingResponse
-    public function __construct(Dapr\Client\BindingRequest $request, mixed $data, array $metadata)
-    public readonly Dapr\Client\BindingRequest $request
     public readonly array $metadata
     public readonly mixed $data
 
@@ -399,14 +384,6 @@ final class Dapr\Client\DaprClient
     final public private(set) Dapr\Client\Handlers\WorkflowHandler $workflow
     public static function create(?Dapr\Client\SidecarConfig $sidecar = NULL, ?Psr\Log\LoggerInterface $logger = NULL, ?float $timeout = 60.0, float $connectTimeout = 5.0, int $retries = 0): Dapr\Client\DaprClient
 
-final class Dapr\Client\DeleteTransactionRequest extends Dapr\Client\StateTransactionRequest
-    public function __construct(string $key, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL)
-    public readonly ?Dapr\Consistency\Consistency $consistency
-    public readonly ?string $etag
-    public readonly array $metadata
-    public readonly string $key
-    public string $operationType { get; }
-
 final class Dapr\Client\Handlers\ActorHandler
     public function createReminder(Dapr\Actors\ActorReference $actor, Dapr\Actors\Reminder $reminder): void
     public function createTimer(Dapr\Actors\ActorReference $actor, Dapr\Actors\Timer $timer): void
@@ -428,7 +405,7 @@ final class Dapr\Client\Handlers\BinaryStoreHandler
     public function set(string $storeName, string $fileName, Psr\Http\Message\StreamInterface|string $data, bool $overwrite = false): void
 
 final class Dapr\Client\Handlers\BindingHandler
-    public function send(Dapr\Client\BindingRequest $bindingRequest, string $as = 'mixed'): Dapr\Client\BindingResponse
+    public function send(string $bindingName, string $operation, ?string $data = NULL, array $metadata = [], string $as = 'mixed'): Dapr\Client\BindingResponse
 
 final class Dapr\Client\Handlers\ConfigurationHandler
     public function get(string $storeName, array $keys = [], array $metadata = []): array
@@ -445,8 +422,8 @@ final class Dapr\Client\Handlers\CryptoHandler
     public function encryptStream(string $storeName, string $keyName, Psr\Http\Message\StreamInterface $data, string $keyWrapAlgorithm, ?string $cipher = NULL, ?string $decryptionKeyName = NULL, ?bool $omitDecryptionKeyName = NULL): Psr\Http\Message\StreamInterface
 
 final class Dapr\Client\Handlers\InvokeHandler
-    public function invoke(Dapr\Client\AppId|string $appId, string $methodName, mixed $data = NULL, Dapr\Client\HttpMethod|string $httpMethod = \Dapr\Client\HttpMethod::Post, string $as = 'mixed', array $headers = [], array $query = []): mixed
-    public function invokeMethod(Dapr\Client\HttpMethod|string $httpMethod, Dapr\Client\AppId|string $appId, string $methodName, mixed $data = NULL, array $headers = [], array $query = [], ?string $contentType = NULL): Psr\Http\Message\ResponseInterface
+    public function invoke(string $appId, string $methodName, mixed $data = NULL, string $httpMethod = 'POST', string $as = 'mixed', array $headers = [], array $query = []): mixed
+    public function invokeMethod(string $appId, string $methodName, mixed $data = NULL, string $httpMethod = 'POST', array $headers = [], array $query = [], ?string $contentType = NULL): Psr\Http\Message\ResponseInterface
 
 final class Dapr\Client\Handlers\JobsHandler
     public function delete(string $name): void
@@ -488,10 +465,10 @@ final class Dapr\Client\Handlers\SidecarHandler
     public function shutdown(): void
 
 final class Dapr\Client\Handlers\StateHandler
-    public function delete(string $storeName, Dapr\Client\DeleteTransactionRequest|string ...$keys): void
+    public function delete(string $storeName, Dapr\State\StateItem|string ...$keys): void
     public function get(string $storeName, string $key, string $as = 'mixed', ?Dapr\Consistency\Consistency $consistency = NULL, array $metadata = []): Dapr\State\StateItem
     public function getBulk(string $storeName, array $keys, int $parallelism = 10, array $metadata = []): array
-    public function query(string $storeName, Dapr\Client\StateQuery|array $query, array $metadata = []): Dapr\Client\StateQueryResponse
+    public function query(string $storeName, array $query, array $metadata = []): Dapr\Client\StateQueryResponse
     public function save(string $storeName, Dapr\State\StateItem ...$items): void
     public function transaction(string $storeName, array $operations, array $metadata = []): void
 
@@ -521,15 +498,6 @@ final class Dapr\Client\Handlers\WorkflowHandler
     public function terminate(string $instanceId): void
     public function waitForCompletion(string $instanceId, float $timeoutSeconds = 300.0, int $pollIntervalMs = 500): Dapr\Workflow\WorkflowState
     public function waitForStart(string $instanceId, float $timeoutSeconds = 60.0, int $pollIntervalMs = 500): Dapr\Workflow\WorkflowState
-
-enum Dapr\Client\HttpMethod
-    case Delete = "DELETE"
-    case Get = "GET"
-    case Head = "HEAD"
-    case Options = "OPTIONS"
-    case Patch = "PATCH"
-    case Post = "POST"
-    case Put = "PUT"
 
 final readonly class Dapr\Client\Job
     public function __construct(string $name, mixed $data = NULL, ?string $schedule = NULL, ?string $dueTime = NULL, ?int $repeats = NULL, ?string $ttl = NULL, ?Dapr\Client\JobFailurePolicy $failurePolicy = NULL)
@@ -615,27 +583,6 @@ final readonly class Dapr\Client\SidecarConfig implements JsonSerializable
     public readonly string $httpEndpoint
     public static function fromEnvironment(): Dapr\Client\SidecarConfig
 
-enum Dapr\Client\SortOrder
-    case Ascending = "ASC"
-    case Descending = "DESC"
-
-final readonly class Dapr\Client\StateQuery implements JsonSerializable
-    public function __construct(?Dapr\Client\StateQueryFilter $filter = NULL, array $sort = [], ?Dapr\Client\StateQueryPagination $page = NULL)
-    public readonly ?Dapr\Client\StateQueryFilter $filter
-    public readonly ?Dapr\Client\StateQueryPagination $page
-    public readonly array $sort
-
-final readonly class Dapr\Client\StateQueryFilter implements JsonSerializable
-    public static function allOf(Dapr\Client\StateQueryFilter ...$filters): Dapr\Client\StateQueryFilter
-    public static function anyOf(Dapr\Client\StateQueryFilter ...$filters): Dapr\Client\StateQueryFilter
-    public static function equals(string $field, mixed $value): Dapr\Client\StateQueryFilter
-    public static function in(string $field, array $values): Dapr\Client\StateQueryFilter
-
-final readonly class Dapr\Client\StateQueryPagination implements JsonSerializable
-    public function __construct(int $limit, ?string $token = NULL)
-    public readonly ?string $token
-    public readonly int $limit
-
 final readonly class Dapr\Client\StateQueryResponse
     public function __construct(array $results = [], ?string $token = NULL)
     public readonly ?string $token
@@ -649,31 +596,16 @@ final readonly class Dapr\Client\StateQueryResult
     public readonly mixed $value
     public readonly string $key
 
-final readonly class Dapr\Client\StateQuerySort implements JsonSerializable
-    public function __construct(string $key, Dapr\Client\SortOrder $order = \Dapr\Client\SortOrder::Ascending)
-    public readonly Dapr\Client\SortOrder $order
-    public readonly string $key
-
-abstract class Dapr\Client\StateTransactionRequest
-    protected static function optionalFields(?string $etag, array $metadata, ?Dapr\Consistency\Consistency $consistency): array
-    public static function delete(string $key, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL): Dapr\Client\DeleteTransactionRequest
-    public static function outboxEvent(string $key, mixed $data): Dapr\Client\UpsertTransactionRequest
-    public static function upsert(string $key, mixed $value, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL): Dapr\Client\UpsertTransactionRequest
+final readonly class Dapr\Client\StateTransactionRequest
+    public static function delete(string $key, ?Dapr\Consistency\Consistency $consistency = NULL, ?string $etag = NULL, array $metadata = []): Dapr\Client\StateTransactionRequest
+    public static function outboxEvent(string $key, mixed $data): Dapr\Client\StateTransactionRequest
+    public static function upsert(string $key, mixed $value, ?Dapr\Consistency\Consistency $consistency = NULL, ?string $etag = NULL, array $metadata = []): Dapr\Client\StateTransactionRequest
 
 enum Dapr\Client\UnlockStatus
     case InternalError = "INTERNAL_ERROR"
     case LockBelongsToOthers = "LOCK_BELONGS_TO_OTHERS"
     case LockDoesNotExist = "LOCK_DOES_NOT_EXIST"
     case Success = "SUCCESS"
-
-final class Dapr\Client\UpsertTransactionRequest extends Dapr\Client\StateTransactionRequest
-    public function __construct(string $key, mixed $value, ?string $etag = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL)
-    public readonly ?Dapr\Consistency\Consistency $consistency
-    public readonly ?string $etag
-    public readonly array $metadata
-    public readonly mixed $value
-    public readonly string $key
-    public string $operationType { get; }
 
 final readonly class Dapr\Client\Vector\BatchQueryResult
     public function __construct(?Dapr\Client\Vector\VectorQueryResult $response, ?Dapr\Client\Search\ApiStatus $error)
@@ -730,10 +662,6 @@ enum Dapr\Consistency\Consistency
     case EventualLastWrite = "eventual-last-write"
     case StrongFirstWrite = "strong-first-write"
     case StrongLastWrite = "strong-last-write"
-    public function concurrency(): string
-    public function consistency(): string
-    public function isFirstWrite(): bool
-    public function withFirstWrite(): Dapr\Consistency\Consistency
 
 final class Dapr\Exceptions\CacheFailure extends RuntimeException implements Dapr\Exceptions\DaprThrowable
 
@@ -747,8 +675,6 @@ class Dapr\Exceptions\DaprException extends RuntimeException implements Dapr\Exc
     public static function fromResponse(Psr\Http\Message\ResponseInterface $response, ?Throwable $previous = NULL): Dapr\Exceptions\DaprException
 
 interface Dapr\Exceptions\DaprThrowable
-
-final class Dapr\Exceptions\DeleteStateFailure extends Dapr\Exceptions\DaprException implements Dapr\Exceptions\DaprThrowable
 
 final class Dapr\Exceptions\EtagConflict extends Dapr\Exceptions\DaprException implements Dapr\Exceptions\DaprThrowable
 
@@ -778,20 +704,11 @@ final class Dapr\Exceptions\MalformedResponse extends Dapr\Exceptions\DaprExcept
 
 final class Dapr\Exceptions\ObjectCreationFailed extends RuntimeException implements Dapr\Exceptions\DaprThrowable
 
-class Dapr\Exceptions\SaveStateFailure extends Dapr\Exceptions\DaprException implements Dapr\Exceptions\DaprThrowable
-
 class Dapr\Exceptions\SidecarUnavailable extends Dapr\Exceptions\DaprException implements Dapr\Exceptions\DaprThrowable
-
-final class Dapr\Exceptions\StaleObjectEtags extends Dapr\Exceptions\SaveStateFailure implements Dapr\Exceptions\DaprThrowable
-    public function __construct(string $class)
-
-final class Dapr\Exceptions\StateAlreadyCommitted extends Dapr\Exceptions\IllegalStateTransition implements Dapr\Exceptions\DaprThrowable
 
 final class Dapr\Exceptions\TaskCancelled extends Exception implements Dapr\Exceptions\DaprThrowable
     public function __construct(?Dapr\Client\ConfigurationSubscription $orphanedSubscription = NULL, ?Throwable $previous = NULL)
     public readonly ?Dapr\Client\ConfigurationSubscription $orphanedSubscription
-
-final class Dapr\Exceptions\TransactionNotBegun extends Dapr\Exceptions\IllegalStateTransition implements Dapr\Exceptions\DaprThrowable
 
 final class Dapr\Exceptions\WaitTimedOut extends RuntimeException implements Dapr\Exceptions\DaprThrowable
 
@@ -873,14 +790,9 @@ final readonly class Dapr\State\StateItem implements JsonSerializable
     public readonly mixed $value
     public readonly string $key
 
-class Dapr\State\StateManager
+final readonly class Dapr\State\StateManager
     public function __construct(Dapr\Client\Handlers\StateHandler $state)
-    public function deleteKeys(string $storeName, array $keys, array $metadata = []): void
-    public function executeTransaction(string $storeName, array $operations, array $metadata = []): void
-    public function get(string $storeName, string $key, mixed $defaultValue = NULL, array $metadata = [], ?Dapr\Consistency\Consistency $consistency = NULL, string $as = 'mixed'): Dapr\State\StateItem
-    public function getEtagsForObject(object $obj): array
     public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void
-    public function save(string $storeName, Dapr\State\StateItem $item): void
     public function saveObject(object $item, string $prefix = '', ?array $metadata = NULL, ?Dapr\Consistency\Consistency $consistency = NULL): void
 
 final class Dapr\State\Transaction

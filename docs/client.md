@@ -138,8 +138,6 @@ try {
 | `SidecarUnavailable` | No answer arrived. A write or a publish **may have succeeded**. | Repeat only what is safe to repeat. Do not undo the work as if the call had failed. |
 | `ConnectionFailed`, a `SidecarUnavailable` | There was no connection, so nothing was sent. | Retry, or [wait for the sidecar](#waiting-for-and-stopping-the-sidecar). |
 | `EtagConflict` | Somebody else changed the key since you read it. | Read it again and retry. |
-| `SaveStateFailure`, `DeleteStateFailure` | A `StateManager` could not write. The previous exception holds the cause. | After an `EtagConflict`, load the object again and retry. |
-| `StaleObjectEtags`, a `SaveStateFailure` | You saved an object twice without loading it in between. | Load it again before the second save. |
 | `MalformedResponse` | The answer succeeded but does not have the documented form. | Compare the versions of SDK, sidecar and component. |
 | `GrpcException` | The sidecar rejected an operation over gRPC. `status` holds the reason. | For `UNAUTHENTICATED`, check `DAPR_API_TOKEN`. |
 
@@ -152,7 +150,7 @@ Other exceptions of the SDK are not about a call to the sidecar. Like `DaprExcep
 | `Http\MalformedPayload` | A payload does not fit the class in `dataAs()`. |
 | `Http\ActorBusy` | The actor cannot take a call at the moment. Retry. |
 | `KeyNotFound` | An actor state key holds no value. |
-| `IllegalStateTransition` | Your code used an object out of order, such as committing a transaction twice. |
+| `IllegalStateTransition` | Your code used an object out of order, such as committing a transaction twice, or saving a state object twice without loading it in between. |
 | `ObjectCreationFailed` | The SDK could not build a handler, an actor or its state. The message names the missing dependency. |
 | `CacheFailure` | The file cache for actor state could not be read or written. The state itself is intact. |
 | `TaskCancelled` | The task was cancelled; see [Concurrency](concurrency.md#cancellation). |

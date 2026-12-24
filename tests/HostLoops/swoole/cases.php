@@ -13,7 +13,6 @@ use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\HostDriver;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Worker\Internal\AppTransport;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
@@ -583,9 +582,9 @@ function endlessWorkflow(): array
         try {
             new HttpExecutor(AppTransport::to("http://{$address}/", 10.0), 'secret', new NullLogger())
                 ->execute($turn, static fn(): bool => false); // no second attempt
-            $outcome = 'answered';
+            $status = 200;
         } catch (DaprException $failure) {
-            $outcome = $failure::class;
+            $status = $failure->getStatusCode();
         }
         $wall = round(microtime(true) - $begin, 3);
         $goesOn = $isHealthy(5);
@@ -600,9 +599,9 @@ function endlessWorkflow(): array
     $workers = substr_count($log, 'worker started');
 
     return [
-        'ok' => $started && $outcome === SidecarUnavailable::class && $wall < 9 && $goesOn && $messages === 1 && $workers === 3,
+        'ok' => $started && $status === 500 && $wall < 9 && $goesOn && $messages === 1 && $workers === 3,
         'wall' => $wall,
-        'outcome' => $outcome,
+        'status' => $status,
         'server_goes_on' => $goesOn,
         'messages' => $messages,
         'workers_started' => $workers,

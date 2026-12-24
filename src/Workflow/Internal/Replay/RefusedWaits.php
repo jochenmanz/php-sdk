@@ -53,9 +53,9 @@ final class RefusedWaits
         try {
             exit(1); // no `catch` or `finally` of the workflow runs any more
         } catch (\Throwable) {
-            // In a Swoole server, exit() throws an exception that the workflow would catch too.
-            \Swoole\Process::kill((int) getmypid(), 9);
-            exit(1);
+            // Under Swoole, exit() throws an exception that the workflow would catch too, but no code can catch a fatal error. A
+            // signal is no way out: Linux ignores a SIGKILL that process 1 of a container sends to itself.
+            exit(str_repeat('x', PHP_INT_MAX >> 1)); // more memory than there can be
         }
     }
 }

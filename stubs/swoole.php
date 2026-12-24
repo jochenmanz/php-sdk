@@ -21,11 +21,6 @@ class Coroutine
     public static function getCid(): int {}
 }
 
-class Process
-{
-    public static function kill(int $pid, int $signal = 15): bool {}
-}
-
 class Runtime
 {
     public static function getHookFlags(): int {}

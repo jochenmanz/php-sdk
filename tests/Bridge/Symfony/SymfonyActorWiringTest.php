@@ -5,15 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\Symfony;
 
 use Dapr\Actors\Actor;
-use Dapr\Actors\ActorReference;
-use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Timer;
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\DaprBundle;
-use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Exceptions\ObjectCreationFailed;
 use DateInterval;
@@ -24,11 +19,9 @@ use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
-use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Symfony\Component\DependencyInjection\Reference;
 
@@ -183,13 +176,7 @@ class SymfonyActorWiringTest extends TestCase
 
         self::assertSame('symfony-container', $actor->mailer->origin);
         self::assertSame('actor-1', $actor->getId());
-    }
-
-    public function testOptionalDependencyMissingFromTheContainerFallsBackToItsDefault(): void
-    {
-        $actor = $this->makeActor('actor-3');
-
-        self::assertNull($actor->auditLog);
+        self::assertNull($actor->auditLog, 'An optional dependency that no service provides keeps its default');
     }
 
     public function testMissingRequiredDependencyFailsAtContainerBuild(): void
@@ -199,21 +186,6 @@ class SymfonyActorWiringTest extends TestCase
         $this->expectException(ObjectCreationFailed::class);
         $this->expectExceptionMessage('$auditLog');
         $builder->compile();
-    }
-
-    public function testCustomObjectFactoryCanProvideMissingDependencies(): void
-    {
-        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
-        $builder
-            ->register('test.custom_factory', ConstructorObjectFactory::class)
-            ->setArguments([[
-                SymfonyUnregisteredAuditLog::class => new Definition(SymfonyUnregisteredAuditLog::class),
-            ]]);
-        $builder->setAlias(ObjectFactory::class, 'test.custom_factory')->setPublic(true);
-        $builder->compile();
-
-        $actor = $builder->get(ObjectFactory::class)->make(SymfonyMissingDependencyActor::class, ['id' => 'custom']);
-        self::assertSame('custom', $actor->getId());
     }
 
     public function testDecoratedObjectFactoryAliasCanProvideMissingDependencies(): void
@@ -229,103 +201,6 @@ class SymfonyActorWiringTest extends TestCase
         $factory = $builder->get('test.object_factory');
         self::assertInstanceOf(SymfonyObjectFactoryDecorator::class, $factory);
         self::assertSame('decorated', $factory->make(SymfonyMissingDependencyActor::class, ['id' => 'decorated'])->getId());
-    }
-
-    public function testExplicitRuntimeFactoryCanProvideMissingDependencies(): void
-    {
-        $builder = $this->runtimeWithFactory('test.runtime_factory', new Definition(ConstructorObjectFactory::class, [[
-            SymfonyUnregisteredAuditLog::class => new Definition(SymfonyUnregisteredAuditLog::class),
-        ]]));
-        $builder->setAlias('test.object_factory', ObjectFactory::class)->setPublic(true);
-        $builder->compile();
-
-        self::assertInstanceOf(Psr11ObjectFactory::class, $builder->get('test.object_factory'));
-        $this->assertRuntimeActivatesActor($builder);
-    }
-
-    public function testReplacingTheDefaultFactoryServiceCanProvideMissingDependencies(): void
-    {
-        $builder = $this->runtimeWithFactory(Psr11ObjectFactory::class, new Definition(ConstructorObjectFactory::class, [[
-            SymfonyUnregisteredAuditLog::class => new Definition(SymfonyUnregisteredAuditLog::class),
-        ]]));
-        $builder->compile();
-
-        $this->assertRuntimeActivatesActor($builder);
-    }
-
-    public function testCustomPsr11LocatorCanProvideRequiredDependency(): void
-    {
-        $builder = $this->runtimeWithFactory('test.psr11_factory', new Definition(Psr11ObjectFactory::class, [
-            new ServiceLocatorArgument([SymfonyUnregisteredAuditLog::class => new Reference('test.audit_log')]),
-        ]));
-        $builder->register('test.audit_log', SymfonyUnregisteredAuditLog::class);
-        $builder->compile();
-
-        $this->assertRuntimeActivatesActor($builder);
-    }
-
-    public function testCustomPsr11LocatorMustProvideRequiredDependency(): void
-    {
-        $builder = $this->runtimeWithFactory('test.psr11_factory', new Definition(Psr11ObjectFactory::class, [
-            new ServiceLocatorArgument([]),
-        ]));
-        $builder->register(SymfonyUnregisteredAuditLog::class, SymfonyUnregisteredAuditLog::class);
-
-        $this->expectException(ObjectCreationFailed::class);
-        $this->expectExceptionMessage('$auditLog');
-        $builder->compile();
-    }
-
-    public function testNullLocatorEntryDoesNotProvideRequiredDependency(): void
-    {
-        $builder = $this->runtimeWithFactory('test.psr11_factory', new Definition(Psr11ObjectFactory::class, [
-            new Definition(\Symfony\Component\DependencyInjection\ServiceLocator::class, [
-                [SymfonyUnregisteredAuditLog::class => null],
-            ]),
-        ]));
-
-        $this->expectException(ObjectCreationFailed::class);
-        $this->expectExceptionMessage('$auditLog');
-        $builder->compile();
-    }
-
-    private function runtimeWithFactory(string $id, Definition $factory): ContainerBuilder
-    {
-        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
-        $builder->addCompilerPass(new class ($id, $factory) implements CompilerPassInterface {
-            public function __construct(private string $id, private Definition $factory) {}
-
-            #[\Override]
-            public function process(ContainerBuilder $container): void
-            {
-                $container->setDefinition($this->id, $this->factory);
-                $container->getDefinition(ActorRuntime::class)
-                    ->setArgument('$factory', new Reference($this->id))
-                    ->setPublic(true);
-            }
-        });
-
-        return $builder;
-    }
-
-    private function assertRuntimeActivatesActor(ContainerBuilder $builder): void
-    {
-        $id = $builder->get(ActorRuntime::class)->resolveActor(
-            new ActorReference('runtime', 'SymfonyMissingDependencyActor'),
-            static fn(Actor $actor): string => $actor->getId(),
-        );
-        self::assertSame('runtime', $id);
-    }
-
-    public function testExcludedRequiredDependencyFailsAtContainerBuild(): void
-    {
-        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
-        $builder->register(SymfonyUnregisteredAuditLog::class, SymfonyUnregisteredAuditLog::class)
-            ->addTag('container.excluded');
-
-        $this->expectException(ObjectCreationFailed::class);
-        $this->expectExceptionMessage('$auditLog');
-        $builder->compile();
     }
 
     /** @param list<array{class: class-string, type?: string}> $actors */

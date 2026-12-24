@@ -15,6 +15,38 @@ use Dapr\Workflow\WorkflowContext;
 
 use function PHPStan\Testing\assertType;
 
+/** A helper that waits needs no `yield`, and no generator type. */
+function load(WorkflowContext $ctx, string $id): Order
+{
+    return $ctx->callActivity('Load', $id, as: Order::class)->await() ?? new Order($id);
+}
+
+/** EXPERIMENT: a workflow on a fiber. */
+function fiberWorkflows(WorkflowContext $ctx, Registry $registry, WorkflowTester $tester): void
+{
+    $checkout = static function (WorkflowContext $ctx, array $order): Order {
+        assertType('Dapr\Tests\Types\Order|null', $ctx->callActivity('Load', as: Order::class)->await());
+        assertType('string|null', $ctx->callChildWorkflow('Ship', as: 'string')->await());
+        assertType('mixed', $ctx->callActivity('Load')->await());
+        assertType('null', $ctx->createTimer(5)->await());
+
+        $event = $ctx->waitForExternalEvent('approved', as: Order::class);
+        $orders = $ctx->whenAll(['a' => $ctx->callActivity('Load', as: Order::class), 'b' => $event])->await();
+        assertType('array<string, Dapr\Tests\Types\Order|null>', $orders);
+        $winner = $ctx->whenAny([$event, $ctx->createTimer(5)])->await();
+        assertType('Dapr\Tests\Types\Order|null', $winner->getResult());
+
+        return load($ctx, 'x');
+    };
+    assertType('Dapr\Tests\Types\Order', $checkout($ctx, []));
+    assertType('Dapr\Tests\Types\Order', load($ctx, 'x'));
+    $registry->workflow('Checkout', $checkout);
+    $tester->fakeWorkflow('Checkout', $checkout);
+
+    /** @phpstan-ignore return.type (the wrong return type of a workflow is an error now) */
+    $registry->workflow('Wrong', static fn(WorkflowContext $ctx): int => $ctx->callActivity('Name', as: 'string')->await());
+}
+
 function workflows(Registry $registry, WorkflowTester $tester): void
 {
     $checkout = static function (WorkflowContext $ctx, array $order): \Generator {

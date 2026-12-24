@@ -19,7 +19,7 @@ the change (a mutant) is detected. The score is the share of detected mutants.
 
 ```bash
 composer mutation:changed      # only the lines that differ from origin/main
-composer mutation              # everything, area by area: takes well over an hour
+composer mutation              # everything, area by area: takes about three hours with -j2
 composer mutation -- State -j2 # one area (a folder of src/) with two processes
 ```
 

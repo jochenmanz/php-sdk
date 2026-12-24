@@ -26,9 +26,10 @@ final class FixtureServer
         $port = (int) parse_url('tcp://' . stream_socket_get_name($socket, false), PHP_URL_PORT);
         fclose($socket);
 
+        // ['null'], because Infection replaces the file streams that ['file', '/dev/null', 'w'] needs
         $process = proc_open(
             ['python3', $script, (string) $port],
-            [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']],
+            [['null'], ['null'], ['null']],
             $pipes,
         );
         Assert::assertIsResource($process);

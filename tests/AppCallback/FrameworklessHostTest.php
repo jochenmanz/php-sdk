@@ -40,8 +40,9 @@ class FrameworklessHostTest extends TestCase
         self::$serverLog = (string) tempnam(sys_get_temp_dir(), 'frameworkless-host-');
         // @mago-expect lint:no-error-control-operator — a failure is the signal to skip, not a warning to report
         $server = @proc_open(
-            [PHP_BINARY, '-S', "127.0.0.1:{$port}", 'examples/frameworkless/index.php'],
-            [0 => ['file', '/dev/null', 'r'], 1 => ['file', self::$serverLog, 'w'], 2 => ['file', self::$serverLog, 'w']],
+            // The shell opens the log, because Infection replaces the file streams that ['file', ...] needs
+            ['sh', '-c', 'exec "$@" >"$0" 2>&1', self::$serverLog, PHP_BINARY, '-S', "127.0.0.1:{$port}", 'examples/frameworkless/index.php'],
+            [['null'], ['null'], ['null']],
             $pipes,
             dirname(__DIR__, 2),
         );

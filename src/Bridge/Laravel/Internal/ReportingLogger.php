@@ -38,6 +38,7 @@ final class ReportingLogger extends AbstractLogger
     #[\Override]
     public function log(mixed $level, mixed $message, array $context = []): void
     {
+        // @mago-expect analysis:mixed-assignment — a log context takes any value
         $failure = $context['exception'] ?? null;
         if (
             $this->exceptions === null

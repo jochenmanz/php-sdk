@@ -142,8 +142,10 @@ final class DaprCachePoolTest extends TestCase
     public function testTheStoreIsToldWhenAnEntryExpires(): void
     {
         $this->pool->save($this->pool->getItem('price')->set(5)->expiresAfter(60));
+        $this->pool->save($this->pool->getItem('name')->set('for ever'));
 
         self::assertSame(['ttlInSeconds' => '60'], $this->requests('POST')[0]->json()[0]['metadata']);
+        self::assertArrayNotHasKey('metadata', $this->requests('POST')[1]->json()[0]);
     }
 
     public function testAnEntryThatHasExpiredAlreadyIsDeletedInsteadOfStoredForEver(): void

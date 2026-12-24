@@ -25,6 +25,12 @@ final class TrackedState
     /** @var array<string, ?string> JSON by property; null for a property without a value */
     private array $saved;
 
+    /**
+     * @var array<string, array{array, string}> arrays as they came from the store, with their JSON. They have no objects, so
+     *                                          an array that is identical was not changed; PHP sees that without reading it.
+     */
+    private array $untouched = [];
+
     /** @var array<string, ?string> what the save in flight, or the last one, has sent */
     private array $sent = [];
 
@@ -43,6 +49,10 @@ final class TrackedState
         }
         foreach (array_keys($values) as $name) {
             $this->assign($name, $values[$name]);
+            $value = $this->properties[$name]->getValue($object);
+            if (is_array($value)) {
+                $this->untouched[$name] = [$value, json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)];
+            }
         }
         // Not the JSON from the store: its numbers and dates may be written in another way than ours.
         $this->saved = $this->snapshot();
@@ -74,8 +84,8 @@ final class TrackedState
     {
         $this->saved = $this->sent;
         $this->uncertain = [];
-        foreach ($this->snapshot() as $name => $json) {
-            if ($json === null && $this->sent[$name] === null) {
+        foreach ($this->sent as $name => $json) {
+            if ($json === null && !$this->properties[$name]->isInitialized($this->object)) {
                 $this->restoreDefault($name);
                 $this->saved[$name] = $this->encode($name);
             }
@@ -120,9 +130,13 @@ final class TrackedState
     {
         $property = $this->properties[$name];
 
-        return $property->isInitialized($this->object)
-            ? JsonHelper::encode($property->getValue($this->object))
-            : null;
+        if (!$property->isInitialized($this->object)) {
+            return null;
+        }
+        $value = $property->getValue($this->object);
+        [$untouched, $json] = $this->untouched[$name] ?? [null, ''];
+
+        return $untouched !== null && $value === $untouched ? $json : JsonHelper::encode($value);
     }
 
     private function assign(string $name, mixed $value): void

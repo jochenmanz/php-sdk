@@ -189,8 +189,12 @@ store in any order, as with any other client.
 States, one per Actor: vacant, or a `Slot`: `Activating`, `Active` (with the open Turns, and a `Retention` of Keep < Drop
 < Poison), `RollingBackNested`, `Settling`, `Evicting`.
 
+The outermost Turn is the one that started while no other was open. The others are Nested turns as long as it is open. It may
+leave first, for example when it gave up waiting for a call that leads back to the Actor. Each Turn that it leaves behind
+commits for itself.
+
 Invariants: every slot except `Active` is exclusive; `Retention` only rises; only the ticket of a phase finishes it; an
-instance belongs to one Activation; whoever gives a ticket up in any way leaves the key usable: vacant, or open to the
+instance belongs to one Activation; a Turn that is not nested reports success only after its commit; whoever gives a ticket up in any way leaves the key usable: vacant, or open to the
 remaining Turns; `onDeactivation()` runs at most once per Activation.
 
 | From | Trigger | Guard | To | Effect |
@@ -204,15 +208,17 @@ remaining Turns; `onDeactivation()` runs at most once per Activation.
 | Active | `admitTurn()` | idle, the same Reentrancy token, or not a call from the Sidecar (deactivations included) | Active, one Turn more | |
 | Active | deactivate its instance | | Active, one Turn more, at least Drop | |
 | Active | a Nested turn returns | | Active | the turn fails if Poison |
-| Active | a Nested turn throws | | RollingBackNested | at least Drop |
-| Active | the outermost Turn returns | below Poison | Settling | |
-| Active | the outermost Turn throws, or is poisoned | | vacant | nothing is saved; the states are forgotten |
+| Active | a Nested turn throws | not a deactivation | RollingBackNested | at least Drop |
+| Active | a Turn that is not nested returns | below Poison | Settling | saves all changes so far, also those of open Turns |
+| Active | a Turn that is not nested, or a deactivation, throws | | vacant, or Active with Poison while Turns are open | nothing more is saved; the states are forgotten |
+| Active | a Turn that is not nested returns | Poison | vacant, or Active while Turns are open | that turn fails |
 | RollingBackNested | an enclosing Turn leaves | | RollingBackNested, Poison | that turn fails |
 | RollingBackNested | finished | Turns are open | Active | Poison if it failed |
 | RollingBackNested | finished | no Turn is open | vacant | |
-| Settling | saved | Keep | Active, idle | |
+| Settling | an open Turn leaves | | Settling, Poison | that turn fails; one that returns in a Task waits for the commit instead |
+| Settling | saved | Keep, or Turns are open | Active | |
 | Settling | saved | otherwise | vacant | |
-| Settling | not saved | | vacant | |
+| Settling | not saved | | vacant, or Active with Poison while Turns are open | |
 | Evicting | finished | | vacant | |
 | any | the holder unwinds | | vacant, or Active with Poison while Turns are open | |
 
@@ -243,8 +249,8 @@ Not allowed: a second save or rollback while Saving or RollingBack throws `Illeg
 Each property (`TrackedProperty`) is saved, changed or uncertain. An uncertain one, whose save was not confirmed, is sent with
 the next save even if it has its old value again.
 
-In between: a write while Saving stays a change. The next save of the call sends it; after the last one, `Settlement` undoes
-it and logs an error, because it would belong to no call. A Nested turn that fails while the outer one saves cannot roll
+In between: a write while Saving stays a change. The next save sends it. After the save of the last open Turn, `Settlement`
+undoes it and logs an error, because it would belong to no call. A Nested turn that fails while the outer one saves cannot roll
 back, which poisons the Activation. Hydration and `jsonSerialize()` are code of the application and may suspend.
 
 ### Callback loan

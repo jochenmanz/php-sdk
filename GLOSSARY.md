@@ -280,6 +280,7 @@ _Avoid_: Request, invocation
 **Nested turn**:
 A **Turn** that enters an **Activation** while another turn is already running on it, via **Reentrancy**. Only the
 outermost turn commits; if a nested turn throws, all uncommitted changes (including those of outer turns) roll back.
+A turn that is still running when the outermost one has ended commits for itself.
 _Avoid_: Sub-call, child
 
 **Reentrancy**:

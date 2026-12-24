@@ -249,6 +249,10 @@ was saved last, so save your changes with `$this->saveState()` before a call tha
 what the inner one has changed there. It keeps the values that it has loaded, and overwrites only the properties that it
 changes itself. So load a state that both change only after the call that may come back.
 
+In the same process, the changes of both are saved when the outer call ends. If it ends while the inner one still runs, for
+example because it stopped waiting for B, this also saves what the inner call has changed so far. That part stays, even if the
+inner call fails later.
+
 ### Busy actors
 
 Dapr normally holds back a second call until the first one has ended. If Dapr has given up on the first call, for example

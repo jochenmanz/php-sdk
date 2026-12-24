@@ -35,17 +35,10 @@ final class BuilderDefaultsTest extends TestCase
                 return null;
             }
         };
-        $builders = [
-            new DaprAppBuilder()->daprClient($sidecar->client()),
-            new DaprAppBuilder()->transport($sidecar),
-        ];
-        foreach ($builders as $builder) {
-            $app = $builder->invocation('order', $handler::class)->build();
+        $app = new DaprAppBuilder()->daprClient($sidecar->client())->invocation('order', $handler::class)->build();
 
-            self::assertSame(200, self::order($app)->getStatusCode());
-        }
-
-        self::assertCount(2, $sidecar->published('orders'));
+        self::assertSame(200, self::order($app)->getStatusCode());
+        self::assertCount(1, $sidecar->published('orders'));
     }
 
     public function testAFailingCallbackIsWrittenToTheErrorLog(): void

@@ -49,7 +49,6 @@ class SymfonyBundleTest extends TestCase
         $container = $this->boot([]);
 
         self::assertInstanceOf(DaprClient::class, $container->get('test.client'));
-        self::assertTrue($container->hasParameter('dapr.http_port'));
     }
 
     public function testUnsetHttpPortUsesTheSidecarDefault(): void

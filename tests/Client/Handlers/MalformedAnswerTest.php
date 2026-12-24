@@ -66,7 +66,7 @@ final class MalformedAnswerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: $body)]);
 
         try {
-            $call(DaprClient::create(transport: $stack->client));
+            $call(DaprClient::over($stack->client));
             self::fail('The response must be rejected');
         } catch (MalformedResponse $malformed) {
             self::assertSame(200, $malformed->getStatusCode());
@@ -78,7 +78,7 @@ final class MalformedAnswerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"results":[{"key":"k","data":1,"etag":7}]}')]);
 
-        $result = DaprClient::create(transport: $stack->client)->state->query('store', []);
+        $result = DaprClient::over($stack->client)->state->query('store', []);
 
         self::assertSame('7', $result->results[0]->etag);
     }
@@ -101,7 +101,7 @@ final class MalformedAnswerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: $once)]);
 
         try {
-            DaprClient::create(transport: $stack->client)->workflow->getState('i');
+            DaprClient::over($stack->client)->workflow->getState('i');
             self::fail('A workflow state missing timestamps must be rejected');
         } catch (MalformedResponse $malformed) {
             self::assertSame($body, $malformed->getResponseBody());

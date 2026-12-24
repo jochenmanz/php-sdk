@@ -19,26 +19,13 @@ class DaprClientTest extends TestCase
             new Response(204),
         ]);
         $history = &$transport->history;
-        $context = new \Dapr\Client\Internal\ReentrancyTokenContext();
 
-        $client = DaprClient::create(transport: $transport, reentrancyTokenContext: $context);
+        $client = DaprClient::over($transport);
 
         $this->assertSame('value', $client->state->get('store', 'key')->value);
         $client->pubsub->publish('pubsub', 'topic', ['a' => 1]);
         $this->assertSame('/v1.0/state/store/key', $history[0]['request']->getUri()->getPath());
         $this->assertSame('/v1.0/publish/pubsub/topic', $history[1]['request']->getUri()->getPath());
-        $this->assertSame($context, $client->actor->getReentrancyTokenContext());
     }
 
-    public function testCreateGivesTheActorHandlerAReentrancyContextByDefault(): void
-    {
-        $this->assertNotNull(DaprClient::create()->actor->getReentrancyTokenContext());
-    }
-
-    public function testSettingsThatCannotApplyAreRejected(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('configure the default transport');
-        DaprClient::create(transport: new MockTransport(), retries: 3);
-    }
 }

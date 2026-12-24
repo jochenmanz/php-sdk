@@ -61,7 +61,7 @@ class RpcHandlersTest extends TestCase
                 return array_shift($this->pages);
             }
         };
-        $ids = DaprClient::create(transport: $this->sidecar, rpc: $rpc)->workflow->listInstanceIds('order-', 2);
+        $ids = DaprClient::over($this->sidecar, $rpc)->workflow->listInstanceIds('order-', 2);
 
         self::assertSame('order-1', $ids->current());
         self::assertCount(1, $rpc->requests, 'The second page must not be requested before it is needed');

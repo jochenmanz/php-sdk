@@ -16,8 +16,6 @@ use Dapr\AppCallback\InvocationEvent;
 use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\Client\DaprClient;
-use Dapr\Middleware\Defaults\Tracing;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\Subscription;
 
 use function PHPStan\Testing\assertType;
@@ -46,8 +44,7 @@ function callbacks(DaprAppBuilder $app, Subscription $orders): void
         ->invocation('total', static fn(InvocationEvent $event): Order => $event->dataAs(Order::class))
         ->job('report', static function (JobEvent $event): void {})
         ->anyJob(static fn(JobEvent $event): bool => true)
-        ->actors(['Counter' => Counter::class])
-        ->middleware(new HttpMiddlewareConfiguration([new Tracing()]));
+        ->actors(['Counter' => Counter::class]);
 
     /** @phpstan-ignore argument.type (a topic handler gets a TopicEvent) */
     $app->topic($orders, static fn(JobEvent $event): null => null);
@@ -57,8 +54,6 @@ function callbacks(DaprAppBuilder $app, Subscription $orders): void
     $app->job('report', static fn(Order $order): string => $order->id);
     /** @phpstan-ignore argument.type (an order is no actor) */
     $app->actors(['Order' => Order::class]);
-    /** @phpstan-ignore argument.type (an order is no middleware) */
-    $app->middleware(new HttpMiddlewareConfiguration([new Order('1')]));
 }
 
 function arrays(DaprClient $client): void

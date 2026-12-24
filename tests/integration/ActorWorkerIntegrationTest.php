@@ -111,7 +111,7 @@ class ActorWorkerIntegrationTest extends TestCase
             grpcEndpoint: 'localhost:' . (getenv('DAPR_TEST_ACTOR_GRPC_PORT') ?: 3511),
         );
         $port = (int) (getenv('DAPR_TEST_ACTOR_HTTP_PORT') ?: 3501);
-        $client = DaprClient::create(transport: new CurlTransport(SidecarConfig::fromEnvironment($port), timeout: 20.0));
+        $client = DaprClient::create(new SidecarConfig("http://localhost:{$port}"), timeout: 20.0);
         $client->sidecar->awaitStarted(maxAttempts: 30);
         $app = new DaprAppBuilder()
             ->daprClient($client)

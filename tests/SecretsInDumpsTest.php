@@ -15,7 +15,6 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
-use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Workflow\Registry;
@@ -51,7 +50,6 @@ final class SecretsInDumpsTest extends TestCase
         $registry = static fn(): Registry => new Registry()->activity('Charge', static fn(): int => 1);
         yield 'sidecar configuration' => [SidecarConfig::fromEnvironment(...)];
         yield 'client' => [static fn(): DaprClient => DaprClient::create()];
-        yield 'token check' => [static fn(): TokenAuth => new TokenAuth(self::SECRET)];
         yield 'app builder' => [static fn(): object => new DaprAppBuilder()->workflows($registry(), self::SECRET)];
         yield 'app handler' => [static fn(): object => new DaprAppBuilder()->workflows($registry(), self::SECRET)->build()];
         yield 'dispatching worker' => [static fn(): object => WorkflowWorker::dispatchingTo('http://127.0.0.1:1')];
@@ -62,7 +60,7 @@ final class SecretsInDumpsTest extends TestCase
         )];
         yield 'gRPC channel' => [static fn(): object => new Channel(new GrpcServer()->client, self::SECRET)];
         yield 'transport' => [static fn(): object => new CurlTransport(SidecarConfig::fromEnvironment())];
-        yield 'call in flight' => [static fn(): object => new CurlTransport(SidecarConfig::fromEnvironment(1))->request('GET', '/x')];
+        yield 'call in flight' => [static fn(): object => new CurlTransport(new SidecarConfig('http://127.0.0.1:1', self::SECRET))->request('GET', '/x')];
         yield 'header fields' => [static fn(): object => new HeaderFields(['Authorization' => self::SECRET], self::SECRET)];
         yield 'failed call' => [static function (): Throwable {
             putenv('DAPR_HTTP_PORT=1');

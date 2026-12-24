@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
+use Dapr\Client\DaprClient;
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorState;
@@ -587,8 +588,7 @@ $routes = [
 $handler = new DaprAppBuilder()
     ->actors(['SimpleActor' => SimpleActor::class])
     ->logger($logger)
-    ->transport($transport)
-    ->reentrancyTokenContext($tokenContext)
+    ->daprClient(DaprClient::over($transport, reentrancy: $tokenContext))
     ->topic(new Subscription('pubsub', 'test_topic', '/testsub'), topic_recorder('topic'))
     ->topic(new Subscription('pubsub', 'test_bulk_topic', bulkSubscribe: $bulk), topic_recorder('bulk'))
     ->topic(

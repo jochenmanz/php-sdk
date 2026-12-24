@@ -23,11 +23,6 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
-use Dapr\Middleware\Defaults\Response\ApplicationJson;
-use Dapr\Middleware\Defaults\ActorToken;
-use Dapr\Middleware\Defaults\TokenAuth;
-use Dapr\Middleware\Defaults\Tracing;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Logger;
 use Monolog\Processor\PsrLogMessageProcessor;
@@ -37,8 +32,6 @@ use Psr\Log\LogLevel;
 
 use function DI\autowire;
 use function DI\create;
-use function DI\env;
-use function DI\factory;
 use function DI\get;
 
 return [
@@ -53,12 +46,12 @@ return [
         get('dapr.log.handler'),
         get('dapr.log.processor'),
     ),
-    \Dapr\Client\Internal\Transport\SidecarTransport::class => fn(ContainerInterface $container): \Dapr\Client\Internal\Transport\SidecarTransport => new \Dapr\Client\Internal\Transport\CurlTransport(
-        \Dapr\Client\SidecarConfig::fromEnvironment($container->get('dapr.port')),
+    \Dapr\Client\Internal\Transport\SidecarTransport::class => fn(): \Dapr\Client\Internal\Transport\SidecarTransport => new \Dapr\Client\Internal\Transport\CurlTransport(
+        \Dapr\Client\SidecarConfig::fromEnvironment(),
     ),
     StateHandler::class => autowire(),
     ActorHandler::class => autowire()->constructorParameter(
-        'reentrancyTokenContext',
+        'reentrancy',
         get(ReentrancyTokenContext::class),
     ),
     PubSubHandler::class => autowire(),
@@ -73,13 +66,9 @@ return [
     MetadataHandler::class => autowire(),
     SidecarHandler::class => autowire(),
     WorkflowHandler::class => autowire(),
-    DaprClient::class => autowire()
-        ->constructorParameter('jobs', get(JobsHandler::class))
-        ->constructorParameter('crypto', get(CryptoHandler::class))
-        ->constructorParameter('conversation', get(ConversationHandler::class)),
-    HttpMiddlewareConfiguration::class => factory([HttpMiddlewareConfiguration::class, 'defaults'])->parameter(
-        'reentrancy',
-        get(ActorToken::class),
+    DaprClient::class => static fn(ContainerInterface $container): DaprClient => new DaprClient(
+        $container->get(...),
+        $container->get(ReentrancyTokenContext::class),
     ),
     ActorConfig::class => create(ActorConfig::class)->constructor(
         actors: get('dapr.actors'),
@@ -94,11 +83,7 @@ return [
     ),
     ObjectFactory::class => autowire(PhpDiObjectFactory::class),
     ActorProxy::class => autowire(),
-    ApplicationJson::class => autowire(),
     ReentrancyTokenContext::class => autowire(),
-    TokenAuth::class => autowire(),
-    ActorToken::class => autowire(),
-    Tracing::class => autowire(),
     'dapr.actors' => [],
     'dapr.actors.idle_timeout' => null,
     'dapr.actors.scan_interval' => null,
@@ -108,5 +93,4 @@ return [
     'dapr.actors.reminders_storage_partitions' => null,
     'dapr.actors.cache' => MemoryCache::class,
     'dapr.actors.keep_active' => false,
-    'dapr.port' => env('DAPR_HTTP_PORT', '3500'),
 ];

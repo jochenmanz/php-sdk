@@ -129,13 +129,13 @@ class WorkflowIntegrationTest extends TestCase
     {
         $http = getenv('DAPR_TEST_OTHER_HTTP_PORT') ?: '3502';
         $grpc = getenv('DAPR_TEST_OTHER_GRPC_PORT') ?: '3512';
-        $other = DaprClient::create(transport: new CurlTransport(SidecarConfig::fromEnvironment($http), timeout: 20.0));
+        $other = DaprClient::create(new SidecarConfig("http://localhost:{$http}"), timeout: 20.0);
         $other->sidecar->awaitStarted(maxAttempts: 30);
         $worker = [PHP_BINARY, __DIR__ . '/workflow-worker.php'];
         $this->start($worker, ['TEST_APP' => 'other', 'DAPR_HTTP_PORT' => $http, 'DAPR_GRPC_PORT' => $grpc]);
         // Dapr holds a workflow back that calls an app without a connected worker. A request in the instant in which a
         // worker connects may hang, hence the short timeout.
-        $probe = DaprClient::create(transport: new CurlTransport(SidecarConfig::fromEnvironment($http), timeout: 2.0))->workflow;
+        $probe = DaprClient::create(new SidecarConfig("http://localhost:{$http}"), timeout: 2.0)->workflow;
         $this->waitUntil(static function () use ($probe): bool {
             try {
                 $id = $probe->schedule('AppId');

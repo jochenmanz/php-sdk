@@ -84,7 +84,7 @@ final class StreamBackpressureTest extends TestCase
     public function testTheFirstCallerCanDrainAndCloseItsStreamBeforeASiblingStarts(Closure $call): void
     {
         $port = self::$server?->port ?? 0;
-        $transport = new CurlTransport(SidecarConfig::fromEnvironment($port), timeout: 3.0);
+        $transport = new CurlTransport(new SidecarConfig("http://127.0.0.1:{$port}"), timeout: 3.0);
         $drain = static function () use ($call, $transport): int {
             $stream = $call($transport);
             $total = 0;

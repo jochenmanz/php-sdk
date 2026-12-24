@@ -25,17 +25,6 @@ class LaravelProviderTest extends TestCase
 {
     use \Dapr\Tests\Mocks\CleanDaprEnvironment;
 
-    public function testDefaultMiddlewareHonorsContainerBindings(): void
-    {
-        $app = $this->app([]);
-        $tokenAuth = new \Dapr\Middleware\Defaults\TokenAuth();
-        $app->instance(\Dapr\Middleware\Defaults\TokenAuth::class, $tokenAuth);
-
-        $middleware = $app->make(\Dapr\Middleware\HttpMiddlewareConfiguration::class);
-
-        self::assertSame($tokenAuth, $middleware->requestMiddleware[1]);
-    }
-
     public function testActorProxiesAreWrittenToTheConfiguredCacheDirectory(): void
     {
         $temporary = realpath(sys_get_temp_dir());
@@ -111,18 +100,14 @@ class LaravelProviderTest extends TestCase
         self::assertSame([0, 2], [$http->__debugInfo()['timeout'], $http->__debugInfo()['retries']]);
     }
 
-    public function testTheSidecarIsFoundByEndpointUnlessAPortIsConfigured(): void
+    public function testTheSidecarIsFoundByEndpoint(): void
     {
         $previous = getenv('DAPR_HTTP_ENDPOINT');
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         try {
             $found = $this->app([])->make(SidecarTransport::class);
-            $explicit = $this->app([
-                'http_port' => '3501',
-            ])->make(SidecarTransport::class);
 
             self::assertSame('https://dapr.example.com', $found->__debugInfo()['endpoint']);
-            self::assertSame('http://localhost:3501', $explicit->__debugInfo()['endpoint']);
         } finally {
             $previous === false ? putenv('DAPR_HTTP_ENDPOINT') : putenv('DAPR_HTTP_ENDPOINT=' . $previous);
         }

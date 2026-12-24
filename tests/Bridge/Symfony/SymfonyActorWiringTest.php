@@ -385,7 +385,6 @@ class SymfonyActorWiringTest extends TestCase
         $builder->registerExtension($bundle->getContainerExtension());
         $bundle->build($builder);
         $builder->loadFromExtension('dapr', [
-            'http_port' => '3500',
             'actors' => $actors,
             'actors_config' => ['cache_class' => MemoryCache::class],
         ]);

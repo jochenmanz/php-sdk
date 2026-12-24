@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors\Internal;
 
+use Dapr\Client\DaprClient;
+use Dapr\Client\Internal\ReentrancyTokenContext;
 use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
@@ -19,7 +21,6 @@ use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasState;
@@ -168,7 +169,7 @@ abstract class HostedActorTestCase extends DaprTests
                     $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
                     cacheClass: $cacheClass, keepActive: true),
             )
-            ->transport($stack->client);
+            ->daprClient(DaprClient::over($stack->client));
         if ($logger !== null) {
             $builder = $builder->logger($logger);
         }
@@ -246,9 +247,9 @@ abstract class HostedActorTestCase extends DaprTests
                 $config,
                 new HealthCheck(),
                 $logger,
-                new HttpMiddlewareConfiguration(),
                 new AppCallbacks(),
                 new ObjectFactoryHandlerResolver($factory),
+                new ReentrancyTokenContext(),
             ),
         ];
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony\Cache;
 
+use ArrayObject;
 use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
@@ -77,7 +78,7 @@ class DaprCacheWireTest extends TestCase
         foreach ([
             [serialize('expired'),          946684800],
             ['invalid serialized bytes',       null],
-            ['O:17:"MissingWireClassXx":0:{}', null],
+            ['a:1:{i:0;O:18:"MissingWireClassXx":0:{}}', null],
         ] as [$bytes, $expiration]) {
             $envelope = [
                 'codec' => 1,
@@ -136,13 +137,16 @@ class DaprCacheWireTest extends TestCase
         );
     }
 
-    public function testUserSerializationHookIsNeverInvoked(): void
+    public function testAValueThatCannotBeStoredSafelyIsRefusedAndItsHooksDoNotRun(): void
     {
         CacheWireHook::$calls = 0;
         $pool = new DaprCachePool(new StateHandler(new MockTransport()), serializationKey: 'secret');
-        self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireHook())));
+
+        // An ArrayObject could hide a value from the check, and the check of a large array would take too long
+        foreach ([new CacheWireHook(), new CacheWireDate(), new ArrayObject(), array_fill(0, 10_001, 1)] as $value) {
+            self::assertFalse($pool->save(new DaprCacheItem('key')->set($value)));
+        }
         self::assertSame(0, CacheWireHook::$calls);
-        self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireDate())));
     }
 }
 

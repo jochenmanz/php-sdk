@@ -108,6 +108,7 @@ class SymfonyBundleTest extends TestCase
                 'scan_interval' => 'PT30S',
                 'drain_timeout' => 'P1DT2H',
                 'drain_enabled' => true,
+                'reminders_storage_partitions' => 3,
                 'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
             ],
         ])->get('test.app_handler')->handle(new ServerRequest('GET', '/dapr/config'));
@@ -118,6 +119,7 @@ class SymfonyBundleTest extends TestCase
             'actorScanInterval' => '0h0m30s0us',
             'drainOngoingCallTimeout' => '26h0m0s0us',
             'drainRebalancedActors' => true,
+            'remindersStoragePartitions' => 3,
             'reentrancy' => ['enabled' => true, 'maxStackDepth' => 8],
         ], json_decode((string) $response->getBody(), true));
     }
@@ -180,6 +182,13 @@ class SymfonyBundleTest extends TestCase
         $this->expectExceptionMessage('app.missing');
 
         $this->kernel(['jobs' => [['name' => 'x', 'handler' => 'app.missing']]])->boot();
+    }
+
+    /** With several processes, an actor that stays in memory may work with an old state. */
+    public function testActorsStayInMemoryOnlyIfConfigured(): void
+    {
+        self::assertFalse($this->boot([])->get('test.actor_config')->keepsActive());
+        self::assertTrue($this->boot(['actors_config' => ['keep_active' => true]])->get('test.actor_config')->keepsActive());
     }
 
     public function testDaprIsToldTheConfiguredSubscriptionsWithEveryOption(): void

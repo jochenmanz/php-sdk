@@ -245,6 +245,24 @@ class DaprLockStoreTest extends TestCase
         self::assertCount(1, $this->sidecar->requests('unlock'));
     }
 
+    public function testAKeyOfVersion1KeepsItsTokenWhenAnAcquisitionGetsNoAnswer(): void
+    {
+        $this->sidecar->owners = ['legacy' => 'legacy-owner'];
+        $this->sidecar->loseNextAnswer('lock');
+        $lock = new LockFactory(new DaprLockStore($this->sidecar->handler))
+            ->createLockFromKey(self::legacyKey(), autoRelease: false);
+
+        try {
+            $lock->acquire();
+            self::fail('The acquisition should fail');
+        } catch (LockAcquiringException) {
+            $lock->release();
+        }
+
+        self::assertSame([], $this->sidecar->owners);
+        self::assertCount(1, $this->sidecar->requests('unlock'));
+    }
+
     public function testUnacknowledgedReleaseCannotClaimTheSuccessorsLease(): void
     {
         $factory = new LockFactory(new DaprLockStore($this->sidecar->handler));

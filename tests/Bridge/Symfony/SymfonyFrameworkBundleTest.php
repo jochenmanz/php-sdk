@@ -50,7 +50,7 @@ class SymfonyFrameworkBundleTest extends TestCase
                 ['pubsub_name' => 'bus', 'topic' => '%%name%%', 'handler' => 'app.topic_handler'],
                 ['pubsub_name' => 'bus', 'topic' => '注文', 'handler' => 'app.topic_handler'],
                 ['pubsub_name' => 'bus', 'topic' => '{cost}$', 'handler' => 'app.topic_handler'],
-                ['pubsub_name' => 'bus', 'topic' => '{late} ', 'handler' => 'app.topic_handler'],
+                ['pubsub_name' => 'bus', 'topic' => 'late ', 'handler' => 'app.topic_handler'],
                 ['pubsub_name' => 'bus', 'topic' => 'eu/orders', 'handler' => 'app.topic_handler'],
                 ['pubsub_name' => 'bus', 'topic' => 'x.y{', 'handler' => 'app.topic_handler'],
             ],
@@ -97,7 +97,7 @@ class SymfonyFrameworkBundleTest extends TestCase
         yield 'percent pair' => ['bus', '%name%'];
         yield 'not ASCII' => ['bus', '注文'];
         yield 'braces and trailing dollar' => ['bus', '{cost}$'];
-        yield 'braces and trailing space' => ['bus', '{late} '];
+        yield 'trailing space' => ['bus', 'late '];
         yield 'slash' => ['bus', 'eu/orders'];
     }
 

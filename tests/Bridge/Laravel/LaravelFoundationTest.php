@@ -12,6 +12,7 @@ use Dapr\Tests\Fixtures\Laravel\RecordingAnyJobHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingBindingHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingJobHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler;
+use Illuminate\Support\ServiceProvider;
 use Orchestra\Testbench\TestCase;
 
 /**
@@ -130,6 +131,14 @@ class LaravelFoundationTest extends TestCase
     private function sidecarPost(string $uri, string $body, string $contentType): \Illuminate\Testing\TestResponse
     {
         return $this->call('POST', $uri, [], [], [], ['CONTENT_TYPE' => $contentType], $body);
+    }
+
+    public function testTheConfigurationFileCanBePublished(): void
+    {
+        $files = ServiceProvider::pathsToPublish(DaprServiceProvider::class, 'dapr-config');
+
+        self::assertSame([config_path('dapr.php')], array_values($files));
+        self::assertFileExists((string) array_key_first($files));
     }
 
     public function testTheProxyCommandGeneratesTheListedProxiesOrWarnsThatItCannot(): void

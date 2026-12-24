@@ -6,6 +6,7 @@ namespace Dapr\Tests\Bridge\Symfony\Lock;
 
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Client\Handlers\LockHandler;
+use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Tests\Mocks\VirtualSidecar;
@@ -109,5 +110,74 @@ final class LockStoreConcurrencyTest extends TestCase
         self::assertInstanceOf(LockAcquiringException::class, $refused);
         self::assertCount(1, $this->sidecar->requested, 'Only the unlock request should be sent');
         self::assertFalse($this->store->exists($key));
+    }
+
+    public function testAnotherStoreWithTheSameSettingsKnowsOfAPendingAcquisition(): void
+    {
+        $other = new DaprLockStore(new LockHandler($this->sidecar));
+        $key = new Key('resource');
+        $refused = [];
+
+        Concurrent::all(fn() => $this->store->save($key), static function () use ($other, $key, &$refused): void {
+            foreach (['delete', 'save'] as $method) {
+                try {
+                    $other->{$method}($key);
+                } catch (LockReleasingException|LockAcquiringException) {
+                    $refused[] = $method;
+                }
+            }
+        });
+
+        self::assertSame(
+            ['delete', 'save'],
+            $refused,
+            'Second store must observe the pending acquisition from the first store',
+        );
+        self::assertCount(1, $this->sidecar->requested, 'No second lock or unlock request should be sent');
+        self::assertTrue($this->store->exists($key));
+    }
+
+    public function testTheFirstOfTwoStaggeredReleasesDoesNotConfirmTheOtherOne(): void
+    {
+        $key = new Key('resource');
+        $this->store->save($key);
+        $this->sidecar = $this->sidecarWith([
+            '/v1.0-alpha1/unlock/lockstore' => 3,
+            '/v1.0-alpha1/lock/lockstore' => 1,
+            'w2' => 2,
+            'w3' => 3,
+        ]);
+        $state = new StateHandler($this->sidecar);
+        $acquisitionBetween = null;
+
+        Concurrent::all(fn() => $this->store->delete($key), function () use ($key, $state): void {
+            $state->get('s', 'w2');
+            $this->store->delete($key);
+        }, function () use ($key, $state, &$acquisitionBetween): void {
+            $state->get('s', 'w3');
+            try {
+                $this->store->save($key);
+                $acquisitionBetween = 'acquired';
+            } catch (LockAcquiringException) {
+                $acquisitionBetween = 'refused';
+            }
+        });
+
+        self::assertSame('refused', $acquisitionBetween, 'Release remains unconfirmed until all responses arrive');
+        self::assertFalse($this->store->exists($key));
+        $this->store->save($key);
+        self::assertTrue($this->store->exists($key), 'Key should be acquirable again once both responses arrive');
+    }
+
+    /**
+     * @param array<string, int> $latency
+     */
+    private function sidecarWith(array $latency): VirtualSidecar
+    {
+        $sidecar = new VirtualSidecar($latency);
+        Scheduler::get()->attach($sidecar);
+        $this->store = new DaprLockStore(new LockHandler($sidecar));
+
+        return $sidecar;
     }
 }

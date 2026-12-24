@@ -53,7 +53,6 @@ class WorkflowBridgeTest extends TestCase
 {
     use \Dapr\Tests\Mocks\CleanDaprEnvironment;
 
-
     public function testSymfonyRunsTheConfiguredActivities(): void
     {
         $config = ['workflows' => ['check-out' => 'app.charge'], 'activities' => ['charge-card' => 'app.charge']];

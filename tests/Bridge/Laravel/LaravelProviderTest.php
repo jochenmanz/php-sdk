@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\Laravel;
 
 use Dapr\Client\Internal\Transport\SidecarTransport;
+use Dapr\Actors\ActorConfig;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Tests\Fixtures\Laravel\Application;
@@ -101,6 +102,8 @@ class LaravelProviderTest extends TestCase
             'actorIdleTimeout' => '1h0m0s0us',
             'actorScanInterval' => '0h0m30s0us',
             'drainOngoingCallTimeout' => '0h1m30s0us',
+            'drainRebalancedActors' => true,
+            'remindersStoragePartitions' => 3,
             'reentrancy' => ['enabled' => true, 'maxStackDepth' => 8],
         ], $this->answer('/dapr/config', [
             'actors' => [['class' => Counter::class, 'type' => 'Foo'], ['class' => Cart::class]],
@@ -108,9 +111,18 @@ class LaravelProviderTest extends TestCase
                 'idle_timeout' => 3600,
                 'scan_interval' => 'PT30S',
                 'drain_timeout' => '90',
+                'drain_enabled' => true,
+                'reminders_storage_partitions' => 3,
                 'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
             ],
         ]));
+    }
+
+    /** With several processes, an actor that stays in memory may work with an old state. */
+    public function testActorsStayInMemoryOnlyIfConfigured(): void
+    {
+        self::assertFalse($this->app([])->make(ActorConfig::class)->keepsActive());
+        self::assertTrue($this->app(['actors_config' => ['keep_active' => true]])->make(ActorConfig::class)->keepsActive());
     }
 
     public function testThePublishedConfigurationLeavesTheSettingsToDapr(): void
@@ -126,6 +138,7 @@ class LaravelProviderTest extends TestCase
     {
         $reentrancy = static fn(mixed $value): array => ['actors_config' => ['reentrancy' => $value]];
         yield 'timeout' => [['client' => ['timeout' => 'typo']], 'timeout'];
+        yield 'retries' => [['client' => ['retries' => 'two']], 'retries'];
         yield 'two classes for one actor type' => [
             ['actors' => [['class' => Counter::class, 'type' => 'Foo'], ['class' => Cart::class, 'type' => 'Foo']]],
             'dapr.actors: type "Foo"',

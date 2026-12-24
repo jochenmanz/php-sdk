@@ -22,11 +22,11 @@ function workflows(Registry $registry, WorkflowTester $tester): void
 
         assertType(
             'Dapr\Tests\Types\Order|null',
-            yield from $ctx->callActivity('Load', as: Order::class)->await(),
+            yield from $ctx->callActivity('Load', as: Order::class)->yielded(),
         );
-        assertType('string|null', yield from $ctx->callChildWorkflow('Ship', as: 'string')->await());
-        assertType('mixed', yield from $ctx->callActivity('Load')->await());
-        assertType('null', yield from $ctx->createTimer(5)->await());
+        assertType('string|null', yield from $ctx->callChildWorkflow('Ship', as: 'string')->yielded());
+        assertType('mixed', yield from $ctx->callActivity('Load')->yielded());
+        assertType('null', yield from $ctx->createTimer(5)->yielded());
 
         $event = $ctx->waitForExternalEvent('approved', as: Order::class);
         yield $event;
@@ -34,15 +34,15 @@ function workflows(Registry $registry, WorkflowTester $tester): void
 
         $orders = yield from $ctx
             ->whenAll(['a' => $ctx->callActivity('Load', as: Order::class), 'b' => $event])
-            ->await();
+            ->yielded();
         assertType('array<string, Dapr\Tests\Types\Order|null>', $orders);
 
         $all = $ctx->whenAll(array_map(static fn(mixed $id) => $ctx->callActivity('Load', $id, as: 'int'), $order));
-        assertType('array<int|null>', yield from $all->await());
-        $both = yield from $ctx->whenAll([$event, $event])->await();
+        assertType('array<int|null>', yield from $all->yielded());
+        $both = yield from $ctx->whenAll([$event, $event])->yielded();
         assertType('list<Dapr\Tests\Types\Order|null>', $both);
 
-        $winner = yield from $ctx->whenAny([$event, $ctx->createTimer(5)])->await();
+        $winner = yield from $ctx->whenAny([$event, $ctx->createTimer(5)])->yielded();
         assertType('Dapr\Tests\Types\Order|null', $winner->getResult());
 
         return $orders;

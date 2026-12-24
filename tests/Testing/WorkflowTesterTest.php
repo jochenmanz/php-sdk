@@ -91,7 +91,7 @@ class WorkflowTesterTest extends TestCase
     {
         $workflow = static function (WorkflowContext $context): Generator {
             $issued = $context->callActivity('Issue', as: TestedReceipt::class);
-            $first = yield from $issued->await();
+            $first = yield from $issued->yielded();
             $event = $context->waitForExternalEvent('paid', as: DateTimeImmutable::class);
             ['paid' => $paid] = yield $context->whenAll(['paid' => $event, 'again' => $issued]);
             $nothing = yield $context->callActivity('Nothing', as: TestedReceipt::class);

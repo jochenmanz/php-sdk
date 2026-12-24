@@ -34,15 +34,27 @@ interface Task
     public function isFailed(): bool;
 
     /**
-     * Waits for the task and returns its result, like `yield $task`, but with the type of the result:
+     * Waits for the task and returns its result, in a workflow without `yield`:
      *
-     *     $receipt = yield from $context->callActivity('Charge', $order, as: Receipt::class)->await();
+     *     $receipt = $context->callActivity('Charge', $order, as: Receipt::class)->await();
+     *
+     * @return T
+     *
+     * @throws \LogicException outside the workflow function, also in another fiber
+     * @throws \Throwable The failure of a failed task, usually TaskFailedException
+     */
+    public function await(): mixed;
+
+    /**
+     * EXPERIMENT: the old `await()` for workflows that use `yield`:
+     *
+     *     $receipt = yield from $context->callActivity('Charge', $order, as: Receipt::class)->yielded();
      *
      * @return \Generator<int, Task<T>, mixed, T>
      *
      * @throws \Throwable The failure of a failed task, usually TaskFailedException
      */
-    public function await(): \Generator;
+    public function yielded(): \Generator;
 
     /**
      * The task's value, or the task's exception when it failed.

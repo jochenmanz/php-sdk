@@ -7,6 +7,7 @@ namespace Dapr\Workflow\Internal\Task;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Internal\Hydrator;
+use Dapr\Workflow\Internal\Replay\WorkflowFiber;
 use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskKind;
 
@@ -48,7 +49,15 @@ class ResolvableTask implements Task
     }
 
     #[\Override]
-    public function await(): \Generator
+    public function await(): mixed
+    {
+        WorkflowFiber::suspendOn($this);
+
+        return $this->getResult();
+    }
+
+    #[\Override]
+    public function yielded(): \Generator
     {
         return yield $this;
     }

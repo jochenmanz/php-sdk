@@ -145,10 +145,16 @@ class OrchestrationExecutor
      */
     private function run(callable $orchestrator, mixed $input): ?CompleteOrchestration
     {
-        // @mago-expect analysis:mixed-assignment — orchestrators may return arbitrary output or a generator, distinguished below
-        $generator = $orchestrator(new WorkflowContext($this->instanceId, $this), $input);
-        if (!$generator instanceof Generator) {
-            return new CompleteOrchestration($generator);
+        $context = new WorkflowContext($this->instanceId, $this);
+        $generator = new WorkflowFiber(static fn(): mixed => $orchestrator($context, $input));
+        if (!$generator->valid()) {
+            // @mago-expect analysis:mixed-assignment — the output, or the generator of a workflow that yields
+            $output = $generator->getReturn();
+            if (!$output instanceof Generator) {
+                return new CompleteOrchestration($output);
+            }
+            $generator = $output;
+            unset($output); // or the generator would survive its release below
         }
 
         // send()/throw() advance the generator directly; foreach would skip yields.
@@ -178,6 +184,10 @@ class OrchestrationExecutor
                 return null;
             }
 
+            if ($generator instanceof WorkflowFiber) {
+                $generator->resume();
+                continue;
+            }
             $failure = $task->getException();
             if ($failure !== null) {
                 $generator->throw($failure);

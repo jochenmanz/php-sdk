@@ -61,7 +61,11 @@ use Swoole\Http\Response;
 
 $handler = null;
 $server = new Swoole\Http\Server('127.0.0.1', 8080);
-$server->set(['worker_num' => 4, 'hook_flags' => 0]);
+$server->set([
+    'worker_num' => 4,
+    'hook_flags' => 0,
+    'package_max_length' => 5 * 1024 * 1024, // more than the sidecar's --max-body-size, by default 4 MiB
+]);
 $server->on('workerStart', static function () use (&$handler): void {
     new HostLoop()->install();
     $handler = new DaprAppBuilder()->subscriber(OrderHandler::class)->build();
@@ -87,7 +91,7 @@ dapr run --app-id shop --app-port 8080 -- php server.php
 - **Do not call the handler directly.** Each call to the sidecar would then stop the whole worker, and
   [an actor that calls itself through others](actors.md#an-actor-that-calls-itself-through-others) could wait for itself.
 - **Wait only with the SDK** in your handlers and routes, for example with `Concurrent::delay()`. Swoole's own coroutine functions,
-  channels and clients crash the process there.
+  channels and clients crash the process as soon as requests overlap.
 - **Keep Swoole's hooks off**, as `hook_flags` does here, because they turn `sleep()`, database queries and file access into such
   functions. Without them, these calls stop the worker until they are done, so start enough workers.
 

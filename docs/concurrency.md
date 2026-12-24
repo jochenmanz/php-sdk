@@ -157,7 +157,7 @@ try {
 use Dapr\Bridge\Swoole\HostLoop;
 use Dapr\Concurrency\Concurrent;
 
-\Swoole\Coroutine::set(['hook_flags' => 0]); // see below
+\Swoole\Coroutine::set(['hook_flags' => 0]);
 
 $loop = new HostLoop();
 $loop->install();
@@ -175,8 +175,7 @@ try {
 }
 ```
 
-Keep Swoole's hooks off, because they turn `sleep()`, database queries and file access into functions that must not be used inside a
-closure. [Hosting](hosting.md#in-a-swoole-server) shows a server that receives callbacks.
+[Hosting](hosting.md#in-a-swoole-server) says why Swoole's hooks are off here, and shows a server that receives callbacks.
 
 ### Another event loop
 

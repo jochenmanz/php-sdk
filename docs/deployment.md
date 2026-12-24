@@ -85,7 +85,7 @@ Any server running PHP 8.5 or later works. Keep these Dapr-specific constraints 
   in the pool config: `env[DAPR_HTTP_PORT] = $DAPR_HTTP_PORT`, along with `DAPR_GRPC_PORT`, `DAPR_HTTP_ENDPOINT`,
   `DAPR_GRPC_ENDPOINT`, `DAPR_API_TOKEN`, and `APP_API_TOKEN`.
 - **Long-running workers** (FrankenPHP worker mode, RoadRunner, Swoole). Build `DaprAppHandler` once per worker and
-  reuse it across requests. Swoole needs [two more things](hosting.md#in-a-swoole-server).
+  reuse it across requests. For Swoole, follow [this example](hosting.md#in-a-swoole-server).
 - **Read-only file systems.** Create the [proxy classes of actors](actors.md#generated-proxy-classes) during the build.
 
 ## Workers

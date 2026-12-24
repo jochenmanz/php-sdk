@@ -148,12 +148,6 @@ class ActorConfigTest extends DaprTests
         new ActorConfig(remindersStoragePartitions: 0);
     }
 
-    public function testNonExistentCacheClass(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage("Cache class 'NonExistentCache' does not exist");
-        new ActorConfig(cacheClass: 'NonExistentCache');
-    }
 }
 
 class DuplicateStateActor extends \Dapr\Actors\Actor
@@ -248,12 +242,4 @@ final class VariadicArgumentActor extends \Dapr\Actors\Actor implements Variadic
     }
 
     public function tag(string ...$tags): void {}
-
-    public function testReentrantActorsCannotShareStateFiles(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Reentrant actors cannot use');
-
-        new ActorConfig(reentrantConfig: new \Dapr\Actors\ReentrantConfig(), cacheClass: \Dapr\Actors\Cache\FileCache::class);
-    }
 }

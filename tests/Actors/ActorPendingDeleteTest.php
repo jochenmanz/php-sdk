@@ -6,7 +6,7 @@ namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Tests\Mocks\FileCache;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Tests\DaprTests;
 use DateTimeImmutable;

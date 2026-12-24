@@ -77,7 +77,6 @@ final class LaravelHostedActorTest extends TestCase
 
         $app['config']->set('dapr', [
             'actors' => [['class' => LaravelReminderActor::class, 'type' => 'LaravelReminderAlias']],
-            'actors_config' => ['cache_class' => \Dapr\Actors\Cache\MemoryCache::class],
         ]);
     }
 

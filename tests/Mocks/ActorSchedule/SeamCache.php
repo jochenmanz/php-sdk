@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Mocks\ActorSchedule;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\Internal\Cache\CacheInterface;
 use Dapr\Exceptions\KeyNotFound;
 use Throwable;
 

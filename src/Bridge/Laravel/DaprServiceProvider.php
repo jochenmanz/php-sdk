@@ -6,8 +6,6 @@ namespace Dapr\Bridge\Laravel;
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
@@ -207,8 +205,6 @@ final class DaprServiceProvider extends ServiceProvider
                     $app,
                     'dapr.actors_config.reminders_storage_partitions',
                 ),
-                // @mago-expect analysis:possibly-invalid-argument — a setting, which names a class
-                cacheClass: ProviderSettings::string($app, 'dapr.actors_config.cache_class', MemoryCache::class),
                 keepActive: ProviderSettings::nullableBool($app, 'dapr.actors_config.keep_active') ?? false,
             );
         });
@@ -225,12 +221,6 @@ final class DaprServiceProvider extends ServiceProvider
                 GenerateActorProxies::directory(ProviderSettings::repository($app)),
             ),
         );
-
-        $this->app->bind(CacheInterface::class, static function (Container $app): CacheInterface {
-            $cacheClass = ProviderSettings::string($app, 'dapr.actors_config.cache_class', MemoryCache::class);
-
-            return ProviderSettings::actorCache($app->make($cacheClass));
-        });
     }
 
     private function registerCallbacks(): void

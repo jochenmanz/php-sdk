@@ -7,7 +7,7 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\Internal\Cache\CacheInterface;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Exceptions\TaskCancelled;

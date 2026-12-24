@@ -6,7 +6,6 @@ namespace Dapr\Tests\AppCallback;
 
 use Dapr\Client\DaprClient;
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
@@ -52,7 +51,7 @@ abstract class AppHandlerTestCase extends DaprTests
     {
         $this->sidecar = $this->getHttpClientStack($sidecar);
         $builder = new DaprAppBuilder()
-            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
+            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], keepActive: true))
             ->daprClient(DaprClient::over($this->sidecar->client, reentrancy: $this->context))
             ->logger($this->logger);
         if ($configure !== null) {

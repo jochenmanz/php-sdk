@@ -2,15 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Actors\Cache;
+namespace Dapr\Tests\Mocks;
 
 use Dapr\Actors\ActorReference;
+use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Exceptions\CacheFailure;
 use Dapr\Helpers\Internal\FileWriter;
 use Dapr\Helpers\Internal\JsonHelper;
 
 // @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods — cache operations include filesystem safety checks
-class FileCache extends MemoryCache implements CacheInterface
+class FileCache extends MemoryCache
 {
     private readonly string $cache_file;
 

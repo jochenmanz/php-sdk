@@ -6,7 +6,7 @@ namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Tests\Mocks\FileCache;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedScriptedLogger;

@@ -21,7 +21,7 @@ use Symfony\Component\DependencyInjection\Reference;
 final class ActorDependencyReferences
 {
     /**
-     * @param list<mixed> $classes actor, state or cache classes built by the actor runtime, from untyped config
+     * @param list<mixed> $classes actor or state classes built by the actor runtime, from untyped config
      *
      * @return array<string, Reference> optional references by the class or interface they satisfy
      */

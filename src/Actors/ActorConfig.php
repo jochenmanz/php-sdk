@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\FileCache;
-use Dapr\Actors\Cache\MemoryCache;
+use Dapr\Actors\Internal\Cache\CacheInterface;
+use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Actors\Internal\RemoteApi;
 use Dapr\Helpers\Internal\IntervalHelper;
 use DateInterval;
@@ -19,15 +18,14 @@ class ActorConfig implements \JsonSerializable
     private array $stateTypesCache = [];
     /** @var array<string, class-string<Actor>> */
     private array $actors;
-    /** @var class-string */
-    private string $cacheClass;
+    /** @var class-string<CacheInterface> */
+    private string $cacheClass = MemoryCache::class;
 
     /**
      * @param array<string, class-string<Actor>> $actors Dapr actor type => actor class
      * @param bool $keepActive retains activated actors in memory between turns to avoid reloading state. Enable only
      *                         when a single long-running PHP process serves the app; multiple processes would hold
      *                         divergent copies and overwrite one another's changes.
-     * @param class-string<CacheInterface> $cacheClass
      */
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
@@ -38,10 +36,22 @@ class ActorConfig implements \JsonSerializable
         private ?bool $drainEnabled = null,
         private ?ReentrantConfig $reentrantConfig = null,
         private ?int $remindersStoragePartitions = null,
-        string $cacheClass = MemoryCache::class,
         private bool $keepActive = false,
     ) {
-        $this->actors = $this->validate($actors, $cacheClass);
+        $this->actors = $this->validate($actors);
+    }
+
+    /**
+     * @internal the tests of the actor runtime use a cache that suspends or fails
+     *
+     * @param class-string<CacheInterface> $cacheClass
+     */
+    public function cachedIn(string $cacheClass): static
+    {
+        $config = clone $this;
+        $config->cacheClass = $cacheClass;
+
+        return $config;
     }
 
     /**
@@ -72,7 +82,7 @@ class ActorConfig implements \JsonSerializable
      * @param array<array-key, mixed> $actors
      * @return array<string, class-string<Actor>>
      */
-    private function validate(array $actors, string $cacheClass): array
+    private function validate(array $actors): array
     {
         $validatedActors = [];
         // @mago-expect analysis:mixed-assignment — actor values arrive untyped and are validated before use
@@ -94,16 +104,6 @@ class ActorConfig implements \JsonSerializable
             RemoteApi::forClass($class); // rejects remote interfaces that no call could serve
             $validatedActors[$daprType] = $class;
         }
-
-        if (!class_exists($cacheClass)) {
-            throw new InvalidArgumentException("Cache class '{$cacheClass}' does not exist");
-        }
-        if ($this->reentrantConfig !== null && is_a($cacheClass, FileCache::class, true)) {
-            // A reentrant call in another process may commit first, and the outer turn would then overwrite the
-            // shared cache file with the stale value it read earlier.
-            throw new InvalidArgumentException('Reentrant actors cannot use ' . FileCache::class . '; use MemoryCache');
-        }
-        $this->cacheClass = $cacheClass;
 
         if ($this->remindersStoragePartitions !== null && $this->remindersStoragePartitions < 1) {
             throw new InvalidArgumentException(
@@ -155,6 +155,8 @@ class ActorConfig implements \JsonSerializable
     }
 
     /**
+     * @internal
+     *
      * @return array<string, class-string<ActorState>> paramName → stateClass
      */
     public function getStateTypes(string $className): array
@@ -162,12 +164,15 @@ class ActorConfig implements \JsonSerializable
         return $this->stateTypesCache[$className] ?? [];
     }
 
+    /** @internal */
     public function getActorClass(string $daprType): ?string
     {
         return $this->actors[$daprType] ?? null;
     }
 
     /**
+     * @internal
+     *
      * @return list<string> Dapr actor types
      */
     public function getSupportedActors(): array
@@ -175,32 +180,39 @@ class ActorConfig implements \JsonSerializable
         return array_keys($this->actors);
     }
 
+    /** @internal */
     public function getIdleTimeout(): ?DateInterval
     {
         return $this->idleTimeout;
     }
 
+    /** @internal */
     public function getScanInterval(): ?DateInterval
     {
         return $this->scanInterval;
     }
 
+    /** @internal */
     public function getDrainTimeout(): ?DateInterval
     {
         return $this->drainTimeout;
     }
 
+    /** @internal */
     public function keepsActive(): bool
     {
         return $this->keepActive;
     }
 
+    /** @internal */
     public function drainEnabled(): ?bool
     {
         return $this->drainEnabled;
     }
 
     /**
+     * @internal
+     *
      * @return class-string
      */
     public function getCacheClass(): string

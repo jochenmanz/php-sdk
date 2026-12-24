@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
@@ -112,17 +110,13 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$drainTimeout', null)
         ->arg('$drainEnabled', null)
         ->arg('$reentrantConfig', null)
-        ->arg('$remindersStoragePartitions', null)
-        ->arg('$cacheClass', MemoryCache::class);
+        ->arg('$remindersStoragePartitions', null);
 
     $services->alias(ObjectFactory::class, Psr11ObjectFactory::class);
     $services->set(Psr11ObjectFactory::class);
     $services->set(ActorStateManager::class);
     $services->set(ActorRuntime::class);
     $services->set(ActorProxy::class);
-
-    $services->alias(CacheInterface::class, MemoryCache::class);
-    $services->set(MemoryCache::class);
 
     $services->set(AppCallbacks::class);
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);

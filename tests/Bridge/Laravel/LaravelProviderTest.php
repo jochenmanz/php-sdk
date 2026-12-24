@@ -414,7 +414,6 @@ class LaravelProviderTest extends TestCase
             ['reminders_storage_partitions' => '4'],
             'dapr.actors_config.reminders_storage_partitions',
         ];
-        yield 'integer cache_class' => [['cache_class' => 1], 'dapr.actors_config.cache_class'];
     }
 
     /**

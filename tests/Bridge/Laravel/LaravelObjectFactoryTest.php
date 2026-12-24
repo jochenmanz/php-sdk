@@ -7,7 +7,6 @@ namespace Dapr\Tests\Bridge\Laravel;
 use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Bridge\Laravel\LaravelObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
@@ -99,7 +98,6 @@ class LaravelObjectFactoryTest extends TestCase
     {
         $app = new Application(['dapr' => [
             'actors' => [['class' => ActorClass::class, 'type' => 'TestActor']],
-            'actors_config' => ['cache_class' => MemoryCache::class],
         ]]);
         new DaprServiceProvider($app)->register();
 

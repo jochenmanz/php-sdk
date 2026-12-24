@@ -11,7 +11,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Tests\Mocks\FileCache;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
@@ -160,7 +160,7 @@ final class ActorTurnsTest extends TestCase
 
         $http = new MockTransport(array_fill(0, 8, new Response(204)));
         $logger = new NullLogger();
-        $config = new ActorConfig(['Turn' => TurnActor::class], cacheClass: FileCache::class);
+        $config = new ActorConfig(['Turn' => TurnActor::class])->cachedIn(FileCache::class);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => new ActorHandler($http, new ReentrancyTokenContext()),
             \Psr\Log\LoggerInterface::class => $logger,

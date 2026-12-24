@@ -8,8 +8,8 @@ use Dapr\Client\DaprClient;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\FileCache;
-use Dapr\Actors\Cache\MemoryCache;
+use Dapr\Tests\Mocks\FileCache;
+use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
@@ -152,7 +152,7 @@ final class ActivationFailureTest extends HostedActorTestCase
         $config = new ActorConfig([
             'AliasA' => HostedAliasActor::class,
             'AliasB' => HostedAliasActor::class,
-        ], cacheClass: FileCache::class, keepActive: true);
+        ], keepActive: true)->cachedIn(FileCache::class);
         $actorHandler = $this->getNewActorHandler($stack->client);
         $runtime = new ActorRuntime(
             $config,
@@ -259,7 +259,7 @@ final class ActivationFailureTest extends HostedActorTestCase
     public function testAConfigurationLookupThatFailsIsNotFound(): void
     {
         $logger = new NullLogger();
-        $config = new HostedFailingConfig(['AliasA' => HostedAliasActor::class], cacheClass: FileCache::class);
+        $config = new HostedFailingConfig(['AliasA' => HostedAliasActor::class])->cachedIn(FileCache::class);
         $actorHandler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $actorHandler,
@@ -406,7 +406,7 @@ final class ActivationFailureTest extends HostedActorTestCase
     public function testAWithdrawnAliasCannotInvokeACachedActivation(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
-        $config = new class(['AliasA' => HostedAliasActor::class], cacheClass: MemoryCache::class) extends ActorConfig {
+        $config = new class(['AliasA' => HostedAliasActor::class]) extends ActorConfig {
             public bool $withdrawn = false;
 
             #[\Override]

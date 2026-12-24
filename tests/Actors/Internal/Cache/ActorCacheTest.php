@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Tests\Actors\Cache;
+namespace Dapr\Tests\Actors\Internal\Cache;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Actors\Internal\Cache\CacheInterface;
+use Dapr\Tests\Mocks\FileCache;
 use Dapr\Exceptions\KeyNotFound;
-use Dapr\Actors\Cache\MemoryCache;
+use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Tests\DaprTests;
 
 class ActorCacheTest extends DaprTests {

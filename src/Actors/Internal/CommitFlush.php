@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
-use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\Internal\Cache\CacheInterface;
 use Dapr\Exceptions\TaskCancelled;
 use Psr\Log\LoggerInterface;
 use Throwable;

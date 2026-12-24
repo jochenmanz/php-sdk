@@ -69,12 +69,6 @@ final class ActorConfiguration
         $children->booleanNode('drain_enabled')->defaultNull();
         $children->integerNode('reminders_storage_partitions')->defaultNull()->min(1);
         $children
-            ->scalarNode('cache_class')
-            ->defaultValue('Dapr\Actors\Cache\MemoryCache')
-            ->validate()
-            ->ifTrue(static fn(mixed $class): bool => !is_string($class) || !class_exists($class))
-            ->thenInvalid('Cache class %s does not exist.');
-        $children
             ->booleanNode('keep_active')
             ->defaultFalse()
             ->info('Keep actors in memory between turns; only when a single long-running process serves the app');

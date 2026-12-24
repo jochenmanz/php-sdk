@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\MemoryCache;
+use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;

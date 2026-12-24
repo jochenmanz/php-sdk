@@ -9,7 +9,7 @@ use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Tests\Mocks\FileCache;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
@@ -148,7 +148,7 @@ abstract class HostedActorTestCase extends DaprTests
     }
 
     /**
-     * @param class-string<\Dapr\Actors\Cache\CacheInterface> $cacheClass
+     * @param class-string<\Dapr\Actors\Internal\Cache\CacheInterface> $cacheClass
      * @param array<string, class-string> $actors
      */
     protected function handler(
@@ -161,8 +161,7 @@ abstract class HostedActorTestCase extends DaprTests
         $builder = new DaprAppBuilder()
             ->actorConfig(
                 new ActorConfig(
-                    $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
-                    cacheClass: $cacheClass, keepActive: true),
+                    $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true)->cachedIn($cacheClass),
             )
             ->daprClient(DaprClient::over($stack->client));
         if ($logger !== null) {
@@ -174,7 +173,7 @@ abstract class HostedActorTestCase extends DaprTests
 
     /**
      * @param array<string, class-string>|null $actors
-     * @param class-string<\Dapr\Actors\Cache\CacheInterface> $cacheClass
+     * @param class-string<\Dapr\Actors\Internal\Cache\CacheInterface> $cacheClass
      */
     protected function runtime(
         MockedHttpClientContainer $stack,
@@ -186,8 +185,7 @@ abstract class HostedActorTestCase extends DaprTests
         bool $cloneInstances = false,
     ): ActorRuntime {
         $config = new ActorConfig(
-            $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
-            cacheClass: $cacheClass, keepActive: true);
+            $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true)->cachedIn($cacheClass);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             LoggerInterface::class => $logger,
@@ -215,7 +213,7 @@ abstract class HostedActorTestCase extends DaprTests
         LoggerInterface $logger = new NullLogger(),
         bool $collisionInstances = false,
     ): array {
-        $config = new ActorConfig($actors, cacheClass: FileCache::class, keepActive: true);
+        $config = new ActorConfig($actors, keepActive: true)->cachedIn(FileCache::class);
         $actorHandler = $this->getNewActorHandler($stack->client);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $actorHandler,

@@ -11,7 +11,7 @@ use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Tests\Mocks\FileCache;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
@@ -374,9 +374,8 @@ class ActorLifecycleTest extends DaprTests
         $logger = new NullLogger();
         $config = new ActorConfig(
             ['Lifecycle' => LifecycleActor::class],
-            cacheClass: FileCache::class,
             keepActive: true,
-        );
+        )->cachedIn(FileCache::class);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             \Psr\Log\LoggerInterface::class => $logger,

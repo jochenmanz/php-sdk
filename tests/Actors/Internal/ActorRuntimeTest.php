@@ -51,7 +51,7 @@ final class ActorRuntimeTest extends DaprTests
     public function tearDown(): void
     {
         foreach ($this->ownedActorIds as $id) {
-            $cache = new \Dapr\Actors\Cache\FileCache(new ActorReference($id, 'TestActor'), 'cleanup');
+            $cache = new \Dapr\Tests\Mocks\FileCache(new ActorReference($id, 'TestActor'), 'cleanup');
             $cache->clearActor('TestActor', $id);
         }
         parent::tearDown();

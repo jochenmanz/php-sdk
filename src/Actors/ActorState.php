@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Internal\ActorStatePhase;
+use Dapr\Actors\Internal\Cache\CacheInterface;
 use Dapr\Actors\Internal\CommitFlush;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Concurrency\Internal\Scheduler;

@@ -9,7 +9,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Timer;
@@ -385,7 +384,6 @@ class SymfonyActorWiringTest extends TestCase
         $bundle->build($builder);
         $builder->loadFromExtension('dapr', [
             'actors' => $actors,
-            'actors_config' => ['cache_class' => MemoryCache::class],
         ]);
         $builder->register(LoggerInterface::class, NullLogger::class);
 

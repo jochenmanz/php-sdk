@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\AppCallback;
 
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\Reminder;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Handlers\ActorHandler;
@@ -95,7 +94,7 @@ final class ActorCallbackTest extends AppHandlerTestCase
         $config = new class ([
             'CallbackActor' => CallbackActor::class,
             'DecoratedCallbackActor' => DecoratedCallbackActor::class,
-        ], cacheClass: MemoryCache::class, keepActive: true) extends ActorConfig {
+        ], keepActive: true) extends ActorConfig {
             public bool $remapped = false;
 
             #[\Override]

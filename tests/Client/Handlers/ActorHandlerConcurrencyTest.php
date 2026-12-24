@@ -11,7 +11,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\ActorStateManager;
-use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
@@ -329,7 +328,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
             'Ping' => PingActor::class,
             'Activating' => ActivatingActor::class,
             'Stateful' => StatefulActor::class,
-        ], cacheClass: MemoryCache::class);
+        ]);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->handler,
             \Psr\Log\LoggerInterface::class => $logger,

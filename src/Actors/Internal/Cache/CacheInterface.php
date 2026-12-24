@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Actors\Cache;
+namespace Dapr\Actors\Internal\Cache;
 
 use Dapr\Actors\ActorReference;
 
+/**
+ * @internal
+ */
 interface CacheInterface
 {
     public function __construct(ActorReference $reference, string $stateName);

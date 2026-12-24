@@ -87,7 +87,7 @@ final readonly class WorkflowInstance
      */
     public function raiseEvent(string $name, mixed $data = null): self
     {
-        return $this->deliver('eventRaised', ['name' => $name, 'input' => self::payload($data)]);
+        return $this->deliver('eventRaised', ['name' => $name, 'input' => JsonPayload::wrapped($data)]);
     }
 
     public function suspend(): self
@@ -151,15 +151,5 @@ final readonly class WorkflowInstance
         ($this->deliver)(['eventId' => -1, $type => $fields]);
 
         return $this;
-    }
-
-    /**
-     * @return array{value: string}|null
-     */
-    private static function payload(mixed $value): ?array
-    {
-        $json = JsonPayload::encode($value);
-
-        return $json === null ? null : ['value' => $json];
     }
 }

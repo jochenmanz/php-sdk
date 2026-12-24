@@ -126,12 +126,11 @@ final readonly class WorkflowTurn
         foreach ($result->actions as $id => $action) {
             $actions[] = WorkflowActionMapper::map($id, $action);
         }
-        $status = JsonPayload::encode($result->customStatus);
 
         return new WorkItemResult($address->kind, new Codec()->encode($address->kind->message(), [
             ...$address->fields,
             'actions' => $actions,
-            'customStatus' => $status === null ? null : ['value' => $status],
+            'customStatus' => JsonPayload::wrapped($result->customStatus),
             ...$version->toMessage(),
         ]), endsRun: array_any($actions, static fn(array $action): bool => array_key_exists('completeWorkflow', $action)));
     }

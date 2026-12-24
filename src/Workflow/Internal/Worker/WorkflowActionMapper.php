@@ -64,14 +64,14 @@ final class WorkflowActionMapper
             ...match (true) {
                 $action instanceof ScheduleTask => ['scheduleTask' => [
                     'name' => $action->name,
-                    'input' => self::payload($action->input),
+                    'input' => JsonPayload::wrapped($action->input),
                     'taskExecutionId' => $action->taskExecutionId,
                     'historyPropagationScope' => self::scope($action->propagation),
                 ]],
                 $action instanceof CreateChildWorkflow => ['createChildWorkflow' => [
                     'instanceId' => $action->instanceId,
                     'name' => $action->name,
-                    'input' => self::payload($action->input),
+                    'input' => JsonPayload::wrapped($action->input),
                     'retryParentInstanceInfo' => $action->retryParentInstanceId === null
                         ? null
                         : ['instanceID' => $action->retryParentInstanceId],
@@ -80,7 +80,7 @@ final class WorkflowActionMapper
                 $action instanceof StartIndependentWorkflow => ['createDetachedWorkflow' => [
                     'instanceId' => $action->instanceId,
                     'name' => $action->name,
-                    'input' => self::payload($action->input),
+                    'input' => JsonPayload::wrapped($action->input),
                     'scheduledStartTimestamp' => $action->startAt === null
                         ? null
                         : self::timestamp($action->startAt, 'u', 1000),
@@ -159,7 +159,7 @@ final class WorkflowActionMapper
             'eventId' => -1,
             'timestamp' => $event->timestamp === null ? null : self::timestamp($event->timestamp, 'u', 1000),
             'eventRaised' => $event->data instanceof EventRaised
-                ? ['name' => $event->data->name, 'input' => self::payload($event->data->data)]
+                ? ['name' => $event->data->name, 'input' => JsonPayload::wrapped($event->data->data)]
                 : throw new \LogicException('Only raised events are carried over'),
         ];
     }
@@ -179,16 +179,6 @@ final class WorkflowActionMapper
      */
     private static function ended(int $status, mixed $result): array
     {
-        return ['workflowStatus' => $status, 'result' => self::payload($result)];
-    }
-
-    /**
-     * @return array{value: string}|null
-     */
-    private static function payload(mixed $value): ?array
-    {
-        $json = JsonPayload::encode($value);
-
-        return $json === null ? null : ['value' => $json];
+        return ['workflowStatus' => $status, 'result' => JsonPayload::wrapped($result)];
     }
 }

@@ -126,8 +126,7 @@ final readonly class LocalExecutor implements WorkItemExecutor, RemembersHistory
     private function activity(ActivityContext $context): array
     {
         $activity = $this->handlers->activity($context->getActivityName());
-        $result = JsonPayload::encode($activity($context, $context->getInput()));
 
-        return ['result' => $result === null ? null : ['value' => $result]];
+        return ['result' => JsonPayload::wrapped($activity($context, $context->getInput()))];
     }
 }

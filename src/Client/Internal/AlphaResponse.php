@@ -5,17 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Client\Internal;
 
 use Dapr\Exceptions\MalformedResponse;
-use Psr\Http\Message\ResponseInterface;
 
 /** @internal JSON boundary for the alpha search and vector APIs. */
 final class AlphaResponse
 {
-    /** @return array<array-key, mixed> */
-    public static function decode(ResponseInterface $response): array
-    {
-        return ResponseJson::decode($response, 'a JSON object');
-    }
-
     /** @param array<array-key, mixed> $value */
     public static function string(array $value, string $key, string $default = ''): string
     {

@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Dapr\Tests;
 
 use Dapr\Tests\Mocks\MockTransport;
+use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use PHPUnit\Framework\TestCase;
@@ -42,7 +42,7 @@ abstract class DaprTests extends TestCase
 
     protected function getNewActorHandler(SidecarTransport $httpClient): ActorHandler
     {
-        return new ActorHandler($httpClient, new ReentrancyTokenContext());
+        return DaprClient::over($httpClient)->actor;
     }
 
     protected function getNewStateHandler(SidecarTransport $httpClient): StateHandler

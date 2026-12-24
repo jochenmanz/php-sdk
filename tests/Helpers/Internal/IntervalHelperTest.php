@@ -6,7 +6,7 @@ namespace Dapr\Tests\Helpers\Internal;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
-use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\DaprClient;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Tests\Mocks\MockTransport;
 use DateInterval;
@@ -109,13 +109,13 @@ class IntervalHelperTest extends TestCase
 
     private function register(MockTransport $transport, DateInterval $dueTime): void
     {
-        new ActorHandler($transport)->createReminder(new ActorReference('i', 'T'), new Reminder('r', $dueTime));
+        DaprClient::over($transport)->actor->createReminder(new ActorReference('i', 'T'), new Reminder('r', $dueTime));
     }
 
     private function read(string $period): ?Reminder
     {
         $transport = new MockTransport([new Response(200, body: json_encode(['period' => $period]))]);
 
-        return new ActorHandler($transport)->getReminder(new ActorReference('i', 'T'), 'r');
+        return DaprClient::over($transport)->actor->getReminder(new ActorReference('i', 'T'), 'r');
     }
 }

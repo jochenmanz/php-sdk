@@ -10,6 +10,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
+use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
@@ -186,7 +187,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
         $this->sidecar = new VirtualSidecar($latency, $failing, answers: $answers);
         Scheduler::get()->attach($this->sidecar);
         $this->tokens = new ReentrancyTokenContext();
-        $this->handler = new ActorHandler($this->sidecar, $this->tokens);
+        $this->handler = DaprClient::over($this->sidecar, reentrancy: $this->tokens)->actor;
         $logger = new NullLogger();
         $config = new ActorConfig([
             'Ping' => PingActor::class,

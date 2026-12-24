@@ -164,6 +164,7 @@ ticket up in any way leaves the key usable: vacant, or open to the remaining Tur
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
 | vacant | `admitTurn()` | | Activating | |
+| vacant | deactivate an instance whose Activation has ended | | vacant | nothing |
 | Activating | instance bound | | Activating | an instance held elsewhere is refused |
 | Activating | succeed | bound | Active, one Turn | |
 | Activating | fail | | vacant | |

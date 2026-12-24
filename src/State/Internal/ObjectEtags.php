@@ -15,7 +15,7 @@ use Dapr\Exceptions\IllegalStateTransition;
 final readonly class ObjectEtags
 {
     /**
-     * @param array<string, int|string|null> $etags
+     * @param array<string, string|null> $etags by property name
      * @param string $prefix key prefix the ETags were loaded under (ETags apply only to those keys)
      */
     public function __construct(
@@ -36,7 +36,7 @@ final readonly class ObjectEtags
 
     public function spend(): self
     {
-        if (!array_any($this->etags, static fn(int|string|null $etag): bool => $etag !== null && $etag !== '')) {
+        if (!array_any($this->etags, static fn(?string $etag): bool => $etag !== null && $etag !== '')) {
             return $this;
         }
 

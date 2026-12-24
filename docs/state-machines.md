@@ -104,43 +104,14 @@ Retries: only idempotent calls (`IdempotentRetry`). Once an attempt may have bee
 
 ## State
 
-### Transactional state
-
-`State\TransactionalState` stages property writes for one State transaction (`TransactionPhase`).
-
-Invariants: a write after `begin()` is staged or refused, never lost; nothing is staged while the object is loaded or committed; a failed
-`begin()` or `commit()` restores what was there.
-
-| From | Trigger | Guard | To | Effect |
-| --- | --- | --- | --- | --- |
-| New | `begin()` | nothing written yet | Loading | the properties become virtual |
-| New | `begin()` | written before | New | `IllegalStateTransition` |
-| Open, Committed | `begin()` | | Loading | staged changes are dropped once the load succeeds |
-| Loading | the store answers | values fit the types | Hydrating | |
-| Hydrating | all values applied | | Open | empty transaction, new ETags |
-| Loading, Hydrating | a failure or cancellation | | the phase before `begin()` | values and staged changes as before |
-| Open | write, `unset()` | declared property | Open | staged |
-| Open | `commit()` | | Committing | |
-| Committing | the Sidecar confirms, or nothing was staged | | Committed | the ETags are spent if an operation carried one |
-| Committing | a failure or cancellation | | Open | staged changes stay for another `commit()` |
-
-Not allowed: a write is refused with `IllegalStateTransition` while the state is Loading, Committing or Committed. Before the first `begin()` a property is plain PHP, so a write is accepted, and `begin()` then throws
-`IllegalStateTransition`; after a failed first `begin()` the write itself does. `IllegalStateTransition` also answers `begin()` while loading or committing, and `saveObject()`/`loadObject()` between `begin()` and the end of `commit()`.
-Reads are allowed in every phase: while loading they show the
-values from before, and a property whose delete is staged reads as its declared default (without one,
-a property that cannot be null ends in PHP's `TypeError`).
-
-In between: both `begin()` and `commit()` suspend. After a lost answer to `commit()` the store may have the values; the
-next `commit()` then ends in `EtagConflict` if an operation carries an ETag, and writes the same values again otherwise.
-
 ### ETags of an object
 
-`State\Internal\ObjectEtags`, per object in `StateObjects`: none → loaded (fresh) → spent.
+`State\Internal\ObjectEtags`, per object in `State\StateManager`: none → loaded (fresh) → spent.
 
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
-| any | `loadObject()`, `begin()` | | fresh | remembers the key prefix |
-| fresh | a write succeeds | same prefix, some ETag was loaded; for a transaction, an operation carried one | spent | |
+| any | `loadObject()` | | fresh | remembers the key prefix |
+| fresh | a write succeeds | same prefix, some ETag was loaded | spent | |
 | fresh | a write fails | | fresh | |
 | spent | a write with ETags | | spent | `IllegalStateTransition`, nothing is sent |
 | spent | an explicit last-write save, or a save under another prefix | | spent | sent without ETags |
@@ -470,9 +441,8 @@ classes shows it.
 | 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | fixed |
 | 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | fixed |
 | 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | fixed |
-| 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | fixed, except for a property that has no default and cannot be null: reading it after `unset()` still ends in a `TypeError` |
-| 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | fixed |
-| 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | fixed |
+| 5 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | fixed |
+| 6 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | fixed |
 
 ### Latent
 
@@ -481,8 +451,6 @@ classes shows it.
 - A stop signal that arrives between the last look at it and the end of the last worker is forgotten. It asks for a stop
   of the workers, and these have ended.
 
-- `begin()` of a `TransactionalState` with a hooked property fails, because PHP cannot unset it, and leaves the object
-  hydrating. Such a class has never worked.
 - The `taskId` of an event wait stays -1 when its timer is armed later. The SDK does not read it.
 
 ### Not confirmed
@@ -493,6 +461,5 @@ classes shows it.
 ### How this was checked
 
 Random sequences against the real classes: 16,000 trees of Groups, 10,000 sequences of frames and calls on an HTTP/2
-connection, 2,000 runs of topic and actor workers with stops, drains and lost connections, 8,000 runs of two Tasks on one
-Transactional state. `tests/Actors/Internal/*ScheduleTest.php` explore the interleavings of turns on one
+connection, 2,000 runs of topic and actor workers with stops, drains and lost connections. `tests/Actors/Internal/*ScheduleTest.php` explore the interleavings of turns on one
 actor on every test run.

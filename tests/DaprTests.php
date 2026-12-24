@@ -13,15 +13,11 @@ use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
-use DI\Container;
-use DI\ContainerBuilder;
 use PHPUnit\Framework\TestCase;
 use WeakMap;
 
 abstract class DaprTests extends TestCase
 {
-    private ?Container $container = null;
-
     public function assertRequestMethod(string $expectedMethod, \GuzzleHttp\Psr7\Request $request): void
     {
         $this->assertSame($expectedMethod, $request->getMethod());
@@ -118,35 +114,5 @@ abstract class DaprTests extends TestCase
     protected function getNewMetadataHandler(SidecarTransport $httpClient): MetadataHandler
     {
         return new MetadataHandler($httpClient);
-    }
-
-    /**
-     * @template T
-     * @param class-string<T> $id
-     * @return T
-     */
-    protected function resolve(string $id): mixed
-    {
-        return $this->container()->get($id);
-    }
-
-    /**
-     * @template T
-     * @param class-string<T> $id
-     * @return T
-     */
-    protected function make(string $id, array $parameters = []): mixed
-    {
-        return $this->container()->make($id, $parameters);
-    }
-
-    protected function setOverride(string $id, mixed $definition): void
-    {
-        $this->container()->set($id, $definition);
-    }
-
-    private function container(): Container
-    {
-        return $this->container ??= new ContainerBuilder()->addDefinitions(__DIR__ . '/config.php')->build();
     }
 }

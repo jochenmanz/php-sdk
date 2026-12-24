@@ -47,7 +47,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   is kept in a `FiberLocal` (as in `ReentrancyTokenContext`). Wait inside a
   handler with `Concurrent::delay()`, never `usleep()`; a `catch` around a suspending call should name `DaprException`,
   never `\Throwable` or `DaprThrowable`, so `TaskCancelled` propagates. A class that checks state, suspends on a call,
-  and then acts (the lock store, the cache pool, `TransactionalState`, `ActorStates`) must treat the suspension as an
+  and then acts (the lock store, the cache pool, `ActorStates`) must treat the suspension as an
   interleaving point. Caller code (hydration into `$as`, callbacks) runs in the calling task, never inside a promise
   callback. Entry points that pass a stream to or from the caller (`getStream()`, `encryptStream()`,
   PSR-7 bodies) wait synchronously instead. A PHP property hook must not wait: PHP holds its recursion guard while the
@@ -56,7 +56,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   Classes in an `Internal` namespace may change, and so may members marked `@internal`; nothing public
   may take or return them. `@experimental` marks what depends on an alpha API of Dapr or on the scheduler; it may change too. Everything else is public API: put a new class into `Internal` unless applications need
   it. When other parts of the SDK need more of a public class than applications do, move that into an internal class and hand
-  it out through one `@internal` method (`Registry::handlers()`, `StateManager::objects()`). Value
+  it out through one `@internal` method (`Registry::handlers()`). Value
   objects are `final`, and `readonly` unless callers change them after construction. A class stays open only as an extension
   point; tests use `FakeSidecar` instead of mocks.
 - **Actor proxies.** `ActorProxy::get()` returns an instance of a class that `Actors\Internal\ProxyClass` generates
@@ -66,8 +66,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 ### Building Blocks
 
-1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState. Both load and save
-   objects through `Internal\StateObjects`, which remembers their ETags
+1. **State Management** (`src/State/`): StateItem, and StateManager, which loads and saves objects and
+   remembers their ETags
 2. **Actors** (`src/Actors/`): the base class `Actor`, ActorProxy, ActorConfig.
    Behind `Internal\ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
    does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits and rolls back.
@@ -120,7 +120,7 @@ between, and lists known deviations: read it before you change one, and update i
 
 The core needs no container. `DaprAppBuilder` wires the handler directly, and handlers, workflows and actors are built through `Dapr\Actors\ObjectFactory` (default `Internal\ConstructorObjectFactory`). The bridges register handlers by service ID instead, through the internal `HandlerResolver`. Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\Internal\LaravelObjectFactory`.
 
-`php-di/php-di` is used only by `Dapr\Bridge\PhpDi` and by `tests/config.php`, which builds the client and its handlers for the tests.
+`php-di/php-di` is used only by `Dapr\Bridge\PhpDi`.
 
 ### Client Handlers
 
@@ -189,8 +189,7 @@ A test that fails under Infection for another reason than the mutant raises the 
 - `tests/` mirrors the folders of `src/`: the tests of `Dapr\Actors` are in `tests/Actors/`, in the namespace
   `Dapr\Tests\Actors`. Tests of the client handlers are in `tests/Client/Handlers/`. A class does not need a test file of its
   own: classes behind a seam are tested through it, as `KeyLedger` through actor callbacks in `TurnScheduleTest`.
-- `DaprTests.php`: Base test class that builds a php-di container from `tests/config.php` and offers HTTP mocking
-  helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
+- `DaprTests.php`: Base test class that offers HTTP mocking helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
 - Tests queue HTTP answers in a `Mocks\MockTransport`, which also keeps the requests
 - A long test class is split by topic (`RetryTest`, `ExternalEventTest`, ...); what several of them need is in an abstract
   `...TestCase` next to them. Classes that only one test file uses may stay in that file, above the test class.

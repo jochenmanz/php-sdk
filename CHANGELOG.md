@@ -113,7 +113,11 @@ See [State](docs/building-blocks.md#state).
 - `StateManager` only loads and saves objects; use `$client->state` for single keys. It throws when a write fails, and refuses to save
   an object twice with the same ETags.
 - `StateItem` is read-only.
-- `TransactionalState::begin()` with a prefix also writes to the keys with the prefix. 1.x only read them.
+
+**Removed**
+
+- `TransactionalState`, because it lost changes inside arrays and objects without an error. Keep the object under one key, or use
+  `$client->state->transaction()` or `StateManager`. The [upgrade guide](UPGRADE-2.0.md#6-state) says when to use which.
 
 ### Actors
 

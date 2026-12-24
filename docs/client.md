@@ -148,7 +148,7 @@ Other exceptions of the SDK are not about a call to the sidecar. Like `DaprExcep
 | --- | --- |
 | `WaitTimedOut` | A workflow did not reach the status in time. It still may. |
 | `MalformedPayload` | A payload does not fit the class in `dataAs()`. |
-| `IllegalStateTransition` | Your code used an object out of order, such as committing a transaction twice, or saving a state object twice without loading it in between. |
+| `IllegalStateTransition` | Your code used an object out of order, such as saving a state object twice without loading it in between. |
 | `ObjectCreationFailed` | The SDK could not build a handler or an actor. The message names the missing dependency. |
 | `TaskCancelled` | The task was cancelled; see [Concurrency](concurrency.md#cancellation). |
 

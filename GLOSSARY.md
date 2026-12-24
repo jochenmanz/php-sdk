@@ -14,7 +14,6 @@ These words carry multiple meanings here. Qualify them whenever context does not
 | --- | --- |
 | handler | **Building-block handler** (app calls sidecar), **Callback handler** (your code for one callback) or **App handler** (serves every callback) |
 | subscription | **Topic subscription** or **Configuration subscription** |
-| transaction | **State transaction** (one request) or **Transactional state** (an object that stages one) |
 | concurrency | **Write concurrency** (ETags) or **Task** concurrency (fibers) |
 | metadata | **Request metadata**, event metadata (headers arriving with a callback), or sidecar metadata (runtime info reported by the sidecar) |
 | binding | **Input binding** or **Output binding** |
@@ -225,11 +224,7 @@ _Avoid_: Queue
 
 **State transaction**:
 Several upserts and deletes sent as one request that the **State store** applies together or not at all.
-_Avoid_: Batch, bulk save (those are not atomic)
-
-**Transactional state**:
-An object whose property writes are staged after it begins and leave as one **State transaction** when it commits.
-_Avoid_: Unit of work, session
+_Avoid_: Plain "transaction", batch, bulk save (those are not atomic)
 
 **Lock lease**:
 A distributed lock held by one owner until it is released or its fixed time runs out. It cannot be extended.

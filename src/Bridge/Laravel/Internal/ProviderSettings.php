@@ -36,17 +36,6 @@ final class ProviderSettings
         return is_array($settings) ? $settings : [];
     }
 
-    /**
-     * @return array<array-key, mixed>
-     */
-    public static function environment(Container $app): array
-    {
-        /** @var mixed $values */
-        $values = self::dapr($app)['environment'] ?? [];
-
-        return is_array($values) ? $values : [];
-    }
-
     public static function nullableBool(Container $app, string $key): ?bool
     {
         // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is checked below.

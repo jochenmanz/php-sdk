@@ -4,16 +4,6 @@ declare(strict_types=1);
 
 // Published configuration reference: https://github.com/jochenmanz/php-sdk/blob/main/docs/hosting.md#laravel
 return [
-    // What the SDK uses if the environment has no such variable. `config:cache` keeps the values of the `.env` file here,
-    // which Laravel does not read afterwards.
-    'environment' => [
-        'APP_API_TOKEN' => env('APP_API_TOKEN'),
-        'DAPR_API_TOKEN' => env('DAPR_API_TOKEN'),
-        'DAPR_HTTP_ENDPOINT' => env('DAPR_HTTP_ENDPOINT'),
-        'DAPR_HTTP_PORT' => env('DAPR_HTTP_PORT'),
-        'DAPR_GRPC_ENDPOINT' => env('DAPR_GRPC_ENDPOINT'),
-        'DAPR_GRPC_PORT' => env('DAPR_GRPC_PORT'),
-    ],
     // Outbound client settings: `timeout` in seconds (null for no limit), `retries` for idempotent calls on missing
     // response or 503, and `log_calls` for debug request logging.
     'client' => [

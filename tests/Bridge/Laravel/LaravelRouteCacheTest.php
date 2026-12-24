@@ -48,13 +48,13 @@ class LaravelRouteCacheTest extends TestCase
     }
 
     /**
-     * Laravel does not read the `.env` file once the configuration is cached. A token from the real environment wins, because
-     * the cache may be older.
+     * Laravel does not read the `.env` file once the configuration is cached. The real environment wins, because the cache
+     * may be older.
      */
-    public function testTheTokenOfTheEnvFileStaysInForceWhenTheConfigurationIsCached(): void
+    public function testTheEnvFileStaysInForceWhenTheConfigurationIsCached(): void
     {
         $env = self::$app . '/.env';
-        file_put_contents($env, "APP_API_TOKEN=from-file\n");
+        file_put_contents($env, "APP_API_TOKEN=from-file\nDAPR_HTTP_ENDPOINT=http://from-file:1\n");
         $requests = json_encode([
             'none' => ['method' => 'GET', 'uri' => '/dapr/config'],
             'file' => ['method' => 'GET', 'uri' => '/dapr/config', 'token' => 'from-file'],
@@ -69,6 +69,10 @@ class LaravelRouteCacheTest extends TestCase
             $this->php(['artisan', 'config:cache']);
             self::assertSame([401, 200, 401], $statuses());
             self::assertSame([401, 401, 200], $statuses(['APP_API_TOKEN' => 'from-environment']));
+
+            $endpoint = fn(array $environment = []): string => json_decode($this->php(['serve.php'], '[]', $environment), true)['sidecar'];
+            self::assertSame('http://from-file:1', $endpoint());
+            self::assertSame('http://localhost:4321', $endpoint(['DAPR_HTTP_PORT' => '4321']));
         } finally {
             $this->php(['artisan', 'config:clear']);
             unlink($env);
@@ -192,7 +196,8 @@ class LaravelRouteCacheTest extends TestCase
                     $response = $kernel->handle($request);
                     $responses[$name] = ['status' => $response->getStatusCode(), 'body' => (string) $response->getContent()];
                 }
-                echo json_encode(['routesAreCached' => $app->routesAreCached(), 'responses' => $responses]);
+                $app->make(Illuminate\Contracts\Http\Kernel::class)->bootstrap();
+                echo json_encode(['sidecar' => Dapr\Client\SidecarConfig::fromEnvironment()->httpEndpoint, 'routesAreCached' => $app->routesAreCached(), 'responses' => $responses]);
                 PHP,
         ];
 

@@ -9,7 +9,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Exceptions\Internal\KeyNotFound;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 
@@ -128,13 +127,8 @@ final class ActorStates
      */
     private function load(array $keys): array
     {
-        return array_merge(...Concurrent::all(...array_map(fn(string $key): Closure => function () use ($key): array {
-            try {
-                return [$key => $this->actors->getState($this->actor, $key)];
-            } catch (KeyNotFound) {
-                return [];
-            }
-        }, $keys)));
+        // In one task, so that the event loop of the host goes on meanwhile.
+        return Concurrent::all(fn(): array => $this->actors->getStates($this->actor, $keys))[0];
     }
 
     /** @param Closure(): void $step */

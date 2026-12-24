@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Cache;
 
 use Dapr\Bridge\Symfony\Cache\Internal\CacheEnvelope;
+use Dapr\Bridge\Symfony\Cache\Internal\PoolVersion;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\State\StateItem;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
@@ -20,8 +21,7 @@ final class DaprCachePool extends AbstractAdapter
 
     private readonly CacheEnvelope $envelope;
 
-    /** Comes before every key; null until it has been read. */
-    private ?string $version = null;
+    private readonly PoolVersion $version;
 
     /**
      * @param ?string $serializationKey signs the entries, which allows objects in them
@@ -34,6 +34,7 @@ final class DaprCachePool extends AbstractAdapter
         ?string $serializationKey = null,
     ) {
         parent::__construct();
+        $this->version = new PoolVersion();
         $this->envelope = new CacheEnvelope($storeName, $prefix, $serializationKey);
     }
 
@@ -69,7 +70,7 @@ final class DaprCachePool extends AbstractAdapter
     {
         $version = bin2hex(random_bytes(6)) . ':';
         $this->state->save($this->storeName, new StateItem($this->prefix . self::VERSION, $version));
-        $this->version = $version;
+        $this->version->value = $version;
 
         return true;
     }
@@ -80,15 +81,15 @@ final class DaprCachePool extends AbstractAdapter
      */
     private function version(): string
     {
-        if ($this->version === null) {
+        if ($this->version->value === null) {
             // @mago-expect analysis:mixed-assignment — stored values have any type
             $stored = $this->state->get($this->storeName, $this->prefix . self::VERSION)->value;
             // Another task may have read it, or cleared the pool, in the meantime.
             // @mago-expect analysis:redundant-null-coalesce — the analyzer does not see the other task
-            $this->version ??= is_string($stored) ? $stored : '';
+            $this->version->value ??= is_string($stored) ? $stored : '';
         }
 
-        return $this->version;
+        return $this->version->value;
     }
 
     /**
@@ -98,7 +99,7 @@ final class DaprCachePool extends AbstractAdapter
     public function reset(): void
     {
         parent::reset();
-        $this->version = null;
+        $this->version->value = null;
     }
 
     #[\Override]

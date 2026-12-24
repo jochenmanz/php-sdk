@@ -379,7 +379,7 @@ framework:
 - `save()` returns `false` for a value that contains more than 100,000 arrays and objects, or that nests them deeper than 128
   levels.
 - `clear()` and `cache:pool:clear cache.prices` empty the pool, together with every other pool on the same `DaprCachePool`. Each
-  process notices with its next request or message. To clear one pool alone, invalidate a tag, or give it a `DaprCachePool` with a
+  process notices with its next request or message, and a command of yours that runs on when it calls `reset()` on the pool. To clear one pool alone, invalidate a tag, or give it a `DaprCachePool` with a
   `$prefix` of its own.
 - Dapr cannot list keys, so a cleared entry is only hidden. It stays in the store until it expires, and without a lifetime for ever.
 - Each request reads one key more than you ask for, which tells whether the pool was cleared.

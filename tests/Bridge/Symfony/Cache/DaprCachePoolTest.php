@@ -208,6 +208,17 @@ final class DaprCachePoolTest extends TestCase
         self::assertSame(6, $this->anotherProcess()->get('price', static fn(): int => 7));
     }
 
+    public function testClearingOnePoolEmptiesTheOthersOnTheSameStoreAtOnce(): void
+    {
+        $prices = new ProxyAdapter($this->pool, 'prices');
+        $products = new ProxyAdapter($this->pool, 'products');
+        $products->get('pen', static fn(): string => 'old');
+
+        self::assertTrue($prices->clear());
+
+        self::assertSame('new', $products->get('pen', static fn(): string => 'new'));
+    }
+
     public function testWhatIsDeletedWhileAnotherTaskReadsIsGone(): void
     {
         $sidecar = new VirtualSidecar(answers: static fn(string $path): ?array => str_ends_with($path, '%3Aversion') ? [200, '"v1:"'] : null);

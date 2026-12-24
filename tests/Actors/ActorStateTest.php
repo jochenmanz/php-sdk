@@ -721,7 +721,6 @@ final class ActorStateTest extends TestCase
         self::assertSame(['count' => '2', 'items' => '["saved"]'], $this->store);
     }
 
-    /** So a class with a large property can be split without touching the stored data. */
     public function testThePropertiesOfAStateAreReadAtTheSameTime(): void
     {
         $this->turn(static fn(Cart $cart): int => $cart->count);
@@ -730,6 +729,7 @@ final class ActorStateTest extends TestCase
         self::assertSame(1, $this->sidecar->now, 'as long as one read');
     }
 
+    /** So a class with a large property can be split without touching the stored data. */
     public function testAnActorLoadsOnlyTheStateItAsksForAndSavesAllOfItTogether(): void
     {
         $this->store = ['history' => '["old"]', 'count' => '1'];

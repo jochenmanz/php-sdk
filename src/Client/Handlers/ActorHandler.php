@@ -97,7 +97,8 @@ final class ActorHandler
      *
      * @return array<string, mixed> without the keys that have no value
      *
-     * @throws DaprException the first error; the other reads are then cancelled
+     * @throws DaprException when a read fails, which cancels the others, or when an answer is not usable, which shows only
+     *                       after all reads
      */
     public function getStates(ActorReference $actor, array $keys): array
     {
@@ -117,7 +118,6 @@ final class ActorHandler
             if ($response->getStatusCode() === 204) {
                 continue;
             }
-            // @mago-expect analysis:mixed-assignment — states have any type
             $values[$keys[$index]] = $response->getStatusCode() === 200
                 ? ResponseJson::value($response, 'a JSON value')
                 : throw DaprException::fromResponse($response);

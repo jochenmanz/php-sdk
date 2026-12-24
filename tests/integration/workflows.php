@@ -30,26 +30,26 @@ return new Registry()
         return 'third time';
     })
     ->activity('TooLarge', static fn(): string => str_repeat('x', 6_000_000))
-    ->workflow('Everything', static function (WorkflowContext $context, array $input): Generator {
+    ->workflow('Everything', static function (WorkflowContext $context, array $input): mixed {
         $context->setCustomStatus('started');
-        $doubled = yield $context->whenAll(array_map(
+        $doubled = $context->whenAll(array_map(
             static fn(int $number) => $context->callActivity('Double', $number),
             $input['numbers'],
-        ));
-        yield $context->createTimer(0.5);
-        $child = yield $context->callChildWorkflow('Child', $doubled[0]);
-        $retried = yield $context->callActivity('Unreliable', retryPolicy: new RetryPolicy(3, 0.1));
-        $event = yield $context->waitForExternalEvent('approved');
+        ))->await();
+        $context->createTimer(0.5)->await();
+        $child = $context->callChildWorkflow('Child', $doubled[0])->await();
+        $retried = $context->callActivity('Unreliable', retryPolicy: new RetryPolicy(3, 0.1))->await();
+        $event = $context->waitForExternalEvent('approved')->await();
 
         return compact('doubled', 'child', 'retried', 'event');
     })
     ->activity('AppId', static fn(): string => (string) getenv('TEST_APP'))
-    ->workflow('AppId', static fn(WorkflowContext $context) => yield $context->callActivity('AppId'))
-    ->workflow('AcrossApps', static function (WorkflowContext $context, string $app): Generator {
+    ->workflow('AppId', static fn(WorkflowContext $context) => $context->callActivity('AppId')->await())
+    ->workflow('AcrossApps', static function (WorkflowContext $context, string $app): mixed {
         return [
-            yield $context->callActivity('AppId'),
-            yield $context->callActivity('AppId', appId: $app),
-            yield $context->callChildWorkflow('AppId', appId: $app),
+            $context->callActivity('AppId')->await(),
+            $context->callActivity('AppId', appId: $app)->await(),
+            $context->callChildWorkflow('AppId', appId: $app)->await(),
             $context->scheduleNewWorkflow('AppId', appId: $app),
         ];
     })
@@ -70,19 +70,19 @@ return new Registry()
         ],
         $context->getPropagatedHistory(),
     ))
-    ->workflow('ReadsHistory', static fn(WorkflowContext $context) => yield $context->callActivity(
+    ->workflow('ReadsHistory', static fn(WorkflowContext $context) => $context->callActivity(
         'ReadHistory',
         propagateHistory: HistoryPropagation::Lineage,
-    ))
-    ->workflow('SharesHistory', static function (WorkflowContext $context, string $app): Generator {
-        yield $context->callActivity('Double', 21);
+    )->await())
+    ->workflow('SharesHistory', static function (WorkflowContext $context, string $app): mixed {
+        $context->callActivity('Double', 21)->await();
 
-        return yield $context->callChildWorkflow(
+        return $context->callChildWorkflow(
             'ReadsHistory',
             appId: $app,
             propagateHistory: HistoryPropagation::Lineage,
-        );
+        )->await();
     })
-    ->workflow('Child', static fn(WorkflowContext $context, int $number) => yield $context->callActivity('Double', $number))
-    ->workflow('Where', static fn(WorkflowContext $context) => yield $context->callActivity('Where'))
-    ->workflow('TooLarge', static fn(WorkflowContext $context) => yield $context->callActivity('TooLarge'));
+    ->workflow('Child', static fn(WorkflowContext $context, int $number) => $context->callActivity('Double', $number)->await())
+    ->workflow('Where', static fn(WorkflowContext $context) => $context->callActivity('Where')->await())
+    ->workflow('TooLarge', static fn(WorkflowContext $context) => $context->callActivity('TooLarge')->await());

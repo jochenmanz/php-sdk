@@ -22,11 +22,11 @@ final class WorkflowTurnTest extends TestCase
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx) {
             try {
-                yield $ctx->callActivity('A');
-                yield $ctx->callActivity('B');
+                $ctx->callActivity('A')->await();
+                $ctx->callActivity('B')->await();
             } finally {
                 $ctx->setCustomStatus('cleanup');
-                yield $ctx->callActivity('Cleanup');
+                $ctx->callActivity('Cleanup')->await();
             }
         });
         $first = $h->turn();
@@ -43,10 +43,10 @@ final class WorkflowTurnTest extends TestCase
         $h = new ReplayHarness(static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen) {
             $a = $ctx->callActivity('A');
             $b = $ctx->callActivity('B');
-            yield $a;
-            yield $b;
+            $a->await();
+            $b->await();
             $seen[] = $ctx->isReplaying();
-            yield $ctx->createTimer(60);
+            $ctx->createTimer(60)->await();
         });
         $h->turn();
         $h->turn([ReplayHarness::completed(2)]);
@@ -58,10 +58,10 @@ final class WorkflowTurnTest extends TestCase
     public function testLaterHistoryWithAnEarlierTimestampKeepsTheLatestTimeAndAdvancesReplay(): void
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen) {
-            yield $ctx->callActivity('A');
-            yield $ctx->callActivity('B');
+            $ctx->callActivity('A')->await();
+            $ctx->callActivity('B')->await();
             $seen[] = $ctx->isReplaying();
-            yield $ctx->createTimer(1);
+            $ctx->createTimer(1)->await();
         });
         $h->turn([], '2026-01-01T00:00:00Z');
         $h->turn([ReplayHarness::completed(1)], '2026-01-01T00:02:00Z');
@@ -76,7 +76,7 @@ final class WorkflowTurnTest extends TestCase
             $a = $ctx->waitForExternalEvent('go', 10);
             $b = $ctx->waitForExternalEvent('GO', 30);
             try {
-                yield $ctx->whenAll([$ctx->whenAll([$b]), $a]);
+                $ctx->whenAll([$ctx->whenAll([$b]), $a])->await();
             } catch (ExternalEventTimeoutException) {
                 return 'expired';
             }
@@ -96,8 +96,8 @@ final class WorkflowTurnTest extends TestCase
         $h = new ReplayHarness(static function (WorkflowContext $ctx) use ($timeout) {
             $a = $ctx->waitForExternalEvent('go', 10);
             $b = $ctx->waitForExternalEvent('GO', $timeout);
-            yield $ctx->whenAll([$b, $a]);
-            yield $ctx->callActivity('Next');
+            $ctx->whenAll([$b, $a])->await();
+            $ctx->callActivity('Next')->await();
         });
         $turn = $h->turn([ReplayHarness::eventRaised('go'), ReplayHarness::eventRaised('go')]);
         self::assertSame([1], array_keys($turn->actions));
@@ -109,10 +109,10 @@ final class WorkflowTurnTest extends TestCase
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx) {
             $first = $ctx->waitForExternalEvent('go');
-            yield $ctx->callActivity('Prepare');
+            $ctx->callActivity('Prepare')->await();
             $second = $ctx->waitForExternalEvent('go', 10);
-            yield $ctx->whenAll([$second, $first]);
-            yield $ctx->callActivity('Next');
+            $ctx->whenAll([$second, $first])->await();
+            $ctx->callActivity('Next')->await();
         });
         $h->turn();
         $turn = $h->turn([ReplayHarness::eventRaised('go'), ReplayHarness::eventRaised('go'), ReplayHarness::completed(1)]);
@@ -125,14 +125,14 @@ final class WorkflowTurnTest extends TestCase
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx) {
             $first = $ctx->waitForExternalEvent('go', 5);
-            yield $ctx->callActivity('Prepare');
+            $ctx->callActivity('Prepare')->await();
             $second = $ctx->waitForExternalEvent('go', 10);
             try {
-                yield $first;
+                $first->await();
             } catch (ExternalEventTimeoutException) {
                 $third = $ctx->waitForExternalEvent('go');
                 $fourth = $ctx->waitForExternalEvent('go');
-                yield $ctx->whenAll([$third, $fourth, $second]);
+                $ctx->whenAll([$third, $fourth, $second])->await();
             }
         });
         $h->turn();
@@ -152,7 +152,7 @@ final class WorkflowTurnTest extends TestCase
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx) {
             try {
-                yield $ctx->callActivity('A');
+                $ctx->callActivity('A')->await();
             } finally {
                 throw new RuntimeException('cleanup failed');
             }
@@ -167,7 +167,7 @@ final class WorkflowTurnTest extends TestCase
         $name = 'a';
         $h = new ReplayHarness(static function (WorkflowContext $ctx) use (&$name) {
             try {
-                yield $ctx->callActivity($name);
+                $ctx->callActivity($name)->await();
             } catch (Throwable) {
                 return 'success';
             }
@@ -183,7 +183,7 @@ final class WorkflowTurnTest extends TestCase
         $name = 'a';
         $h = new ReplayHarness(static function (WorkflowContext $ctx) use (&$name) {
             try {
-                yield $ctx->callActivity($name);
+                $ctx->callActivity($name)->await();
             } catch (Throwable $failure) {
                 throw new DomainException('The order failed', previous: $failure);
             }
@@ -200,7 +200,7 @@ final class WorkflowTurnTest extends TestCase
         $removed = false;
         $h = new ReplayHarness(static function (WorkflowContext $ctx) use (&$removed) {
             if (!$removed) {
-                yield $ctx->callActivity('A');
+                $ctx->callActivity('A')->await();
             }
         });
         $h->turn();
@@ -213,7 +213,7 @@ final class WorkflowTurnTest extends TestCase
     {
         foreach ([INF, NAN, 1e20, 253402300800] as $delay) {
             try {
-                new ReplayHarness(static fn(WorkflowContext $ctx) => yield $ctx->createTimer($delay))->turn();
+                new ReplayHarness(static fn(WorkflowContext $ctx) => $ctx->createTimer($delay)->await())->turn();
                 self::fail('Invalid delay accepted');
             } catch (InvalidArgumentException $expected) {
                 self::assertStringContainsString('timer', $expected->getMessage());

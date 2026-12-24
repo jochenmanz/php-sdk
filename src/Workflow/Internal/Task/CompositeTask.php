@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Task;
 
+use Dapr\Workflow\Internal\Replay\WorkflowFiber;
 use Dapr\Workflow\TaskKind;
 
 /**
  * A task that resolves from other tasks (whenAll, whenAny). It schedules nothing and takes no
  * sequence ID.
  *
- * The executor calls evaluate() after each history resolution inside the yielded tree. The
+ * The executor calls evaluate() after each history resolution inside the awaited tree. The
  * cursor is the history position reached so far: a child counts once it is resolved at or before
  * it, so a child that resolved earlier on its own is still ordered correctly against the rest.
  *
@@ -60,6 +61,15 @@ abstract class CompositeTask extends ResolvableTask
     public function getChildren(): array
     {
         return $this->children;
+    }
+
+    #[\Override]
+    public function belongsTo(WorkflowFiber $fiber): bool
+    {
+        return (
+            parent::belongsTo($fiber)
+            && array_all($this->children, static fn(ResolvableTask $child): bool => $child->belongsTo($fiber))
+        );
     }
 
     /**

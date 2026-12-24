@@ -9,7 +9,7 @@ use Dapr\Workflow\TaskKind;
 /**
  * Resolves to the child Task that resolved first in history order, whether it succeeded or failed.
  * It never throws a child's failure: the caller reads it with `$winner->getResult()`. The other
- * children stay pending and can be yielded later.
+ * children stay pending and can be awaited later.
  *
  * @internal
  */

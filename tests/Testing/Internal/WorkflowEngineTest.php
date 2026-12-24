@@ -12,7 +12,6 @@ use Dapr\Testing\Internal\WorkflowEngine;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowContext;
 use DateTimeImmutable;
-use Generator;
 use LogicException;
 use PHPUnit\Framework\TestCase;
 
@@ -24,9 +23,9 @@ final class WorkflowEngineTest extends TestCase
     public function testALongLoopWithoutContinueAsNewIsReportedAfter250Turns(): void
     {
         $clock = new TestClock(new DateTimeImmutable('2026-01-01T00:00:00Z'));
-        $app = new TestedApp(new Registry()->workflow('W', static function (WorkflowContext $context): Generator {
+        $app = new TestedApp(new Registry()->workflow('W', static function (WorkflowContext $context): void {
             while (true) {
-                yield $context->createTimer(60);
+                $context->createTimer(60)->await();
             }
         }));
         $workflows = new TestedWorkflows($clock);

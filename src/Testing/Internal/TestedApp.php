@@ -6,6 +6,7 @@ namespace Dapr\Testing\Internal;
 
 use Closure;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Workflow\Internal\Replay\WorkflowFunction;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Registry;
 use LogicException;
@@ -45,6 +46,7 @@ final class TestedApp
 
     public function fakeWorkflow(string $name, Closure $workflow): void
     {
+        WorkflowFunction::assertNoGenerator($name, $workflow);
         $this->fakeWorkflows[$name] = $this->failedAssertion->watch($workflow);
     }
 

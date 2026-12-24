@@ -17,7 +17,6 @@ use Dapr\Workflow\PropagatedHistory;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\WorkflowContext;
-use Generator;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -30,9 +29,9 @@ class HistoryPropagationTest extends TestCase
 {
     public function testAnActivityReadsTheResultsOfItsWorkflow(): void
     {
-        $seen = self::shared(static function (WorkflowContext $ctx): Generator {
-            yield $ctx->callActivity('Validate', ['id' => 7]);
-            yield $ctx->callActivity('Read', propagateHistory: HistoryPropagation::OwnHistory);
+        $seen = self::shared(static function (WorkflowContext $ctx): void {
+            $ctx->callActivity('Validate', ['id' => 7])->await();
+            $ctx->callActivity('Read', propagateHistory: HistoryPropagation::OwnHistory)->await();
         });
 
         self::assertSame(['Order'], array_column($seen, 'workflowName'));
@@ -44,15 +43,15 @@ class HistoryPropagationTest extends TestCase
 
     public function testNothingIsSharedUnlessTheWorkflowSaysSo(): void
     {
-        self::assertSame([], self::shared(static fn(WorkflowContext $ctx) => yield $ctx->callActivity('Read')));
+        self::assertSame([], self::shared(static fn(WorkflowContext $ctx) => $ctx->callActivity('Read')->await()));
     }
 
     public function testLineageIncludesTheCallersOfTheWorkflow(): void
     {
         $names = static fn(HistoryPropagation $scope): array => array_column(self::shared(
-            static function (WorkflowContext $ctx) use ($scope): Generator {
-                yield $ctx->callActivity('Validate');
-                yield $ctx->callChildWorkflow('Payment', $scope->name, propagateHistory: HistoryPropagation::OwnHistory);
+            static function (WorkflowContext $ctx) use ($scope): void {
+                $ctx->callActivity('Validate')->await();
+                $ctx->callChildWorkflow('Payment', $scope->name, propagateHistory: HistoryPropagation::OwnHistory)->await();
             },
         ), 'workflowName');
 
@@ -62,16 +61,16 @@ class HistoryPropagationTest extends TestCase
 
     public function testAChildWorkflowDecidesByTheHistoryOfItsParent(): void
     {
-        $registry = self::registry()->workflow('Ship', static function (WorkflowContext $ctx): Generator {
-            yield $ctx->createTimer(1); // the history is there on every turn
+        $registry = self::registry()->workflow('Ship', static function (WorkflowContext $ctx): mixed {
+            $ctx->createTimer(1)->await(); // the history is there on every turn
             [$order] = $ctx->getPropagatedHistory();
 
             return $order->completionOf('Validate')?->getResult()['valid'] ?? false;
         });
-        $registry->workflow('Order', static function (WorkflowContext $ctx): Generator {
-            yield $ctx->callActivity('Validate');
+        $registry->workflow('Order', static function (WorkflowContext $ctx): mixed {
+            $ctx->callActivity('Validate')->await();
 
-            return yield $ctx->callChildWorkflow('Ship', propagateHistory: HistoryPropagation::OwnHistory);
+            return $ctx->callChildWorkflow('Ship', propagateHistory: HistoryPropagation::OwnHistory)->await();
         });
 
         self::assertTrue(new WorkflowTester($registry)->start('Order')->finish()->output());
@@ -91,11 +90,11 @@ class HistoryPropagationTest extends TestCase
 
             return array_column($ctx->getPropagatedHistory(), 'workflowName');
         });
-        $registry->workflow('Order', static fn(WorkflowContext $ctx) => yield $ctx->callChildWorkflow(
+        $registry->workflow('Order', static fn(WorkflowContext $ctx) => $ctx->callChildWorkflow(
             'Loop',
             1,
             propagateHistory: $scope,
-        ));
+        )->await());
 
         self::assertSame($expected, new WorkflowTester($registry)->start('Order')->finish()->output());
     }
@@ -103,9 +102,9 @@ class HistoryPropagationTest extends TestCase
     public function testTheStepsOfTheCallerHaveTheirInputsTimesAndResults(): void
     {
         $now = new \DateTimeImmutable('2026-01-01T00:00:00Z');
-        [$order] = self::shared(static function (WorkflowContext $ctx): Generator {
-            yield $ctx->callChildWorkflow('Double', 21);
-            yield $ctx->callActivity('Read', propagateHistory: HistoryPropagation::OwnHistory);
+        [$order] = self::shared(static function (WorkflowContext $ctx): void {
+            $ctx->callChildWorkflow('Double', 21)->await();
+            $ctx->callActivity('Read', propagateHistory: HistoryPropagation::OwnHistory)->await();
         }, $now);
 
         self::assertSame(42, $order->completionOf('Double')?->getResult());
@@ -139,12 +138,12 @@ class HistoryPropagationTest extends TestCase
 
     public function testOnlyTheLastCallCounts(): void
     {
-        [$order] = self::shared(static function (WorkflowContext $ctx): Generator {
-            yield $ctx->callActivity('Validate');
+        [$order] = self::shared(static function (WorkflowContext $ctx): void {
+            $ctx->callActivity('Validate')->await();
             try {
-                yield $ctx->callActivity('Validate', 'invalid');
+                $ctx->callActivity('Validate', 'invalid')->await();
             } catch (\Dapr\Workflow\TaskFailedException) {
-                yield $ctx->callActivity('Read', propagateHistory: HistoryPropagation::OwnHistory);
+                $ctx->callActivity('Read', propagateHistory: HistoryPropagation::OwnHistory)->await();
             }
         });
 
@@ -153,10 +152,10 @@ class HistoryPropagationTest extends TestCase
 
     public function testEveryAttemptGetsTheHistory(): void
     {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx): Generator {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
             $policy = new RetryPolicy(2, 1);
-            yield $ctx->callActivity('A', retryPolicy: $policy, propagateHistory: HistoryPropagation::Lineage);
-            yield $ctx->callChildWorkflow('C', retryPolicy: $policy, propagateHistory: HistoryPropagation::OwnHistory);
+            $ctx->callActivity('A', retryPolicy: $policy, propagateHistory: HistoryPropagation::Lineage)->await();
+            $ctx->callChildWorkflow('C', retryPolicy: $policy, propagateHistory: HistoryPropagation::OwnHistory)->await();
         });
         $scopes = [];
         foreach ([
@@ -207,9 +206,9 @@ class HistoryPropagationTest extends TestCase
                 ? throw new RuntimeException('invalid')
                 : ['valid' => true])
             ->workflow('Double', static fn(WorkflowContext $ctx, int $number): int => $number * 2)
-            ->workflow('Payment', static fn(WorkflowContext $ctx, string $scope) => yield $ctx->callActivity(
+            ->workflow('Payment', static fn(WorkflowContext $ctx, string $scope) => $ctx->callActivity(
                 'Read',
                 propagateHistory: constant(HistoryPropagation::class . "::{$scope}"),
-            ));
+            )->await());
     }
 }

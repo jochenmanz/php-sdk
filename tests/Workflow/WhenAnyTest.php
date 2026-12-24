@@ -23,7 +23,7 @@ final class WhenAnyTest extends TestCase
             $deadline = $ctx->createTimer(3600);
             $work = $ctx->callActivity('Work');
 
-            $winner = yield $ctx->whenAny([$approval, $deadline, $work]);
+            $winner = $ctx->whenAny([$approval, $deadline, $work])->await();
 
             $kind = match ($winner) {
                 $approval => 'event',
@@ -57,7 +57,7 @@ final class WhenAnyTest extends TestCase
             $a = $ctx->callActivity('A');
             $b = $ctx->callActivity('B');
 
-            $winner = yield $ctx->whenAny([$a, $b]);
+            $winner = $ctx->whenAny([$a, $b])->await();
 
             $seen[] = [$winner === $a, $winner->isFailed()];
             try {
@@ -82,10 +82,10 @@ final class WhenAnyTest extends TestCase
             $b = $ctx->callActivity('B');
             $c = $ctx->callActivity('C');
 
-            $winner = yield $ctx->whenAny([$a, $b]);
+            $winner = $ctx->whenAny([$a, $b])->await();
             $seen[] = $winner === $a ? 'a-won' : 'b-won';
-            $seen[] = yield $b;
-            $seen[] = yield $c;
+            $seen[] = $b->await();
+            $seen[] = $c->await();
         });
 
         $harness->turn();
@@ -103,8 +103,8 @@ final class WhenAnyTest extends TestCase
             $a = $ctx->callActivity('A');
             $b = $ctx->callActivity('B');
 
-            yield $ctx->whenAny([$a, $b]);
-            $seen[] = yield $b;
+            $ctx->whenAny([$a, $b])->await();
+            $seen[] = $b->await();
         });
 
         $harness->turn();
@@ -123,9 +123,9 @@ final class WhenAnyTest extends TestCase
             $event = $ctx->waitForExternalEvent('go');
             $work = $ctx->callActivity('Work');
 
-            $winner = yield $ctx->whenAny([$event, $work]);
+            $winner = $ctx->whenAny([$event, $work])->await();
             $seen[] = $winner === $work ? 'work' : 'event';
-            $seen[] = yield $ctx->waitForExternalEvent('go');
+            $seen[] = $ctx->waitForExternalEvent('go')->await();
         };
 
         // The activity completes before the event is raised, so the first wait loses and the event is still free.
@@ -150,9 +150,9 @@ final class WhenAnyTest extends TestCase
             $a = $ctx->waitForExternalEvent('go');
             $b = $ctx->waitForExternalEvent('go');
 
-            $winner = yield $ctx->whenAny([$a, $b]);
+            $winner = $ctx->whenAny([$a, $b])->await();
             $seen[] = [$winner === $a, $winner->getResult()];
-            $seen[] = yield $b;
+            $seen[] = $b->await();
         });
 
         $harness->turn();
@@ -177,7 +177,7 @@ final class WhenAnyTest extends TestCase
                 $wrapped = $ctx->whenAll([$a]);
                 $children = [$a, $wrapped];
 
-                $winner = yield $ctx->whenAny([$children[$order[0]], $children[$order[1]]]);
+                $winner = $ctx->whenAny([$children[$order[0]], $children[$order[1]]])->await();
 
                 $seen[] = match ($winner) {
                     $a => 'task',

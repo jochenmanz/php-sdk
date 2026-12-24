@@ -24,7 +24,6 @@ use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\WorkflowContext;
 use DateTime;
 use DateTimeImmutable;
-use Generator;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -37,10 +36,10 @@ class WorkflowAcrossAppsTest extends TestCase
 {
     public function testEveryAttemptGoesToTheOtherApp(): void
     {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx): Generator {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
             $policy = new RetryPolicy(2, 1);
-            yield $ctx->callActivity('A', retryPolicy: $policy, appId: 'shop');
-            yield $ctx->callChildWorkflow('C', retryPolicy: $policy, appId: 'shop');
+            $ctx->callActivity('A', retryPolicy: $policy, appId: 'shop')->await();
+            $ctx->callChildWorkflow('C', retryPolicy: $policy, appId: 'shop')->await();
         });
         $shop = ['targetAppID' => 'shop'];
         self::assertSame([ScheduleTask::class, $shop], self::only($h->turn()->actions));
@@ -66,10 +65,10 @@ class WorkflowAcrossAppsTest extends TestCase
 
     public function testAStartedWorkflowKeepsItsIdAndNeedsNoYield(): void
     {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): Generator {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): void {
             $seen[] = $ctx->scheduleNewWorkflow('W', ['n' => 1], startAt: new DateTime('2026-01-02T00:00:00Z'), appId: 'shop');
             $seen[] = $ctx->scheduleNewWorkflow('W', instanceId: 'mine');
-            yield $ctx->callActivity('A');
+            $ctx->callActivity('A')->await();
         });
         $actions = $h->turn()->actions;
         self::assertSame([StartIndependentWorkflow::class, StartIndependentWorkflow::class, ScheduleTask::class], ReplayHarness::actionClasses($actions));
@@ -91,9 +90,9 @@ class WorkflowAcrossAppsTest extends TestCase
 
     public function testARerunKeepsTheIdThatHistoryRecorded(): void
     {
-        $workflow = static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): Generator {
+        $workflow = static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): void {
             $seen[] = $ctx->scheduleNewWorkflow('W');
-            yield $ctx->callActivity('A');
+            $ctx->callActivity('A')->await();
         };
         $original = new ReplayHarness($workflow);
         $original->turn();
@@ -149,10 +148,10 @@ class WorkflowAcrossAppsTest extends TestCase
 
     public function testAnEventBetweenTheTwoTurnsIsCarriedOver(): void
     {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx): Generator {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
             $work = $ctx->waitForExternalEvent('work', 60);
             $stop = $ctx->waitForExternalEvent('stop', 60);
-            yield $ctx->whenAny([$work, $stop]);
+            $ctx->whenAny([$work, $stop])->await();
             $ctx->scheduleNewWorkflow('Process');
             $ctx->continueAsNew(null);
         });
@@ -187,7 +186,7 @@ class WorkflowAcrossAppsTest extends TestCase
     {
         $this->expectException(NonDeterministicWorkflowException::class);
         new \Dapr\Tests\Mocks\ArrayHistoryExecutor('w')->execute(
-            static fn(WorkflowContext $ctx) => yield $ctx->callActivity('A'),
+            static fn(WorkflowContext $ctx) => $ctx->callActivity('A')->await(),
             null,
             [['type' => 'detachedWorkflowInstanceCreated', 'taskId' => 1, 'instanceId' => 'x']],
         );

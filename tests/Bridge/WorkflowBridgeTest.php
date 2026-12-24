@@ -17,7 +17,6 @@ use Dapr\Workflow\Internal\Worker\WorkItemSignature;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowContext;
 use DI\Container;
-use Generator;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
@@ -92,7 +91,7 @@ class WorkflowBridgeTest extends TestCase
         $sidecar = new FakeSidecar();
         $container = new Container([DaprClient::class => $sidecar->client()]);
         $registry = new Registry(new Psr11ObjectFactory($container))
-            ->workflow('Order', static fn(WorkflowContext $ctx, string $order): Generator => yield $ctx->callActivity('Send', $order))
+            ->workflow('Order', static fn(WorkflowContext $ctx, string $order): mixed => $ctx->callActivity('Send', $order)->await())
             ->activity('Send', BridgeOrderActivity::class);
 
         new WorkflowTester($registry)->start('Order', 'order-1');

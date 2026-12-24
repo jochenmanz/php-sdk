@@ -44,9 +44,9 @@ final class Registry
     /**
      * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
      *
-     * @param (callable(WorkflowContext, TInput): mixed)|string $workflow a function, usually a generator, or a class name
+     * @param (callable(WorkflowContext, TInput): mixed)|string $workflow a function or a class name
      *
-     * @throws \InvalidArgumentException when the name is taken
+     * @throws \InvalidArgumentException when the name is taken, or the function is a generator (uses `yield`)
      * @throws IllegalStateTransition when the registry is in use already
      */
     public function workflow(string $name, callable|string $workflow): self
@@ -64,7 +64,7 @@ final class Registry
      * @param non-empty-array<array-key, (callable(WorkflowContext, never): mixed)|string> $versions handlers as in
      *        {@see workflow()}, by version, such as `['v1' => CheckoutV1::class, 'v2' => CheckoutV2::class]`
      *
-     * @throws \InvalidArgumentException when the name is taken or there is no version
+     * @throws \InvalidArgumentException when the name is taken, there is no version, or one is a generator (uses `yield`)
      * @throws IllegalStateTransition when the registry is in use already
      */
     public function versionedWorkflow(string $name, array $versions): self

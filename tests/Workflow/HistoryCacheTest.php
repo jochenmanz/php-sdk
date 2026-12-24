@@ -13,7 +13,6 @@ use Dapr\Workflow\Internal\Worker\HistoryCache;
 use Dapr\Workflow\Internal\Worker\PastEvents;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowContext;
-use Generator;
 
 /**
  * The sidecar sends the history of an instance once per connection, and then only what is new.
@@ -131,9 +130,9 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
     public function testPatchesOfEarlierTurnsAreRepeatedInEveryAnswer(): void
     {
         $patched = [['workflowStarted' => ['version' => ['patches' => ['fraud-check']]]], self::started()[1]];
-        $workflow = static function (WorkflowContext $ctx): Generator {
+        $workflow = static function (WorkflowContext $ctx): void {
             $ctx->isPatched('fraud-check');
-            yield $ctx->callActivity('A');
+            $ctx->callActivity('A')->await();
             throw new \RuntimeException('no');
         };
         $this->work([[
@@ -203,8 +202,8 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
      */
     private function work(array $connections, ?\Closure $workflow = null): void
     {
-        $workflow ??= static function (WorkflowContext $ctx): Generator {
-            return (yield $ctx->callActivity('A')) + (yield $ctx->callActivity('A'));
+        $workflow ??= static function (WorkflowContext $ctx): mixed {
+            return ($ctx->callActivity('A')->await()) + ($ctx->callActivity('A')->await());
         };
         $this->left = array_sum(array_map(count(...), $connections));
         $this->serve(new Registry()->workflow('Sum', $workflow), array_map(

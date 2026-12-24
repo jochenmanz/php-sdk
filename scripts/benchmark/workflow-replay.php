@@ -17,8 +17,8 @@ foreach ([100, 200, 400, 800, 1600] as $count) {
         ...array_map(static fn(int $id) => new HistoryEvent(new TaskScheduled($id, 'A')), $ids),
         ...array_map(static fn(int $id) => new HistoryEvent(new Completed($id, $id)), array_reverse($ids)),
     ];
-    $run = static function (WorkflowContext $ctx) use ($ids): Generator {
-        return yield $ctx->whenAll(array_map(static fn(int $id) => $ctx->callActivity('A', $id), $ids));
+    $run = static function (WorkflowContext $ctx) use ($ids): mixed {
+        return $ctx->whenAll(array_map(static fn(int $id) => $ctx->callActivity('A', $id), $ids))->await();
     };
     $executor = new OrchestrationExecutor('benchmark');
     $times = [];

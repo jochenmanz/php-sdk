@@ -14,23 +14,23 @@ use Dapr\Workflow\WorkflowContext;
 use Dapr\Workflow\WorkflowWorker;
 
 $isSecond = $argv[1] === 'second';
-$version = static fn(string $version): Closure => static function (WorkflowContext $context) use ($version): Generator {
-    yield $context->waitForExternalEvent('go');
+$version = static fn(string $version): Closure => static function (WorkflowContext $context) use ($version): mixed {
+    $context->waitForExternalEvent('go')->await();
 
-    return yield $context->callActivity('Echo', $version);
+    return $context->callActivity('Echo', $version)->await();
 };
 $registry = new Registry()
     ->activity('Echo', static fn(ActivityContext $context, string $text): string => $text)
-    ->workflow('Patched', static function (WorkflowContext $context) use ($isSecond): Generator {
-        $done = [yield $context->callActivity('Echo', 'start')];
+    ->workflow('Patched', static function (WorkflowContext $context) use ($isSecond): mixed {
+        $done = [$context->callActivity('Echo', 'start')->await()];
         if ($isSecond && $context->isPatched('early')) {
-            $done[] = yield $context->callActivity('Echo', 'early');
+            $done[] = $context->callActivity('Echo', 'early')->await();
         }
-        yield $context->waitForExternalEvent('go');
+        $context->waitForExternalEvent('go')->await();
         if ($isSecond && $context->isPatched('late')) {
-            $done[] = yield $context->callActivity('Echo', 'late');
+            $done[] = $context->callActivity('Echo', 'late')->await();
         }
-        $done[] = yield $context->callActivity('Echo', 'end');
+        $done[] = $context->callActivity('Echo', 'end')->await();
 
         return $done;
     })

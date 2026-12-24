@@ -14,7 +14,6 @@ use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
 use Dapr\Workflow\Internal\Worker\WorkItemAddress;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowContext;
-use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -30,9 +29,9 @@ class WorkflowVersionTest extends TestCase
 
     public function testARunningInstanceKeepsTheOldPathAndANewOneTakesThePatch(): void
     {
-        $old = new Registry()->workflow('W', static function (WorkflowContext $context): Generator {
-            yield $context->callActivity('A');
-            yield $context->callActivity('C');
+        $old = new Registry()->workflow('W', static function (WorkflowContext $context): void {
+            $context->callActivity('A')->await();
+            $context->callActivity('C')->await();
         });
         $new = self::patched();
 
@@ -55,11 +54,11 @@ class WorkflowVersionTest extends TestCase
 
     public function testEveryTurnRepeatsThePatchesInOrder(): void
     {
-        $registry = new Registry()->workflow('W', static function (WorkflowContext $context): Generator {
+        $registry = new Registry()->workflow('W', static function (WorkflowContext $context): mixed {
             $answers = [$context->isPatched('7'), $context->isPatched('7')];
-            yield $context->callActivity('A');
+            $context->callActivity('A')->await();
             $answers[] = $context->isPatched('second');
-            yield $context->callActivity('B');
+            $context->callActivity('B')->await();
 
             return $answers;
         });
@@ -78,9 +77,9 @@ class WorkflowVersionTest extends TestCase
     #[DataProvider('endings')]
     public function testAWorkflowThatEndsOtherwiseStillReportsItsPatches(array $events, int $status): void
     {
-        $registry = new Registry()->workflow('W', static function (WorkflowContext $context): Generator {
+        $registry = new Registry()->workflow('W', static function (WorkflowContext $context): void {
             $context->isPatched('one');
-            yield $context->callActivity('A');
+            $context->callActivity('A')->await();
         });
         $this->turn($registry);
         $answer = $this->answer($registry, $events);
@@ -130,9 +129,9 @@ class WorkflowVersionTest extends TestCase
 
     public function testOnlyAnInstanceWithPatchesWaitsForAWorkflowWithoutVersions(): void
     {
-        $this->turn(new Registry()->workflow('W', static function (WorkflowContext $context): Generator {
+        $this->turn(new Registry()->workflow('W', static function (WorkflowContext $context): void {
             $context->isPatched('one');
-            yield $context->callActivity('A');
+            $context->callActivity('A')->await();
         }));
         self::assertSame(['workflowVersionNotAvailable'], $this->turn(new Registry(), [self::completed(1)]));
 
@@ -233,20 +232,20 @@ class WorkflowVersionTest extends TestCase
 
     private static function patched(): Registry
     {
-        return new Registry()->workflow('W', static function (WorkflowContext $context): Generator {
-            yield $context->callActivity('A');
+        return new Registry()->workflow('W', static function (WorkflowContext $context): void {
+            $context->callActivity('A')->await();
             if ($context->isPatched('b')) {
-                yield $context->callActivity('B');
+                $context->callActivity('B')->await();
             }
-            yield $context->callActivity('C');
+            $context->callActivity('C')->await();
         });
     }
 
     private static function steps(string ...$activities): Closure
     {
-        return static function (WorkflowContext $context) use ($activities): Generator {
+        return static function (WorkflowContext $context) use ($activities): void {
             foreach ($activities as $activity) {
-                yield $context->callActivity($activity);
+                $context->callActivity($activity)->await();
             }
         };
     }

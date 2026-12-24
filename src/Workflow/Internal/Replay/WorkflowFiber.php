@@ -46,6 +46,9 @@ final class WorkflowFiber
                 $fiber === null ? 'outside a running workflow' : 'in another fiber (Concurrent::all(), Amp\async() or new Fiber)',
             ));
         }
+        // A fiber that holds itself on its own stack is a cycle: its `finally` blocks would run at some later garbage
+        // collection instead of at the end of the turn.
+        unset($fiber);
         if (!$task->isCompleted()) {
             Fiber::suspend($task);
         }

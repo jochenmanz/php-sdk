@@ -43,7 +43,7 @@ final class TestedWorkflows
         }
         $workflow = new TestedWorkflow($id, $name, $this->nextExecutionId($id), $parent, $parentTaskId, $appId);
         $this->all[] = $workflow;
-        $started = TestedWorkflow::started($name, $input);
+        $started = TestedWorkflow::started($name, $input, $this->startTime());
         if ($startAt !== null) {
             $this->clock->schedule(TestClock::fromTimestamp($startAt), $workflow, $started);
 
@@ -62,7 +62,7 @@ final class TestedWorkflows
      */
     public function restart(TestedWorkflow $workflow, ?array $input, array $carried): void
     {
-        $workflow->restart($this->nextExecutionId($workflow->id), $input, $carried);
+        $workflow->restart($this->nextExecutionId($workflow->id), $this->startTime(), $input, $carried);
     }
 
     /**
@@ -116,6 +116,17 @@ final class TestedWorkflows
         }
 
         return "workflow-{$number}";
+    }
+
+    /**
+     * Another time for every start, because it tells the generations of a workflow apart. Time stands still in a test, so
+     * each start is a microsecond later.
+     *
+     * @return array{seconds: int, nanos: int}
+     */
+    private function startTime(): array
+    {
+        return TestClock::toTimestamp($this->clock->now->modify('+' . ($this->executions - 1) . ' microseconds'));
     }
 
     private function nextExecutionId(string $id): string

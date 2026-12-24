@@ -429,16 +429,45 @@ class LocalExecutorTest extends TestCase
     }
 
     /**
+     * After continue-as-new, Dapr runs the first turn with another execution ID than all later ones.
+     */
+    public function testAGenerationKeepsItsIdsWhenDaprChangesTheExecutionId(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static function (WorkflowContext $context): void {
+            $key = $context->getRandomId('payment');
+            $context->callChildWorkflow('Pay', $key, retryPolicy: new RetryPolicy(3, 1))->await();
+        });
+
+        $child = $this->turn($registry, [], [$this->started()], 'first-turn')['actions'][0]['createChildWorkflow'];
+        $past = [$this->started(), $this->event(1, 0, 'childWorkflowInstanceCreated', ['name' => 'Pay'])];
+        $failed = $this->failed('childWorkflowInstanceFailed', 1, 1);
+        $timer = $this->turn($registry, $past, [$failed], 'later-turn')['actions'][0]['createTimer'];
+        $retry = $this->turn(
+            $registry,
+            [...$past, $failed, $this->event(2, 1, 'timerCreated', ['childWorkflowRetry' => []])],
+            [$this->event(-1, 2, 'timerFired', ['timerId' => 2])],
+            'later-turn',
+        )['actions'][0]['createChildWorkflow'];
+        self::assertSame($child['input'], $retry['input']);
+        self::assertSame($child['instanceId'], $timer['childWorkflowRetry']['instanceId']);
+        self::assertSame($child['instanceId'], $retry['retryParentInstanceInfo']['instanceID']);
+
+        $next = $this->turn($registry, [], [['timestamp' => ['seconds' => self::START, 'nanos' => 5000]] + $this->started()], 'first-turn');
+        self::assertNotSame($child['input'], $next['actions'][0]['createChildWorkflow']['input']);
+        self::assertNotSame($child['instanceId'], $next['actions'][0]['createChildWorkflow']['instanceId']);
+    }
+
+    /**
      * @param list<array<string, mixed>> $past
      * @param list<array<string, mixed>> $new
      *
      * @return array<string, mixed>
      */
-    private function turn(Registry $registry, array $past, array $new): array
+    private function turn(Registry $registry, array $past, array $new, string $execution = 'exec-1'): array
     {
         return $this->execute($registry, WorkItemKind::Workflow, ['workflowRequest' => [
             'instanceId' => 'checkout-1',
-            'executionId' => ['value' => 'exec-1'],
+            'executionId' => ['value' => $execution],
             'pastEvents' => $past,
             'newEvents' => $new,
         ]]);

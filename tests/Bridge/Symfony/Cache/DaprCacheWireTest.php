@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony\Cache;
 
-use Dapr\Tests\Mocks\MockTransport;
 use ArrayObject;
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\State\StateItem;
 use Dapr\Testing\FakeSidecar;
 use DateTime;
 use DateTimeImmutable;
@@ -31,6 +32,8 @@ class DaprCacheWireTest extends TestCase
             null,
             false,
             42,
+            "binary\xff",
+            ['nested' => [false, null]],
         ] as $value) {
             $transport->append(new Response(204));
             self::assertTrue($pool->save(new DaprCacheItem('key')->set($value)));
@@ -58,6 +61,7 @@ class DaprCacheWireTest extends TestCase
             }
             foreach ([
                 [$pool, 'other'],
+                [new DaprCachePool($state, serializationKey: 'wrong'), 'key'],
                 [new DaprCachePool($state, 'other', serializationKey: 'secret'), 'key'],
                 [new DaprCachePool($state, prefix: 'other:', serializationKey: 'secret'), 'key'],
             ] as [$reader, $key]) {
@@ -67,14 +71,6 @@ class DaprCacheWireTest extends TestCase
         }
     }
 
-    public function testInternalContainersAreRejectedWithoutPosting(): void
-    {
-        $state = new StateHandler(new MockTransport());
-        $container = new ArrayObject();
-        $pool = new DaprCachePool($state, serializationKey: 'secret');
-        self::assertFalse($pool->save(new DaprCacheItem('key')->set($container)));
-    }
-
     public function testAuthenticatedExpiredAndCorruptEntriesAreMisses(): void
     {
         $transport = new MockTransport();
@@ -82,7 +78,7 @@ class DaprCacheWireTest extends TestCase
         foreach ([
             [serialize('expired'),          946684800],
             ['invalid serialized bytes',       null],
-            ['O:17:"MissingWireClassXx":0:{}', null],
+            ['a:1:{i:0;O:18:"MissingWireClassXx":0:{}}', null],
         ] as [$bytes, $expiration]) {
             $envelope = [
                 'codec' => 1,
@@ -99,44 +95,17 @@ class DaprCacheWireTest extends TestCase
         }
     }
 
-    public function testLegacyReadIsAMissWhenSerializationKeyIsSet(): void
+    /** Nobody can tell who has written an entry of version 1, so a pool with a key does not trust it. */
+    public function testAnEntryOfVersion1IsReadOnlyWithoutASerializationKey(): void
     {
-        // Security over migration: a codec-less entry cannot be authenticated, so it is never a hit once a key is set.
-        $transport = new MockTransport([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
-        $pool = new DaprCachePool(new StateHandler($transport), serializationKey: 'secret');
+        $entry = ['value' => ['role' => 'admin'], 'expiration' => null];
+        $state = new FakeSidecar()->client()->state;
+        $state->save('statestore', new StateItem('cache:key', $entry), new StateItem('cache:signed', $entry + ['signature' => str_repeat('0', 64)]));
 
+        self::assertSame(['role' => 'admin'], new DaprCachePool($state)->getItem('key')->get());
+        $pool = new DaprCachePool($state, serializationKey: 'secret');
         self::assertFalse($pool->getItem('key')->isHit());
-    }
-
-    public function testLegacyReadStillWorksWithoutASerializationKey(): void
-    {
-        $transport = new MockTransport([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
-        $pool = new DaprCachePool(new StateHandler($transport));
-
-        $item = $pool->getItem('key');
-        self::assertTrue($item->isHit());
-        self::assertSame(['legacy' => true], $item->get());
-    }
-
-    public function testUnsignedCodecLessEntryIsMissWhenSerializationKeyIsSet(): void
-    {
-        $transport = new MockTransport([
-            new Response(200, body: '{"value":{"role":"admin"},"expiration":null}'),
-        ]);
-        $pool = new DaprCachePool(new StateHandler($transport), serializationKey: 'secret');
-        self::assertFalse($pool->getItem('key')->isHit());
-    }
-
-    public function testCodecLessEntryCarryingAWrongSignatureIsMissWhenSerializationKeyIsSet(): void
-    {
-        $transport = new MockTransport([
-            new Response(
-                200,
-                body: '{"value":{"role":"admin"},"expiration":null,"signature":"' . str_repeat('0', 64) . '"}',
-            ),
-        ]);
-        $pool = new DaprCachePool(new StateHandler($transport), serializationKey: 'secret');
-        self::assertFalse($pool->getItem('key')->isHit());
+        self::assertFalse($pool->getItem('signed')->isHit());
     }
 
     public function testDeferredExceptionRetainsFailingAndLaterEntriesForRetry(): void
@@ -168,42 +137,16 @@ class DaprCacheWireTest extends TestCase
         );
     }
 
-    public function testUserSerializationHookIsNeverInvoked(): void
+    public function testAValueThatCannotBeStoredSafelyIsRefusedAndItsHooksDoNotRun(): void
     {
         CacheWireHook::$calls = 0;
         $pool = new DaprCachePool(new StateHandler(new MockTransport()), serializationKey: 'secret');
-        self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireHook())));
-        self::assertSame(0, CacheWireHook::$calls);
-        self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireDate())));
-    }
 
-    public function testAuthenticatedWireRoundtrip(): void
-    {
-        $state = new FakeSidecar()->client()->state;
-        $pool = new DaprCachePool($state, serializationKey: 'test-secret');
-        foreach ([
-            null,
-            false,
-            42,
-            1.25,
-            "binary\xff",
-            ['nested' => [false, null]],
-            new DateTimeImmutable('2025-01-01'),
-        ] as $value) {
-            self::assertTrue($pool->save(new DaprCacheItem('wire')->set($value)));
-            self::assertTrue($pool->getItem('wire')->isHit());
-            self::assertEquals($value, $pool->getItem('wire')->get());
+        // An ArrayObject could hide a value from the check, and the check of a large array would take too long
+        foreach ([new CacheWireHook(), new CacheWireDate(), new ArrayObject(), array_fill(0, 10_001, 1)] as $value) {
+            self::assertFalse($pool->save(new DaprCacheItem('key')->set($value)));
         }
-        self::assertFalse(
-            new DaprCachePool($state)
-                ->getItem('wire')
-                ->isHit(),
-        );
-        self::assertFalse(
-            new DaprCachePool($state, serializationKey: 'wrong')
-                ->getItem('wire')
-                ->isHit(),
-        );
+        self::assertSame(0, CacheWireHook::$calls);
     }
 }
 

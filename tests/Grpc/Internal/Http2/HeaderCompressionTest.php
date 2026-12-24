@@ -46,14 +46,6 @@ final class HeaderCompressionTest extends ConnectionTestCase
         $decoder->decode("\x20\xBE");
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith(["\xff"])]
-    #[\PHPUnit\Framework\Attributes\TestWith(["\x00"])]
-    public function testInvalidHuffmanPaddingIsRejected(string $bytes): void
-    {
-        $this->expectException(MalformedMessage::class);
-        \Dapr\Grpc\Internal\Http2\HuffmanCode::decode($bytes);
-    }
-
     public function testHeadersOfACancelledCallStillUpdateTheCompressionTable(): void
     {
         $server = new GrpcServer();

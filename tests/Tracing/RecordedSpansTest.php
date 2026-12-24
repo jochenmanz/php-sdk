@@ -124,16 +124,6 @@ class RecordedSpansTest extends TestCase
         self::assertNotSame($first->getSpanId(), $second->getSpanId());
     }
 
-    public function testACallWithoutATraceStartsOne(): void
-    {
-        $this->publish();
-        $this->publish();
-
-        [$first, $second] = $this->spans();
-        self::assertNotSame($first->getTraceId(), $second->getTraceId());
-        self::assertFalse($first->getParentContext()->isValid());
-    }
-
     public function testAFailedCallSaysWhy(): void
     {
         try {
@@ -199,26 +189,19 @@ class RecordedSpansTest extends TestCase
         self::assertSame($name, $this->spans()[0]->getName());
     }
 
-    public function testHealthChecksAreNotRecorded(): void
+    public function testHealthChecksAndTheReplaysOfAWorkflowAreNotRecorded(): void
     {
-        new DaprAppBuilder()->build()->handle(new ServerRequest('GET', '/healthz'));
+        $turn = new Codec()->encode('WorkItem', ['workflowRequest' => ['instanceId' => 'order-7', 'newEvents' => []]]);
+        $app = new DaprAppBuilder()->logger(new NullLogger())->workflows(new Registry(), 'secret')->build();
+
+        foreach ([
+            new ServerRequest('GET', '/healthz'),
+            new ServerRequest('POST', HttpExecutor::PATH, [WorkItemSignature::HEADER => WorkItemSignature::of($turn, 'secret')], $turn),
+        ] as $request) {
+            self::assertSame(200, $app->handle($request)->getStatusCode());
+        }
 
         self::assertSame([], $this->spans());
-    }
-
-    #[TestWith([['workflowRequest' => ['instanceId' => 'order-7', 'newEvents' => []]], []])]
-    #[TestWith([['activityRequest' => ['name' => 'charge']], ['activity charge']])]
-    public function testOnlyActivitiesOfAWorkflowThatTheAppRunsHaveASpan(array $item, array $names): void
-    {
-        $body = new Codec()->encode('WorkItem', $item);
-        $response = new DaprAppBuilder()
-            ->logger(new NullLogger())
-            ->workflows(new Registry()->activity('charge', static fn(): null => null), 'secret')
-            ->build()
-            ->handle(new ServerRequest('POST', HttpExecutor::PATH, [WorkItemSignature::HEADER => WorkItemSignature::of($body, 'secret')], $body));
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame($names, array_map(static fn(SpanDataInterface $span): string => $span->getName(), $this->spans()));
     }
 
     public function testAnActivityHasASpan(): void

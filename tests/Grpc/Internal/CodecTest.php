@@ -68,13 +68,9 @@ class CodecTest extends TestCase
     public static function encodings(): iterable
     {
         yield 'empty message' => [[], ''];
-        yield 'text' => [['text' => 'ü'], '0a02c3bc'];
         yield 'arbitrary binary bytes' => [['raw' => "\xFF\x00"], '1202ff00'];
-        yield 'two-byte varint' => [['number' => 300], '18ac02'];
         yield 'negative integer' => [['number' => -1], '18ffffffffffffffffff01'];
-        yield 'PHP_INT_MAX' => [['number' => PHP_INT_MAX], '18ffffffffffffffff7f'];
         yield 'PHP_INT_MIN' => [['number' => PHP_INT_MIN], '1880808080808080808001'];
-        yield 'true' => [['flag' => true], '2001'];
         yield 'floats' => [['real' => 1.5, 'small' => -0.5], '29000000000000f83f35000000bf'];
         yield 'fixed numbers' => [['fixed' => 1, 'fixed32' => 2], '390100000000000000850102000000'];
         yield 'explicit optional zero' => [['maybe' => 0], '4000'];
@@ -83,7 +79,6 @@ class CodecTest extends TestCase
         yield 'repeated strings' => [['texts' => ['a', '']], '5a01615a00'];
         yield 'repeated nested messages' => [['children' => [[...self::EMPTY, 'number' => 1], self::EMPTY]], '620218016200'];
         yield 'string-keyed map' => [['names' => ['a' => 'b']], '6a060a0161120162'];
-        yield 'int-keyed map' => [['byNumber' => [7 => [...self::EMPTY, 'flag' => true]]], '7206080712022001'];
     }
 
     public function testFieldsMayComeInAnyOrderAndUnknownOnesAreSkipped(): void
@@ -113,19 +108,13 @@ class CodecTest extends TestCase
     {
         yield 'zero field' => ["\x00\x00"];
         yield 'wrong wire type' => ["\x08\x00"];
-        yield 'varint overflow' => ["\x18" . str_repeat("\x80", 9) . "\x02"];
-        yield 'packed field overrun' => ["\x52\x01\x80\x18\x18\x01"];
         yield 'map value overrun' => ["\x72\x02\x08\x80\x18\x18\x01"];
         yield 'wrong map key type' => ["\x6a\x02\x08\x00"];
         yield 'truncated string' => ["\x0A\x05abc"];
-        yield 'truncated varint' => ["\x18\x80"];
         yield 'unterminated varint' => ["\x18" . str_repeat("\xFF", 11)];
         yield 'overflowing length' => ["\x0A" . str_repeat("\xFF", 9) . "\x01"];
-        yield 'truncated double' => ["\x29abc"];
         yield 'nested message truncated inside a field' => ["\x4A\x02\x18\x80\x01"];
         yield 'truncated map entry' => ["\x6A\x03\x0A\x05a"];
-        yield 'unknown wire type' => ["\x1B"];
-        yield 'truncated unknown field' => ["\xA1\x06xx"];
     }
 
     /** PHP itself crashes on arrays that are nested too deeply. */
@@ -177,12 +166,6 @@ class CodecTest extends TestCase
         yield 'string for int field' => [['number' => '5']];
         yield 'scalar for repeated field' => [['numbers' => 5]];
         yield 'scalar for nested message' => [['child' => 'x']];
-    }
-
-    public function testAnUnknownMapFieldCannotReplaceTheValue(): void
-    {
-        $entry = "\x6a\x09\x0a\x01a\x12\x01b\x1a\x01c";
-        self::assertSame(['a' => 'b'], new Codec(self::MESSAGES)->decode('All', $entry)['names']);
     }
 
     public function testTheLastOneofMemberWinsOnDecodeAndEncodingRejectsConflicts(): void

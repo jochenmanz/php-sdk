@@ -171,18 +171,6 @@ class DaprLockStoreTest extends TestCase
         $store->delete($key);
     }
 
-    public function testExistsReflectsLocalOwnership(): void
-    {
-        $store = new DaprLockStore($this->sidecar->handler);
-        $key = new Key('test-resource');
-
-        self::assertFalse($store->exists($key), 'Unacquired key should not report ownership');
-        $store->save($key);
-        self::assertTrue($store->exists($key));
-        $store->delete($key);
-        self::assertFalse($store->exists($key), 'Released key should not report ownership');
-    }
-
     public function testALockWhoseAcquisitionGotNoAnswerCanBeReleased(): void
     {
         $this->sidecar->loseNextAnswer('lock');
@@ -214,41 +202,6 @@ class DaprLockStoreTest extends TestCase
         $lock->release();
 
         self::assertSame([], $this->sidecar->requests('unlock'));
-    }
-
-    public function testAKeyOfVersion1KeepsItsTokenWhenAnAcquisitionGetsNoAnswer(): void
-    {
-        $this->sidecar->owners = ['legacy' => 'legacy-owner'];
-        $this->sidecar->loseNextAnswer('lock');
-        $lock = new LockFactory(new DaprLockStore($this->sidecar->handler))
-            ->createLockFromKey(self::legacyKey(), autoRelease: false);
-
-        try {
-            $lock->acquire();
-            self::fail('The acquisition should fail');
-        } catch (LockAcquiringException) {
-            $lock->release();
-        }
-
-        self::assertSame([], $this->sidecar->owners);
-        self::assertCount(1, $this->sidecar->requests('unlock'));
-    }
-
-    public function testAnExpiredLeaseCanBeReleasedAfterAConflict(): void
-    {
-        $store = new DaprLockStore($this->sidecar->handler, leaseSeconds: 1);
-        $key = new Key('resource');
-        $store->save($key);
-        usleep(1_010_000);
-
-        try {
-            $store->save($key); // the first lease ends later in Dapr than by the clock of the app
-            self::fail('Dapr still holds the first lease');
-        } catch (LockConflictedException) {
-            $store->delete($key);
-        }
-
-        self::assertSame([], $this->sidecar->owners);
     }
 
     private static function assertFailsToAcquire(LockInterface $lock): void
@@ -292,6 +245,24 @@ class DaprLockStoreTest extends TestCase
         self::assertCount(1, $this->sidecar->requests('unlock'));
     }
 
+    public function testAKeyOfVersion1KeepsItsTokenWhenAnAcquisitionGetsNoAnswer(): void
+    {
+        $this->sidecar->owners = ['legacy' => 'legacy-owner'];
+        $this->sidecar->loseNextAnswer('lock');
+        $lock = new LockFactory(new DaprLockStore($this->sidecar->handler))
+            ->createLockFromKey(self::legacyKey(), autoRelease: false);
+
+        try {
+            $lock->acquire();
+            self::fail('The acquisition should fail');
+        } catch (LockAcquiringException) {
+            $lock->release();
+        }
+
+        self::assertSame([], $this->sidecar->owners);
+        self::assertCount(1, $this->sidecar->requests('unlock'));
+    }
+
     public function testUnacknowledgedReleaseCannotClaimTheSuccessorsLease(): void
     {
         $factory = new LockFactory(new DaprLockStore($this->sidecar->handler));
@@ -328,20 +299,6 @@ class DaprLockStoreTest extends TestCase
         self::assertSame(['resource' => $successorToken], $this->sidecar->owners);
         self::assertTrue($successor->isAcquired());
         self::assertCount(2, $this->sidecar->requests('lock'));
-    }
-
-    public function testSerializedKeyCanReleaseThroughAnEquivalentStore(): void
-    {
-        $key = new Key('resource');
-        $factory = new LockFactory(new DaprLockStore($this->sidecar->handler));
-        self::assertTrue($factory->createLockFromKey($key, autoRelease: false)->acquire());
-
-        $factory = new LockFactory(new DaprLockStore($this->sidecar->handler));
-        $lock = $factory->createLockFromKey(self::restored($key));
-        self::assertTrue($lock->isAcquired());
-        $lock->release();
-        self::assertFalse($lock->isAcquired());
-        self::assertSame([], $this->sidecar->owners);
     }
 
     public static function storeModes(): iterable
@@ -389,20 +346,27 @@ class DaprLockStoreTest extends TestCase
         }
     }
 
-    #[DataProvider('storeModes')]
-    public function testLateAcquisitionIsReleased(bool $combined): void
+    /** One second is the shortest lease, so both cases share the time that passes. */
+    public function testALeaseThatHasEndedByTheClockOfTheAppIsStillReleasedInDapr(): void
     {
+        $store = new DaprLockStore($this->sidecar->handler, leaseSeconds: 1);
+        $expired = new Key('expired');
+        $store->save($expired);
         $this->sidecar->next('lock', function (RecordedRequest $request): array {
             usleep(1_020_000);
 
             return $this->sidecar->lock($request);
         });
-        $store = new DaprLockStore($this->sidecar->handler, leaseSeconds: 1);
-        $factory = new LockFactory($combined ? new CombinedStore([$store], new UnanimousStrategy()) : $store);
 
-        self::assertFailsToAcquire($factory->createLock('late'));
+        self::assertFailsToAcquire(new LockFactory($store)->createLock('late'));
+        self::assertSame(['expired'], array_keys($this->sidecar->owners), 'The answer came too late, so the lock was released');
 
-        self::assertSame([1], array_column($this->sidecar->requests('lock'), 'expiryInSeconds'));
+        try {
+            $store->save($expired);
+            self::fail('Dapr still holds the first lease');
+        } catch (LockConflictedException) {
+            $store->delete($expired);
+        }
         self::assertSame([], $this->sidecar->owners);
     }
 

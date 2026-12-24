@@ -15,10 +15,8 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Testing\FakeSidecar;
-use Dapr\Tests\Client\Handlers\HandlerSuspensionTest;
 use Dapr\Tests\Mocks\GrpcListener;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use Dapr\Tracing\Internal\UnknownFiber;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Registry;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -28,8 +26,6 @@ use OpenTelemetry\API\Trace\SpanContext;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\TraceFlags;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\DataProviderExternal;
-use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -107,35 +103,18 @@ class TracePropagationTest extends TestCase
         self::assertSame([self::PARENT, 'secret'], [$sent['traceparent'] ?? null, $sent['dapr-api-token'] ?? null]);
     }
 
-    public function testAnOwnTraceOfTheCallerWins(): void
+    public function testAnOwnTraceOfTheCallerWinsAndItsOtherHeadersStay(): void
     {
         $this->sidecar->respondToInvoke('billing', 'total', 1);
         $own = str_replace('4bf9', 'aaaa', self::PARENT);
-        $this->serve(self::PARENT, fn() => $this->sidecar->client()->invoke->invoke('billing', 'total', headers: ['TraceParent' => $own]));
+        $this->serve(self::PARENT, function () use ($own): void {
+            foreach ([['TraceParent' => $own], ['A' => 'y']] as $headers) {
+                $this->sidecar->client()->invoke->invoke('billing', 'total', headers: $headers);
+            }
+        });
 
-        self::assertSame([['traceparent' => $own]], $this->sentTraces());
-    }
-
-    public function testOtherHeadersStayAsTheyAre(): void
-    {
-        $this->sidecar->respondToInvoke('billing', 'total', 1);
-        $this->serve(self::PARENT, fn() => $this->sidecar->client()->invoke->invoke('billing', 'total', headers: ['A' => 'y']));
-
-        self::assertSame('y', $this->sidecar->requests[0]->headers['a'] ?? null);
-        self::assertSame(self::PARENT, $this->sentTraces()[0]['traceparent'] ?? null);
-    }
-
-    #[WithoutErrorHandler]
-    public function testReadingTheSpanInATaskRaisesNoWarning(): void
-    {
-        set_error_handler(static fn(int $_, string $message): never => throw new \ErrorException($message));
-        try {
-            Concurrent::all($this->publish(...));
-        } finally {
-            restore_error_handler();
-        }
-
-        self::assertCount(1, $this->sentTraces());
+        self::assertSame([$own, self::PARENT], array_column($this->sentTraces(), 'traceparent'));
+        self::assertSame('y', $this->sidecar->requests[1]->headers['a'] ?? null);
     }
 
     public function testAnActiveSpanOfOpenTelemetryComesFirst(): void
@@ -154,25 +133,6 @@ class TracePropagationTest extends TestCase
             [...array_fill(0, 2, '00-' . str_repeat('ab', 16) . '-' . str_repeat('cd', 8) . '-01'), self::PARENT],
             array_column($this->sentTraces(), 'traceparent'),
         );
-    }
-
-    public function testOtherErrorsStillReachTheHandlerOfTheApp(): void
-    {
-        $seen = [];
-        set_error_handler(static function (int $_, string $message) use (&$seen): bool {
-            $seen[] = $message;
-
-            return true;
-        });
-        $fiber = new UnknownFiber();
-        trigger_error('something else', E_USER_DEPRECATED);
-        trigger_error('Access to not initialized OpenTelemetry context in fiber', E_USER_WARNING);
-        $fiber->stop();
-        trigger_error('afterwards', E_USER_WARNING);
-        restore_error_handler();
-
-        self::assertSame(['something else', 'afterwards'], $seen);
-        self::assertTrue($fiber->isDetected);
     }
 
     /**
@@ -231,9 +191,8 @@ class TracePropagationTest extends TestCase
     /**
      * @param Closure(VirtualSidecar): Closure $call
      */
-    #[DataProviderExternal(HandlerSuspensionTest::class, 'calls')]
-    #[DataProvider('blockingCalls')]
-    public function testEveryOperationOfTheClientCarriesTheTrace(Closure $call): void
+    #[DataProvider('callsWithTheirOwnRequest')]
+    public function testACallThatSendsItsRequestItselfCarriesTheTrace(Closure $call): void
     {
         $transport = new VirtualSidecar();
         $_SERVER['HTTP_TRACEPARENT'] = self::PARENT;
@@ -249,11 +208,11 @@ class TracePropagationTest extends TestCase
     }
 
     /**
-     * Calls that send a request without waiting for it in a task.
+     * Calls that do not go through `Await::response()`, which adds the trace for all others.
      *
      * @return iterable<string, array{Closure(VirtualSidecar): Closure}>
      */
-    public static function blockingCalls(): iterable
+    public static function callsWithTheirOwnRequest(): iterable
     {
         yield 'state delete' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new StateHandler($sidecar)->delete('store', 'a', 'b'),

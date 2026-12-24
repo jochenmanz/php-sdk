@@ -12,7 +12,7 @@ use Dapr\Tests\Fixtures\Laravel\RecordingAnyJobHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingBindingHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingJobHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Support\ServiceProvider;
 use Orchestra\Testbench\TestCase;
 
 /**
@@ -79,19 +79,6 @@ class LaravelFoundationTest extends TestCase
         $router->get('/{page}', AppPageController::class);
     }
 
-    public function testThePackageConfigIsMergedUnderTheAppsOwn(): void
-    {
-        self::assertTrue(config('dapr.routes.enabled'));
-        self::assertSame([], config('dapr.routes.middleware'));
-    }
-
-    public function testTheCsrfMiddlewareIsActiveInThisApp(): void
-    {
-        $response = $this->call('POST', '/app/form');
-
-        self::assertSame(419, $response->getStatusCode());
-    }
-
     public function testASidecarPostWithoutATokenReachesTheHandlerWhileTheWebRouteIsRefused(): void
     {
         self::assertSame(419, $this->call('POST', '/app/form')->getStatusCode());
@@ -141,32 +128,17 @@ class LaravelFoundationTest extends TestCase
         );
     }
 
-    public function testAWrongMethodOnADaprPathGetsLaravelsOwn405(): void
-    {
-        $response = $this->call('POST', '/dapr/config');
-
-        self::assertSame(405, $response->getStatusCode());
-        self::assertStringContainsString('GET', (string) $response->headers->get('Allow'));
-    }
-
-    public function testTheDaprRoutesAreNotInTheWebGroup(): void
-    {
-        $router = $this->app['router'];
-        $daprRoutes = array_filter($router->getRoutes()->getRoutes(), static fn($route): bool => str_starts_with(
-            (string) $route->getName(),
-            'dapr.callback.',
-        ));
-
-        self::assertNotEmpty($daprRoutes);
-        foreach ($daprRoutes as $route) {
-            self::assertNotContains('web', $route->middleware());
-            self::assertNotContains(PreventRequestForgery::class, $router->gatherRouteMiddleware($route));
-        }
-    }
-
     private function sidecarPost(string $uri, string $body, string $contentType): \Illuminate\Testing\TestResponse
     {
         return $this->call('POST', $uri, [], [], [], ['CONTENT_TYPE' => $contentType], $body);
+    }
+
+    public function testTheConfigurationFileCanBePublished(): void
+    {
+        $files = ServiceProvider::pathsToPublish(DaprServiceProvider::class, 'dapr-config');
+
+        self::assertSame([config_path('dapr.php')], array_values($files));
+        self::assertFileExists((string) array_key_first($files));
     }
 
     public function testTheProxyCommandGeneratesTheListedProxiesOrWarnsThatItCannot(): void

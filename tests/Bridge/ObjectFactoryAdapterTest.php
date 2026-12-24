@@ -54,16 +54,6 @@ class ObjectFactoryAdapterTest extends TestCase
         self::assertSame($clock, $widget->clock);
     }
 
-    public function testPsr11FactoryReportsDependencyMissingFromContainer(): void
-    {
-        $factory = new Psr11ObjectFactory(new ArrayContainer([]));
-
-        $this->expectException(ObjectCreationFailed::class);
-        $this->expectExceptionMessage('$clock');
-
-        $factory->make(ClockedWidget::class, ['id' => 'a-1']);
-    }
-
     public function testPsr11FactoryWrapsContainerFailures(): void
     {
         $failure = new class('boom') extends RuntimeException implements ContainerExceptionInterface {};

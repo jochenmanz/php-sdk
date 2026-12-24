@@ -27,6 +27,7 @@ final class TrackingCart extends TrackingState
     public ?DateTimeImmutable $created = null;
     public float $total = 0.0;
     public int $count = 0;
+    public ?array $tags = null;
 }
 
 /** EXPERIMENT, see "The alternative" in EXPERIMENT.md. */
@@ -90,6 +91,27 @@ final class TrackingActorStateTest extends TestCase
             static fn(array $commit): string => json_encode($commit[0]['request']['value']),
             $this->commits,
         ));
+    }
+
+    /** A gap of the alternative: PHP asks `__isset()` first, which does not know the value that was handed out. */
+    public function testAnAppendedValueIsNotSeenByTheNullCoalescingOperator(): void
+    {
+        $state = $this->cart();
+        $state->tags[] = 'a';
+
+        self::assertSame(['a'], $state->tags);
+        self::assertSame([], $state->tags ?? []);
+    }
+
+    /** Another gap: a reference to a property that does not exist is handed out like any other. */
+    public function testATypoOverwritesAnotherKey(): void
+    {
+        $this->store = ['history' => '[1,2,3]'];
+        $state = $this->cart();
+        $state->history[] = 4;
+        $state->saveState();
+
+        self::assertSame('[4]', $this->store['history']);
     }
 
     private function cart(): TrackingCart

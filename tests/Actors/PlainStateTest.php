@@ -151,6 +151,16 @@ final class PlainStateTest extends TestCase
         );
     }
 
+    public function testAnAppendedValueIsSeenByTheNullCoalescingOperator(): void
+    {
+        $this->turn(static function (PlainCart $cart): void {
+            $cart->extra[] = 'a';
+            $cart->extra = [...($cart->extra ?? []), 'b'];
+        });
+
+        self::assertSame([['upsert', 'extra', ['a', 'b']]], $this->operations());
+    }
+
     /** @return iterable<string, array{array<string, string>}> */
     public static function unchanged(): iterable
     {

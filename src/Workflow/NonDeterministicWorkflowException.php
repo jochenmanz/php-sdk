@@ -26,16 +26,11 @@ final class NonDeterministicWorkflowException extends \LogicException implements
      * @param ?string $producedName  Activity or child-workflow name the code produced
      */
     public function __construct(
-        /** @internal */
-        public readonly int $sequenceId,
-        /** @internal */
-        public readonly string $recordedKind,
-        /** @internal */
-        public readonly ?string $recordedName,
-        /** @internal */
-        public readonly string $producedKind,
-        /** @internal */
-        public readonly ?string $producedName,
+        int $sequenceId,
+        string $recordedKind,
+        ?string $recordedName,
+        string $producedKind,
+        ?string $producedName,
     ) {
         parent::__construct(sprintf(
             'Non-deterministic workflow: sequence ID %d was recorded in history as %s, '

@@ -47,11 +47,6 @@ final class RetryingTask extends ResolvableTask
         public readonly ?HistoryPropagation $propagation = null,
     ) {
         parent::__construct($firstAttemptTaskId, $kind, $name);
-        if ($kind !== TaskKind::Activity && $kind !== TaskKind::ChildWorkflow) {
-            throw new \InvalidArgumentException(
-                'Only activities and child workflows retry, not ' . $this->kind->value . '.',
-            );
-        }
         $this->input = JsonPayload::snapshot($input);
         $this->position = new AttemptInFlight(1, $firstAttemptTaskId);
     }

@@ -15,8 +15,6 @@ use Psr\Container\ContainerInterface;
  * event for it arrives.
  *
  * @internal
- *
- * @internal
  */
 final readonly class Psr11HandlerResolver implements HandlerResolver
 {

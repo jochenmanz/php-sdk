@@ -180,7 +180,7 @@ function topic_recorder(string $source): Closure
 $logger = new Logger('APP', [new ErrorLogHandler(level: Level::Warning)]);
 $transport = new \Dapr\Client\Internal\Transport\CurlTransport(\Dapr\Client\SidecarConfig::fromEnvironment());
 $tokenContext = new ReentrancyTokenContext();
-$actorProxy = new ActorProxy(new ActorHandler($transport, $tokenContext), $logger);
+$actorProxy = new ActorProxy(new ActorHandler($transport, $tokenContext));
 $stateHandler = new StateHandler($transport);
 $pubSubHandler = new PubSubHandler($transport);
 $invokeHandler = new InvokeHandler($transport);

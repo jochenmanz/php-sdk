@@ -197,7 +197,6 @@ final class DaprServiceProvider extends ServiceProvider
             ActorProxy::class,
             static fn(Container $app): ActorProxy => new ActorProxy(
                 $app->make(ActorHandler::class),
-                $app->make(LoggerInterface::class),
                 GenerateActorProxies::directory(ProviderSettings::repository($app)),
             ),
         );

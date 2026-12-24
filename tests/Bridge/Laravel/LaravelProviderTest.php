@@ -143,7 +143,7 @@ class LaravelProviderTest extends TestCase
             ['actors' => [['class' => Counter::class, 'type' => 'Foo'], ['class' => Cart::class, 'type' => 'Foo']]],
             'dapr.actors: type "Foo"',
         ];
-        yield 'actors as in version 1' => [['actors' => ['Foo' => Counter::class]], 'dapr.actors: entry "Foo"'];
+        yield 'actors as a map' => [['actors' => ['Foo' => Counter::class]], 'dapr.actors: entry "Foo"'];
         yield 'actor without a class' => [['actors' => [['type' => 'Foo']]], 'dapr.actors[0].class'];
         yield 'unknown actor class' => [['actors' => [['class' => 'No\Such\Actor']]], 'No\Such\Actor'];
         yield 'no duration' => [['actors_config' => ['scan_interval' => 'soon']], 'dapr.actors_config.scan_interval'];
@@ -152,7 +152,6 @@ class LaravelProviderTest extends TestCase
         yield 'text as a switch' => [['actors_config' => ['drain_enabled' => 'yes']], 'dapr.actors_config.drain_enabled'];
         yield 'no stack depth' => [$reentrancy(['enabled' => true, 'max_stack_depth' => 0]), 'max_stack_depth'];
         yield 'reentrancy as a switch' => [$reentrancy(true), 'dapr.actors_config.reentrancy'];
-        yield 'reentrancy as in version 1' => [['actors_config' => ['reentrant_config' => ['max_retries' => 3]]], 'reentrant_config'];
         yield 'subscription without a topic' => [['subscriptions' => [['pubsub_name' => 'bus']]], 'dapr.subscriptions[0].topic'];
         yield 'binding without a handler' => [['bindings' => [['name' => 'cron']]], 'dapr.bindings[0].handler'];
         yield 'job without a name' => [['jobs' => [['handler' => 'x']]], 'dapr.jobs[0].name'];

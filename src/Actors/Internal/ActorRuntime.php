@@ -44,7 +44,7 @@ class ActorRuntime
     ) {
         $this->ledger = new KeyLedger($actorConfig->keepsActive() ? Retention::Keep : Retention::Drop);
         $this->log = new RuntimeLog($logger);
-        $this->classes = new RegisteredClasses($actorConfig, $this->log);
+        $this->classes = new RegisteredClasses($actorConfig);
         $this->settlement = new Settlement($this->ledger, $this->log);
         $this->activation = new Activation($this->ledger, $this->classes, $factory, $this->log, $actorHandler);
     }
@@ -65,9 +65,9 @@ class ActorRuntime
     {
         $callback = $loan instanceof CallbackLoan ? $loan : null;
         try {
-            $key = $this->inboundActivationKey($reference);
+            $this->assertAddressable($reference);
             $class = $this->classes->find($reference);
-            $this->checkAdmission($key, $class, $callback);
+            $this->checkAdmission($class, $callback);
             // A deactivation may overlap a turn: it runs as a nested one.
             $chain = $callback === null || $callback->deactivating ? null : $callback->chain;
             $admitted = $this->ledger->admitTurn($reference, $chain, $callback?->outgoingCalls);
@@ -86,15 +86,10 @@ class ActorRuntime
     }
 
     /** @param class-string<Actor> $class */
-    private function checkAdmission(string $key, string $class, ?CallbackLoan $callback): void
+    private function checkAdmission(string $class, ?CallbackLoan $callback): void
     {
         if ($callback?->deactivating) {
             return;
-        }
-
-        $slot = $this->ledger->slot($key);
-        if ($slot instanceof Active) {
-            $this->classes->assertBound($slot->actor(), $class);
         }
 
         if (
@@ -235,14 +230,14 @@ class ActorRuntime
     }
 
     /**
-     * Returns the canonical ledger key for `$reference`. Invalid UTF-8 IDs or types are treated as not found.
+     * Invalid UTF-8 IDs or types are treated as not found.
      *
      * @throws NotFound
      */
-    private function inboundActivationKey(ActorReference $reference): string
+    private function assertAddressable(ActorReference $reference): void
     {
         try {
-            return KeyLedger::keyOf($reference);
+            KeyLedger::keyOf($reference);
         } catch (\JsonException $exception) {
             throw $this->log->notLocated($exception, $reference);
         }

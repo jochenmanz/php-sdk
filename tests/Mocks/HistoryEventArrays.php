@@ -56,7 +56,7 @@ final class HistoryEventArrays
             'taskCompleted', 'childWorkflowInstanceCompleted', 'timerFired' => new Completed($event['taskId'], $event['result'] ?? null),
             'taskFailed', 'childWorkflowInstanceFailed' => new Failed($event['taskId'], new FailureDetails(...$event['failureDetails'])),
             'eventRaised' => new EventRaised($event['eventName'], $event['data'] ?? null),
-            default => new Unrecognized($event['type']),
+            default => new Unrecognized(),
         };
     }
 }

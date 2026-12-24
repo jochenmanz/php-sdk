@@ -31,7 +31,6 @@ final class SidecarHandler
         try {
             return $this->probeHealth('/v1.0/healthz');
         } catch (DaprException $e) {
-            // Treat only sidecar errors as unhealthy; let TaskCancelled propagate.
             $this->logger->debug('Sidecar health check failed: {message}', ['message' => $e->getMessage()]);
 
             return false;
@@ -104,8 +103,6 @@ final class SidecarHandler
             try {
                 $this->shutdown();
             } catch (DaprException $failure) {
-                // Throwing inside register_shutdown_function() causes a fatal error; log only sidecar errors so
-                // TaskCancelled propagates.
                 $this->logger->error('Sidecar shutdown failed: {message}', ['message' => $failure->getMessage()]);
             }
         };

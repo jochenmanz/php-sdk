@@ -48,12 +48,8 @@ final class ResponseJson
     public static function decode(ResponseInterface $response, string $expected, ?\Closure $valid = null): array
     {
         $body = $response->getBody()->getContents();
-        try {
-            // @mago-expect analysis:mixed-assignment — JSON is narrowed right below
-            $value = JsonHelper::decode($body);
-        } catch (\JsonException) {
-            throw MalformedResponse::expected($expected, $response, $body);
-        }
+        // @mago-expect analysis:mixed-assignment — JSON is narrowed right below
+        $value = self::parse($response, $body, $expected);
         if (!is_array($value) || $valid !== null && !$valid($value)) {
             throw MalformedResponse::expected($expected, $response, $body);
         }

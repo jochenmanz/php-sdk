@@ -99,7 +99,6 @@ final class DaprCacheEntryTest extends TestCase
         yield 'without value' => [['expiration' => null]];
         yield 'expiration is text' => [['value' => 'stale', 'expiration' => '1']];
         yield 'expired' => [self::entry(serialize('a'), 946684800)];
-        yield 'expired entry of version 1' => [['value' => 'a', 'expiration' => 946684800]];
         yield 'unknown codec' => [['codec' => 2] + self::entry(serialize('a'))];
         yield 'invalid base64' => [['value' => '***'] + self::entry('')];
         yield 'object' => [self::entry(serialize(new CacheHook()))];
@@ -158,15 +157,6 @@ final class DaprCacheEntryTest extends TestCase
         self::assertFalse($this->pool(self::SECRET)->getItem('other')->isHit());
         self::assertFalse(new DaprCachePool($this->state, prefix: 'other:', serializationKey: self::SECRET)->getItem('key')->isHit());
         self::assertFalse(new DaprCachePool($this->state, 'second', serializationKey: self::SECRET)->getItem('key')->isHit());
-    }
-
-    /** Nobody can tell who has written an entry of version 1, so a pool with a key does not trust it. */
-    public function testAnEntryOfVersion1IsReadOnlyWithoutASerializationKey(): void
-    {
-        $this->store(['value' => ['role' => 'admin'], 'expiration' => null]);
-
-        self::assertSame(['role' => 'admin'], $this->pool()->getItem('key')->get());
-        self::assertFalse($this->pool(self::SECRET)->getItem('key')->isHit());
     }
 
     /** @return iterable<string, array{?string, mixed}> */

@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
-use AllowDynamicProperties;
 use Dapr\Helpers\Internal\Hydrator;
 
 /**
  * @internal
  */
-#[AllowDynamicProperties]
 class InternalProxy
 {
     // An actor's interface may have methods of its own with these names, which the proxy has to call remotely.
@@ -27,21 +25,12 @@ class InternalProxy
         private readonly string $interface,
     ) {}
 
-    public function __call(string $name, array $arguments): mixed
-    {
-        return $this->invokeRemote($name, $arguments);
-    }
-
     /**
      * @param array<array-key, mixed> $arguments
      */
     protected function invokeRemote(string $name, array $arguments): mixed
     {
-        $interface = new \ReflectionClass($this->interface);
-        if (!$interface->hasMethod($name)) {
-            throw new \BadMethodCallException("{$this->interface}::{$name}() does not exist");
-        }
-        $method = $interface->getMethod($name);
+        $method = new \ReflectionMethod($this->interface, $name);
         if ($method->getNumberOfParameters() > 1 || $method->isVariadic()) {
             throw new \BadMethodCallException(
                 "{$this->interface}::{$name}() declares multiple or variadic parameters, but Dapr actor calls support only one argument",
@@ -54,9 +43,6 @@ class InternalProxy
         $returnType = $method->getReturnType();
         if ($returnType instanceof \ReflectionNamedType) {
             $typeName = $returnType->getName();
-            if ($typeName === 'void') {
-                return null;
-            }
             // Classes, backed enums, and dates arrive in JSON form (array/object, scalar, or string).
             if (
                 !$returnType->isBuiltin()

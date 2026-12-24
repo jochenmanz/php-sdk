@@ -93,15 +93,16 @@ final readonly class ActorCallbacks
             default => throw new MalformedRequest("Reminder '{$name}' has invalid repetitions"),
         };
 
-        // Dapr embeds reminder data as a JSON value, whereas Reminder::fromApi() expects a JSON string; re-encode
+        // Dapr embeds reminder data as a JSON value, whereas Reminder::fromArray() expects a JSON string; re-encode
         // so string payloads like "hello" or "123" stay quoted.
         try {
-            $reminder = Reminder::fromApi($name, [
+            $reminder = Reminder::fromArray([
+                'name' => $name,
                 'data' => JsonHelper::encode($body['data'] ?? []),
                 'dueTime' => $dueTime,
                 'period' => $period,
                 'repetitions' => $repetitions,
-            ]) ?? throw new MalformedRequest("Reminder '{$name}' has no body");
+            ]);
         } catch (\InvalidArgumentException $unreadable) {
             throw new MalformedRequest("Reminder '{$name}' has an unreadable dueTime or period", previous: $unreadable);
         }

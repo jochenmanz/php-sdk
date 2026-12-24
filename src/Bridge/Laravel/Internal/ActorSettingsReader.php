@@ -15,11 +15,10 @@ use InvalidArgumentException;
  * with the same semantics as the Symfony bundle's configuration. Laravel has no config schema, so this is where an
  * invalid value fails: with an {@see InvalidArgumentException} that names the key, when `ActorConfig` is first
  * resolved.
- */
-// @mago-expect lint:cyclomatic-complexity — one validator for one config block; splitting it would scatter the rules
-/**
+ *
  * @internal
  */
+// @mago-expect lint:cyclomatic-complexity — one validator for one config block; splitting it would scatter the rules
 final readonly class ActorSettingsReader
 {
     /**
@@ -49,8 +48,7 @@ final readonly class ActorSettingsReader
         foreach ($entries as $index => $entry) {
             if (!is_int($index) || !is_array($entry)) {
                 throw new InvalidArgumentException(
-                    "dapr.actors: entry \"{$index}\" is not a ['class' => ..., 'type' => ...] list entry. "
-                    . 'A type => class map is no longer accepted.',
+                    "dapr.actors: entry \"{$index}\" is not a ['class' => ..., 'type' => ...] list entry",
                 );
             }
 
@@ -94,18 +92,11 @@ final readonly class ActorSettingsReader
     }
 
     /**
-     * @throws InvalidArgumentException when the block is malformed, or still uses the former `reentrant_config` key
+     * @throws InvalidArgumentException when the block is malformed
      */
     public function reentrantConfig(): ?ReentrantConfig
     {
         $actorsConfig = $this->actorsConfig();
-        if (($actorsConfig['reentrant_config'] ?? null) !== null) {
-            throw new InvalidArgumentException(
-                'dapr.actors_config.reentrant_config was renamed to dapr.actors_config.reentrancy '
-                . "(['enabled' => bool, 'max_stack_depth' => ?int])",
-            );
-        }
-
         // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is checked below.
         $reentrancy = $actorsConfig['reentrancy'] ?? null;
         if ($reentrancy === null) {

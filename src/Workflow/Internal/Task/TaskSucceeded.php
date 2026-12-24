@@ -7,16 +7,10 @@ namespace Dapr\Workflow\Internal\Task;
 /**
  * @internal
  */
-final readonly class TaskSucceeded implements TaskOutcome
+final readonly class TaskSucceeded
 {
     public function __construct(
         public mixed $value,
         public ?TaskResolution $at,
     ) {}
-
-    #[\Override]
-    public function resolution(): ?TaskResolution
-    {
-        return $this->at;
-    }
 }

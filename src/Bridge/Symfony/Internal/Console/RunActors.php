@@ -16,11 +16,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Hosts the app's actors over a stream until stopped.
- */
-#[AsCommand('dapr:actors', 'Host this app\'s Dapr actors, without a port of its own')]
-/**
+ *
  * @internal
  */
+#[AsCommand('dapr:actors', 'Host this app\'s Dapr actors, without a port of its own')]
 final class RunActors extends Command
 {
     public function __construct(

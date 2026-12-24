@@ -30,28 +30,6 @@ final readonly class Reminder implements \JsonSerializable
      *
      * @throws \InvalidArgumentException when `dueTime` or `period` is not in a supported Dapr format
      *
-     * @param array{dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null}|null $api
-     */
-    public static function fromApi(string $name, ?array $api): ?Reminder
-    {
-        if ($api === null) {
-            return null;
-        }
-
-        return self::fromArray([
-            'name' => $name,
-            'dueTime' => $api['dueTime'] ?? '',
-            'data' => $api['data'] ?? '[]',
-            'period' => $api['period'] ?? '',
-            'repetitions' => $api['repetitions'] ?? null,
-        ]);
-    }
-
-    /**
-     * @internal
-     *
-     * @throws \InvalidArgumentException when `dueTime` or `period` is not in a supported Dapr format
-     *
      * @param array{name?: string, dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null} $data
      */
     public static function fromArray(array $data): self

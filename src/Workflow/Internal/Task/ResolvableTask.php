@@ -160,6 +160,6 @@ class ResolvableTask implements Task
      */
     public function getResolution(): ?TaskResolution
     {
-        return $this->outcome?->resolution();
+        return $this->outcome?->at;
     }
 }

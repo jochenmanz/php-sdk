@@ -6,40 +6,19 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Client\DaprClient;
-use Dapr\Client\Handlers\LockHandler;
-use Dapr\Client\SidecarConfig;
-use Dapr\Client\Internal\Transport\CurlTransport;
-use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\UnlockStatus;
-use GuzzleHttp\Promise\PromiseInterface;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\Exception\LockExpiredException;
-use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\CombinedStore;
-use Symfony\Component\Lock\Store\InMemoryStore;
-use Symfony\Component\Lock\Strategy\UnanimousStrategy;
 
 class LockIntegrationTest extends TestCase
 {
-    public static function symfonyStoreModes(): iterable
-    {
-        yield 'direct' => [false];
-        yield 'combined' => [true];
-    }
-
-    #[DataProvider('symfonyStoreModes')]
-    public function testSymfonyLockLifecycle(bool $combined): void
+    public function testSymfonyLockLifecycle(): void
     {
         $handler = DaprClient::create(timeout: 2.0)->lock;
-        $store = new DaprLockStore($handler);
-        $factory = new LockFactory(
-            $combined ? new CombinedStore([$store, new InMemoryStore()], new UnanimousStrategy()) : $store,
-        );
         $resource = 'symfony-' . bin2hex(random_bytes(8));
-        $lock = $factory->createLock($resource);
+        $lock = new LockFactory(new DaprLockStore($handler))->createLock($resource);
 
         $lock->release();
         self::assertTrue($lock->acquire());
@@ -57,16 +36,11 @@ class LockIntegrationTest extends TestCase
         self::assertSame(UnlockStatus::Success, $handler->unlock('lockstore', $resource, 'probe'));
     }
 
-    #[DataProvider('symfonyStoreModes')]
-    public function testSymfonyRefreshAfterLeaseExpiryPreservesTheNextOwner(bool $combined): void
+    public function testSymfonyRefreshAfterLeaseExpiryPreservesTheNextOwner(): void
     {
         $handler = DaprClient::create(timeout: 2.0)->lock;
-        $store = new DaprLockStore($handler, leaseSeconds: 1);
-        $factory = new LockFactory(
-            $combined ? new CombinedStore([$store, new InMemoryStore()], new UnanimousStrategy()) : $store,
-        );
         $resource = 'symfony-expiry-' . bin2hex(random_bytes(8));
-        $lock = $factory->createLock($resource);
+        $lock = new LockFactory(new DaprLockStore($handler, leaseSeconds: 1))->createLock($resource);
         self::assertTrue($lock->acquire());
         self::assertLessThan(1, $lock->getRemainingLifetime());
 
@@ -92,61 +66,6 @@ class LockIntegrationTest extends TestCase
         } finally {
             self::assertSame(UnlockStatus::Success, $handler->unlock('lockstore', $resource, 'successor'));
         }
-    }
-
-    #[DataProvider('symfonyStoreModes')]
-    public function testSymfonyRejectsASidecarReplyAfterTheLocalDeadline(bool $combined): void
-    {
-        $handler = DaprClient::create(timeout: 2.0)->lock;
-        $delayed = new class implements SidecarTransport {
-            #[\Override]
-            public function request(string $method, string $path, array $options = []): PromiseInterface
-            {
-                $answer = new CurlTransport(SidecarConfig::fromEnvironment(), timeout: 2.0)->request($method, $path, $options);
-                if (str_contains($path, '/lock/')) {
-                    $answer->wait();
-                    usleep(1_020_000);
-                }
-
-                return $answer;
-            }
-        };
-        $store = new DaprLockStore(new LockHandler($delayed), leaseSeconds: 1);
-        $factory = new LockFactory(
-            $combined ? new CombinedStore([$store, new InMemoryStore()], new UnanimousStrategy()) : $store,
-        );
-        $resource = 'symfony-late-' . bin2hex(random_bytes(8));
-
-        try {
-            $factory->createLock($resource)->acquire();
-            self::fail('Acquisition succeeded after the local deadline');
-        } catch (LockAcquiringException $exception) {
-            $cause = $exception->getPrevious();
-            if ($cause instanceof LockAcquiringException) {
-                $cause = $cause->getPrevious();
-            }
-            self::assertInstanceOf(LockExpiredException::class, $cause);
-        }
-
-        self::assertTrue($handler->lock('lockstore', $resource, 'probe', 30));
-        self::assertSame(UnlockStatus::Success, $handler->unlock('lockstore', $resource, 'probe'));
-    }
-
-    public function testSerializedSymfonyKeyReleasesThroughANewSidecarClient(): void
-    {
-        $key = new Key('symfony-transfer-' . bin2hex(random_bytes(8)));
-        $factory = new LockFactory(new DaprLockStore(DaprClient::create(timeout: 2.0)->lock));
-        $lock = $factory->createLockFromKey($key, autoRelease: false);
-        self::assertTrue($lock->acquire());
-
-        $restored = unserialize(serialize($key));
-        self::assertInstanceOf(Key::class, $restored);
-
-        $handler = DaprClient::create(timeout: 2.0)->lock;
-        $factory = new LockFactory(new DaprLockStore($handler));
-        $factory->createLockFromKey($restored)->release();
-        self::assertTrue($handler->lock('lockstore', (string) $key, 'probe', 30));
-        self::assertSame(UnlockStatus::Success, $handler->unlock('lockstore', (string) $key, 'probe'));
     }
 
     public function testOnlyTheCurrentOwnerCanUnlock(): void

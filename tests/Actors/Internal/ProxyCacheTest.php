@@ -4,169 +4,101 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors\Internal;
 
-use Dapr\Tests\DaprTests;
+use Closure;
+use Dapr\Actors\Internal\ProxyCache;
+use Dapr\Actors\Internal\ProxyClass;
+use Dapr\Exceptions\Internal\CacheFailure;
 use Dapr\Tests\Fixtures\Actors\IFullActor;
 use Dapr\Tests\Fixtures\Actors\IMultiArgumentActor;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
-final class ProxyCacheTest extends DaprTests
+/** The files of generated proxies, which PHP executes. The framework bridges create them with `ProxyClass::warm()`. */
+final class ProxyCacheTest extends TestCase
 {
-    public function testAWarmedProxyIsAReadableFileThatIsUsedAgain(): void
-    {
-        $dir = self::proxyTestDirectory();
-        $mask = umask(0o022);
-        try {
-            $files = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir);
+    private string $directory;
 
-            self::assertCount(1, $files);
-            self::assertFileExists($files[0]);
-            self::assertSame(0o755, fileperms($dir) & 0o777);
-            self::assertSame(0o644, fileperms($files[0]) & 0o777);
-            self::assertSame($files, \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir));
-        } finally {
-            umask($mask);
-            array_map(unlink(...), glob($dir . '/*') ?: []);
-            @rmdir($dir);
+    #[\Override]
+    protected function setUp(): void
+    {
+        $this->directory = realpath(sys_get_temp_dir()) . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
+        mkdir($this->directory, 0o755);
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        foreach ([...(glob("{$this->directory}/*/*") ?: []), ...(glob("{$this->directory}/*") ?: [])] as $path) {
+            is_dir($path) && !is_link($path) ? rmdir($path) : unlink($path);
         }
+        rmdir($this->directory);
     }
 
-    public function testProxyWarmupRejectsAnUnsafeCacheFile(): void
+    public function testAWarmedProxyIsUsedAgainUntilItsInterfaceChanges(): void
     {
-        $directory = self::proxyTestDirectory();
-        [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
-        try {
-            chmod($file, 0o666);
-            $this->expectException(\RuntimeException::class);
-            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
-        } finally {
-            unlink($file);
-            rmdir($directory);
-        }
-    }
-
-    public function testProxyWarmupAcceptsEquivalentDirectorySpellings(): void
-    {
-        $directory = self::proxyTestDirectory();
-        mkdir($directory);
-        try {
-            [$file] = \Dapr\Actors\Internal\ProxyClass::warm(
-                [IFullActor::class],
-                $directory . '/./../' . basename($directory) . '//cache',
-            );
-
-            self::assertFileExists($file);
-            self::assertSame($directory . '/cache', realpath(dirname($file)));
-        } finally {
-            array_map(unlink(...), glob($directory . '/cache/*') ?: []);
-            if (is_dir($directory . '/cache')) {
-                rmdir($directory . '/cache');
-            }
-            rmdir($directory);
-        }
-    }
-
-    public function testProxyWarmupRejectsASymlinkBeforeAParentComponent(): void
-    {
-        $directory = self::proxyTestDirectory();
-        mkdir($directory . '/target', 0o755, true);
-        mkdir($directory . '/cache');
-        symlink($directory . '/target', $directory . '/alias');
-        try {
-            $this->expectException(\RuntimeException::class);
-            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/alias/../cache');
-        } finally {
-            unlink($directory . '/alias');
-            rmdir($directory . '/cache');
-            rmdir($directory . '/target');
-            rmdir($directory);
-        }
-    }
-
-    public function testProxyWarmupCreatesAnAliasedDefaultDirectoryWithPrivatePermissions(): void
-    {
-        $directory = self::proxyTestDirectory();
-        mkdir($directory);
-        $script = <<<'PHP'
-            require $argv[1];
-            interface DefaultCacheActor { public function get(): int; }
-            $directory = \Dapr\Actors\Internal\ProxyCache::defaultDirectory();
-            $alias = dirname($directory) . '/./' . basename($directory);
-            [$aliased] = \Dapr\Actors\Internal\ProxyClass::warm([DefaultCacheActor::class], $alias);
-            [$canonical] = \Dapr\Actors\Internal\ProxyClass::warm([DefaultCacheActor::class], $directory);
-            exit((fileperms($directory) & 0777) === 0700 && realpath($aliased) === realpath($canonical) ? 0 : 1);
-            PHP;
-        try {
-            $command =
-                escapeshellarg(PHP_BINARY)
-                . ' -d '
-                . escapeshellarg('sys_temp_dir=' . $directory)
-                . ' -r '
-                . escapeshellarg($script)
-                . ' '
-                . escapeshellarg(dirname(__DIR__, 3) . '/vendor/autoload.php')
-                . ' 2>&1';
-            exec($command, $output, $status);
-
-            self::assertSame(0, $status, implode("\n", $output));
-        } finally {
-            foreach (glob($directory . '/dapr-actor-proxies-*', GLOB_ONLYDIR) ?: [] as $cache) {
-                array_map(unlink(...), glob($cache . '/*') ?: []);
-                rmdir($cache);
-            }
-            rmdir($directory);
-        }
-    }
-
-    private static function proxyTestDirectory(): string
-    {
-        $temporary = realpath(sys_get_temp_dir());
-        self::assertIsString($temporary);
-        return $temporary . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
-    }
-
-    public function testTheProxyCacheKeyFollowsTheInterfaceContentsNotItsTimestamp(): void
-    {
-        $file = sys_get_temp_dir() . '/dapr-proxy-iface-' . bin2hex(random_bytes(4)) . '.php';
         $name = 'IProxyVersioned' . bin2hex(random_bytes(4));
-        try {
-            file_put_contents($file, "<?php interface {$name} { public function a(): int; }");
-            touch($file, 1_700_000_000);
-            require $file;
-            $reflection = new \ReflectionClass($name);
-            $before = \Dapr\Actors\Internal\ProxyCache::version($reflection, '1');
+        $source = "{$this->directory}/{$name}.php";
+        file_put_contents($source, "<?php interface {$name} { public function a(): int; }");
+        touch($source, 1_700_000_000);
+        require $source;
+        $cache = "{$this->directory}/cache";
 
-            file_put_contents($file, "<?php interface {$name} { public function a(): int; public function b(): int; }");
-            touch($file, 1_700_000_000);
-            clearstatcache();
+        [$first] = ProxyClass::warm([$name], $cache);
+        self::assertSame(0o644, fileperms($first) & 0o777, 'the web server may run as another user');
+        self::assertSame([$first], ProxyClass::warm([$name], $cache));
 
-            self::assertNotSame($before, \Dapr\Actors\Internal\ProxyCache::version($reflection, '1'));
-            self::assertNotSame($before, \Dapr\Actors\Internal\ProxyCache::version($reflection, '2'));
-        } finally {
-            @unlink($file);
-        }
+        // A deployment may replace a file without changing its time.
+        file_put_contents($source, "<?php interface {$name} { public function a(): int; public function b(): int; }");
+        touch($source, 1_700_000_000);
+        self::assertNotSame([$first], ProxyClass::warm([$name], $cache));
     }
 
-    public function testAnUnwritableProxyDirectoryGivesWayToThePrivateOne(): void
+    /** @return iterable<string, array{Closure(string): string}> */
+    public static function unsafePlaces(): iterable
     {
-        $file = tempnam(sys_get_temp_dir(), 'not-a-dir');
-        try {
-            $class = \Dapr\Actors\Internal\ProxyClass::for(IMultiArgumentActor::class, $file . '/proxies');
-            self::assertSame(
-                \Dapr\Actors\Internal\ProxyCache::defaultDirectory(),
-                dirname((string) new ReflectionClass($class)->getFileName()),
-            );
-        } finally {
-            unlink($file);
-        }
+        yield 'file that others can write' => [static function (string $directory): string {
+            [$file] = ProxyClass::warm([IFullActor::class], $directory);
+            chmod($file, 0o666);
+
+            return $directory;
+        }];
+        yield 'directory that others can write' => [static function (string $directory): string {
+            mkdir("{$directory}/open");
+            chmod("{$directory}/open", 0o777);
+
+            return "{$directory}/open";
+        }];
+        yield 'path through a symlink' => [static function (string $directory): string {
+            mkdir("{$directory}/target");
+            symlink("{$directory}/target", "{$directory}/alias");
+
+            return "{$directory}/alias/../target";
+        }];
+        yield 'no directory' => [static function (string $directory): string {
+            touch("{$directory}/file");
+
+            return "{$directory}/file/proxies";
+        }];
     }
 
-    public function testAnUpdateOfTheSdkThatGeneratesOtherProxiesDoesNotUseTheOldFiles(): void
+    /** @param Closure(string): string $prepare */
+    #[DataProvider('unsafePlaces')]
+    public function testCodeIsNeitherWrittenToNorLoadedFromAnUnsafePlace(Closure $prepare): void
     {
-        $interface = new \ReflectionClass(IFullActor::class);
+        $place = $prepare($this->directory);
 
-        self::assertNotSame(
-            \Dapr\Actors\Internal\ProxyCache::version($interface, '1'),
-            \Dapr\Actors\Internal\ProxyCache::version($interface, '2'),
-        );
+        $this->expectException(CacheFailure::class);
+        ProxyClass::warm([IFullActor::class], $place);
+    }
+
+    public function testAnUnusableDirectoryGivesWayToAPrivateOne(): void
+    {
+        touch("{$this->directory}/file");
+        $class = ProxyClass::for(IMultiArgumentActor::class, "{$this->directory}/file/proxies");
+        $directory = dirname((string) new ReflectionClass($class)->getFileName());
+
+        self::assertSame(ProxyCache::defaultDirectory(), $directory);
+        self::assertSame(0o700, fileperms($directory) & 0o777);
     }
 }

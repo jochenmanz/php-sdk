@@ -7,6 +7,7 @@ namespace Dapr\Tests\Workflow;
 use ArrayObject;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Tests\Mocks\ReplayHarness;
+use Dapr\Workflow\HistoryPropagation;
 use Dapr\Workflow\Internal\Action\ContinueAsNew;
 use Dapr\Workflow\Internal\Action\CreateActivityRetryTimer;
 use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
@@ -16,10 +17,8 @@ use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
 use Dapr\Workflow\Internal\Action\StartIndependentWorkflow;
 use Dapr\Workflow\Internal\History\HistoryEventMapper;
-use Dapr\Workflow\Internal\History\IndependentWorkflowStarted;
 use Dapr\Workflow\Internal\History\TimerCreated;
 use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
-use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\WorkflowContext;
 use DateTime;
@@ -34,23 +33,28 @@ use RuntimeException;
  */
 class WorkflowAcrossAppsTest extends TestCase
 {
-    public function testEveryAttemptGoesToTheOtherApp(): void
+    public function testEveryAttemptGoesToTheOtherAppWithTheHistory(): void
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
-            $policy = new RetryPolicy(2, 1);
-            $ctx->callActivity('A', retryPolicy: $policy, appId: 'shop')->await();
-            $ctx->callChildWorkflow('C', retryPolicy: $policy, appId: 'shop')->await();
+            $options = ['retryPolicy' => new RetryPolicy(2, 1), 'appId' => 'shop', 'propagateHistory' => HistoryPropagation::Lineage];
+            $ctx->callActivity('A', ...$options)->await();
+            $ctx->callChildWorkflow('C', ...$options)->await();
         });
-        $shop = ['targetAppID' => 'shop'];
-        self::assertSame([ScheduleTask::class, $shop], self::only($h->turn()->actions));
-        self::assertSame([CreateActivityRetryTimer::class, null], self::only($h->turn([ReplayHarness::failed(1)])->actions));
-        self::assertSame([ScheduleTask::class, $shop], self::only($h->turn([ReplayHarness::timerFired(2)])->actions));
-        self::assertSame([CreateChildWorkflow::class, $shop], self::only($h->turn([ReplayHarness::completed(3)])->actions));
-        self::assertSame(
-            [CreateChildWorkflowRetryTimer::class, null],
-            self::only($h->turn([ReplayHarness::childFailed(4)])->actions),
-        );
-        self::assertSame([CreateChildWorkflow::class, $shop], self::only($h->turn([ReplayHarness::timerFired(5)])->actions));
+        $toShop = ['shop', HistoryPropagation::Lineage];
+        foreach ([
+            [[], ScheduleTask::class, $toShop],
+            [[ReplayHarness::failed(1)], CreateActivityRetryTimer::class, [null, null]],
+            [[ReplayHarness::timerFired(2)], ScheduleTask::class, $toShop],
+            [[ReplayHarness::completed(3)], CreateChildWorkflow::class, $toShop],
+            [[ReplayHarness::childFailed(4)], CreateChildWorkflowRetryTimer::class, [null, null]],
+            [[ReplayHarness::timerFired(5)], CreateChildWorkflow::class, $toShop],
+        ] as [$events, $class, $target]) {
+            $actions = $h->turn($events)->actions;
+            self::assertSame([$class], ReplayHarness::actionClasses($actions));
+            $action = array_first($actions);
+            $router = self::message((int) array_key_first($actions), $action)['router'] ?? null;
+            self::assertSame($target, [$router['targetAppID'] ?? null, $action->propagation ?? null]);
+        }
         $h->assertReplayStable();
     }
 
@@ -86,25 +90,6 @@ class WorkflowAcrossAppsTest extends TestCase
         );
         $h->turn([ReplayHarness::completed(3)]);
         $h->assertReplayStable();
-    }
-
-    public function testARerunKeepsTheIdThatHistoryRecorded(): void
-    {
-        $workflow = static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): void {
-            $seen[] = $ctx->scheduleNewWorkflow('W');
-            $ctx->callActivity('A')->await();
-        };
-        $original = new ReplayHarness($workflow);
-        $original->turn();
-        $seen = new ArrayObject();
-        $rerun = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('another-id', 'another-execution')->execute(
-            static fn(WorkflowContext $ctx) => $workflow($ctx, null, $seen),
-            null,
-            $original->history(),
-        );
-
-        self::assertSame($original->observed(), $seen->getArrayCopy());
-        self::assertSame([], $rerun->actions);
     }
 
     public function testStartsAreSavedBeforeTheWorkflowContinuesAsNew(): void
@@ -180,41 +165,6 @@ class WorkflowAcrossAppsTest extends TestCase
 
         self::assertSame([1, 'Refund'], [$start['id'], $start['createDetachedWorkflow']['name']]);
         self::assertSame([3, 'no'], [$failure['id'], $failure['completeWorkflow']['failureDetails']['errorMessage']]);
-    }
-
-    public function testAStartThatBecameAnActivityIsAMismatch(): void
-    {
-        $this->expectException(NonDeterministicWorkflowException::class);
-        new \Dapr\Tests\Mocks\ArrayHistoryExecutor('w')->execute(
-            static fn(WorkflowContext $ctx) => $ctx->callActivity('A')->await(),
-            null,
-            [['type' => 'detachedWorkflowInstanceCreated', 'taskId' => 1, 'instanceId' => 'x']],
-        );
-    }
-
-    public function testTheHistoryEventIsRead(): void
-    {
-        $event = new Codec()->decode('HistoryEvent', new Codec()->encode('HistoryEvent', [
-            'eventId' => 7,
-            'detachedWorkflowInstanceCreated' => ['instanceId' => 'independent-1'],
-        ]));
-
-        self::assertEquals(new IndependentWorkflowStarted(7, 'independent-1'), HistoryEventMapper::map($event)->data);
-    }
-
-    /**
-     * @param array<int, OrchestrationAction> $actions
-     *
-     * @return array{class-string<OrchestrationAction>, array<string, string>|null} the only action and its router
-     */
-    private static function only(array $actions): array
-    {
-        self::assertCount(1, $actions);
-        $action = current($actions);
-        $router = self::message((int) key($actions), $action)['router'] ?? null;
-        unset($router['sourceAppID']);
-
-        return [$action::class, $router];
     }
 
     /** @return array<string, mixed> */

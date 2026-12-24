@@ -120,13 +120,6 @@ class WorkflowVersionTest extends TestCase
         self::assertSame('true', $this->answer($patched)['actions'][0]['completeWorkflow']['result']['value']);
     }
 
-    public function testAnInstanceWithAVersionWaitsEvenIfTheWholeWorkflowIsMissing(): void
-    {
-        $this->turn(new Registry()->versionedWorkflow('W', ['v1' => self::steps('A')]));
-
-        self::assertSame(['workflowVersionNotAvailable'], $this->turn(new Registry(), [self::completed(1)]));
-    }
-
     public function testOnlyAnInstanceWithPatchesWaitsForAWorkflowWithoutVersions(): void
     {
         $this->turn(new Registry()->workflow('W', static function (WorkflowContext $context): void {
@@ -190,25 +183,26 @@ class WorkflowVersionTest extends TestCase
 
     /**
      * @param array<array-key, Closure> $before
-     * @param array<array-key, Closure> $after
      */
     #[DataProvider('missingVersions')]
-    public function testAnInstanceWithoutItsVersionWaitsForAnotherWorker(array $before, array $after): void
+    public function testAnInstanceWithoutItsVersionWaitsForAnotherWorker(array $before, Registry $after): void
     {
         $this->turn(new Registry()->versionedWorkflow('W', $before));
 
         self::assertSame(
             ['workflowVersionNotAvailable'],
-            $this->turn(new Registry()->versionedWorkflow('W', $after), [self::completed(1)]),
+            $this->turn($after, [self::completed(1)]),
         );
     }
 
-    /** @return iterable<string, array{array<array-key, Closure>, array<array-key, Closure>}> */
+    /** @return iterable<string, array{array<array-key, Closure>, Registry}> */
     public static function missingVersions(): iterable
     {
-        yield 'removed' => [['v1' => self::steps('A')], ['v2' => self::steps('A')]];
-        yield 'back to no versions' => [['v1' => self::steps('A')], ['' => self::steps('A')]];
-        yield 'started before the versions' => [['' => self::steps('A')], ['v1' => self::steps('A')]];
+        $now = static fn(string $version): Registry => new Registry()->versionedWorkflow('W', [$version => self::steps('A')]);
+        yield 'removed' => [['v1' => self::steps('A')], $now('v2')];
+        yield 'back to no versions' => [['v1' => self::steps('A')], $now('')];
+        yield 'started before the versions' => [['' => self::steps('A')], $now('v1')];
+        yield 'whole workflow removed' => [['v1' => self::steps('A')], new Registry()];
     }
 
     public function testPatchesAndNamedVersionsDoNotMix(): void

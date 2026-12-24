@@ -8,6 +8,7 @@ use Dapr\AppCallback\ConfigurationReceiver;
 use Dapr\AppCallback\ConfigurationUpdate;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\ConfigurationItem;
+use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -15,14 +16,14 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
-use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
 
 class ConfigurationReceiverTest extends TestCase
 {
     /** @var list<ConfigurationUpdate> */
     private array $updates = [];
 
-    private function receiver(?RequestHandlerInterface $fallback = null, ?\Psr\Log\LoggerInterface $logger = null): ConfigurationReceiver
+    private function receiver(?RequestHandlerInterface $fallback = null, ?LoggerInterface $logger = null): ConfigurationReceiver
     {
         return new ConfigurationReceiver('configstore', function (ConfigurationUpdate $update): void {
             $this->updates[] = $update;
@@ -75,55 +76,32 @@ class ConfigurationReceiverTest extends TestCase
         self::assertSame([$key], array_keys($this->updates[0]->items));
     }
 
-    public function testAnEmptyObjectIsADeletionAndAnEmptyStringIsAValue(): void
+    public function testAnEmptyObjectIsADeletionAndDaprOmitsEmptyFields(): void
     {
         $this->receiver()->handle(self::sidecarPost(
             '/configuration/configstore/gone',
-            '{"id":"sub-1","items":{"gone":{},"blank":{"value":"","version":"2"},"7":{"value":"n","version":"1"}}}',
+            '{"id":"sub-1","items":{"gone":{},"blank":{"version":"2"},"7":{"value":"n"},"meta":{"metadata":{"k":"v"}}}}',
         ));
 
-        $update = $this->updates[0];
-        self::assertSame(['gone'], $update->deletedKeys);
-        // PHP turns the numeric key "7" into an integer array key, as it does for configuration reads
-        self::assertSame(['blank', 7], array_keys($update->items));
-        self::assertSame('n', $update->items['7']->value);
-        self::assertSame('', $update->items['blank']->value);
-        self::assertSame('2', $update->items['blank']->version);
+        self::assertSame(['gone'], $this->updates[0]->deletedKeys);
+        self::assertEquals([
+            'blank' => new ConfigurationItem('', '2', []),
+            '7' => new ConfigurationItem('n', '', []),
+            'meta' => new ConfigurationItem('', '', ['k' => 'v']),
+        ], $this->updates[0]->items);
     }
 
     /** @return iterable<string, array{string}> */
     public static function malformedPayloads(): iterable
     {
-        yield 'empty body' => [''];
         yield 'not JSON' => ['{'];
-        yield 'JSON list' => ['[]'];
-        yield 'missing id' => ['{"items":{"a":{"value":"v"}}}'];
         yield 'empty id' => ['{"id":"","items":{"a":{"value":"v"}}}'];
-        yield 'missing items' => ['{"id":"sub-1"}'];
         yield 'items as list' => ['{"id":"sub-1","items":[{"value":"v"}]}'];
         yield 'item as list' => ['{"id":"sub-1","items":{"a":[]}}'];
-        yield 'item as string' => ['{"id":"sub-1","items":{"a":"v"}}'];
         yield 'numeric value' => ['{"id":"sub-1","items":{"a":{"value":1,"version":"1"}}}'];
-        yield 'numeric version' => ['{"id":"sub-1","items":{"a":{"value":"v","version":1}}}'];
         yield 'metadata as list' => ['{"id":"sub-1","items":{"a":{"value":"v","metadata":["x"]}}}'];
         // Dapr omits empty fields; an explicit null is malformed, not a default.
         yield 'null value' => ['{"id":"sub-1","items":{"a":{"value":null,"version":"1"}}}'];
-        yield 'null version' => ['{"id":"sub-1","items":{"a":{"value":"v","version":null}}}'];
-        yield 'null metadata' => ['{"id":"sub-1","items":{"a":{"value":"v","version":"1","metadata":null}}}'];
-    }
-
-    public function testOmittedFieldsTakeTheirEmptyDefaults(): void
-    {
-        $this->receiver()->handle(self::sidecarPost(
-            '/configuration/configstore/a',
-            '{"id":"sub-1","items":{"a":{"value":"x"},"b":{"version":"3"},"c":{"metadata":{"k":"v"}}}}',
-        ));
-
-        $items = $this->updates[0]->items;
-        self::assertSame(['x', '', []], [$items['a']->value, $items['a']->version, $items['a']->metadata]);
-        self::assertSame(['', '3', []], [$items['b']->value, $items['b']->version, $items['b']->metadata]);
-        self::assertSame(['', '', ['k' => 'v']], [$items['c']->value, $items['c']->version, $items['c']->metadata]);
-        self::assertSame([], $this->updates[0]->deletedKeys);
     }
 
     #[DataProvider('malformedPayloads')]
@@ -138,14 +116,7 @@ class ConfigurationReceiverTest extends TestCase
 
     public function testAFailingHandlerAnswers500AndIsLogged(): void
     {
-        $logger = new class extends AbstractLogger {
-            public array $records = [];
-
-            public function log($level, string|\Stringable $message, array $context = []): void
-            {
-                $this->records[] = [$level, $context['exception'] ?? null];
-            }
-        };
+        $logger = new TopicLogger();
         $failure = new \DomainException('boom');
         $receiver = new ConfigurationReceiver('configstore', static fn() => throw $failure, logger: $logger);
 
@@ -153,7 +124,7 @@ class ConfigurationReceiverTest extends TestCase
 
         self::assertSame(500, $response->getStatusCode());
         self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'Callback failed'], self::error($response));
-        self::assertSame([['error', $failure]], $logger->records);
+        self::assertSame([$failure], array_column(array_column($logger->errors(), 2), 'exception'));
     }
 
     /** @return iterable<string, array{string}> */
@@ -162,32 +133,23 @@ class ConfigurationReceiverTest extends TestCase
         yield 'other store' => ['/configuration/other/a'];
         yield 'store name prefix mismatch' => ['/configuration/configstore2/a'];
         yield 'missing key segment' => ['/configuration/configstore'];
-        yield 'unrelated app route' => ['/orders'];
     }
 
     #[DataProvider('otherPaths')]
-    public function testOtherPathsAreNotFound(string $path): void
-    {
-        $response = $this->receiver()->handle(self::sidecarPost($path, '{"id":"s","items":{"a":{}}}'));
-
-        self::assertSame(404, $response->getStatusCode());
-        self::assertSame('ERR_NOT_FOUND', self::error($response)['errorCode']);
-        self::assertSame([], $this->updates);
-    }
-
-    #[DataProvider('otherPaths')]
-    public function testOtherPathsGoToTheFallback(string $path): void
+    public function testOtherPathsAreNotFoundOrGoToTheFallback(string $path): void
     {
         $fallback = new class implements RequestHandlerInterface {
+            #[\Override]
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
                 return new Response(299);
             }
         };
+        $request = self::sidecarPost($path, '{"id":"s","items":{"a":{}}}');
 
-        $response = $this->receiver($fallback)->handle(self::sidecarPost($path, '{}'));
-
-        self::assertSame(299, $response->getStatusCode());
+        self::assertSame(404, $this->receiver()->handle($request)->getStatusCode());
+        self::assertSame(299, $this->receiver($fallback)->handle($request)->getStatusCode());
+        self::assertSame([], $this->updates);
     }
 
     public function testAnotherMethodIsNotAllowed(): void

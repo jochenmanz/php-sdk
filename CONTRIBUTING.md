@@ -14,12 +14,12 @@ composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
 
 ## The public API
 
-Applications may rely on every class outside an `Internal` namespace, its public members, the protected members of classes that they
-may extend, and the settings: environment variables, the configuration of the Symfony bundle and of Laravel, and the options of
+Unless it is marked `@internal`, applications may rely on every class outside an `Internal` namespace, its public members, the
+protected members of classes that they may extend, and the settings: environment variables, the configuration of the Symfony bundle and of Laravel, and the options of
 their commands. Within 2.x these can be added but not removed or changed, so add one only when an application needs it.
 
-- **`Internal`:** everything else belongs in an `Internal` namespace, or gets `@internal` if it must stay on a public class. It may
-  change in any release.
+- **`Internal`:** what applications do not need goes into an `Internal` namespace, or gets `@internal` if it has to stay where it is.
+  It may change in any release.
 - **`@experimental`:** marks what depends on an alpha API of Dapr or on the scheduler. It may change in a 2.x version; mention that
   in the changelog.
 

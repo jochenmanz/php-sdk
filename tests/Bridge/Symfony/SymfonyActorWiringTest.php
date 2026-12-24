@@ -39,6 +39,12 @@ final class SymfonyMailer
 
 final class SymfonyUnregisteredAuditLog {}
 
+final class SymfonyTimerState
+{
+    /** @var list<string> */
+    public array $runs = [];
+}
+
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface SymfonyTimerActorApi
 {
@@ -61,6 +67,8 @@ final class SymfonyTimerActor extends Actor implements SymfonyTimerActorApi
 
     public function run(): string
     {
+        $this->state(SymfonyTimerState::class)->runs[] = 'ran';
+
         return 'ran';
     }
 }
@@ -336,7 +344,7 @@ class SymfonyActorWiringTest extends TestCase
         return $builder;
     }
 
-    public function testTheHostedRuntimeGivesOnActivationTimersTheRegisteredAliasAndId(): void
+    public function testAHostedActorCreatesTimersAndSavesStateUnderItsRegisteredAliasAndId(): void
     {
         SymfonyRecordingTransport::$requests = [];
 
@@ -346,7 +354,11 @@ class SymfonyActorWiringTest extends TestCase
 
         self::assertSame('"ran"', (string) $response->getBody());
         self::assertSame(
-            [['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/timers/tick']],
+            [
+                ['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/timers/tick'],
+                ['GET', '/v1.0/actors/SymfonyTimerAlias/sym-1/state/runs'],
+                ['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/state'],
+            ],
             SymfonyRecordingTransport::$requests,
         );
     }

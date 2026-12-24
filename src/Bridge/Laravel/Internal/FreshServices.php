@@ -6,7 +6,6 @@ namespace Dapr\Bridge\Laravel\Internal;
 
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
-use Illuminate\Log\LogManager;
 use Illuminate\Support\Facades\Facade;
 
 /**
@@ -21,8 +20,10 @@ final class FreshServices
     public static function reset(Application $app): void
     {
         $log = $app->make('log');
-        if ($log instanceof LogManager) {
-            $log->flushSharedContext()->withoutContext();
+        foreach (['flushSharedContext', 'withoutContext'] as $forget) {
+            if (method_exists($log, $forget)) {
+                $log->{$forget}();
+            }
         }
         if ($app instanceof Container) {
             $app->forgetScopedInstances();

@@ -10,12 +10,12 @@ use Dapr\Client\ConfigurationSubscription;
  * Thrown into a task cancelled by {@see \Dapr\Concurrency\Concurrent::all()} or
  * {@see \Dapr\Concurrency\Concurrent::race()} at the call it is suspended on, or at its next
  * one, so `finally` blocks run.
- * Does not extend {@see DaprException}, so `catch (DaprException)` will not swallow it.
+ * It is an `\Error`, so neither `catch (DaprException)` nor a library that catches `\Exception` swallows it.
  *
  * Cleanup code (including further sidecar calls) may run before returning, though the task's result is discarded:
  * `all()` rethrows the originating failure and `race()` returns the winner.
  */
-final class TaskCancelled extends \Exception implements DaprThrowable
+final class TaskCancelled extends \Error implements DaprThrowable
 {
     /**
      * @internal

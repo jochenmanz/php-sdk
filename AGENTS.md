@@ -47,7 +47,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   is kept in a `FiberLocal` (as in `ReentrancyTokenContext`). Wait inside a
   handler with `Concurrent::delay()`, never `usleep()`; a `catch` around a suspending call should name `DaprException`,
   never `\Throwable` or `DaprThrowable`, so `TaskCancelled` propagates. A class that checks state, suspends on a call,
-  and then acts (the lock store, the cache pool, `ActorStates`) must treat the suspension as an
+  and then acts (the lock store, `ActorStates`) must treat the suspension as an
   interleaving point. Caller code (hydration into `$as`, callbacks) runs in the calling task, never inside a promise
   callback. Entry points that pass a stream to or from the caller (`getStream()`, `encryptStream()`,
   PSR-7 bodies) wait synchronously instead. A PHP property hook must not wait: PHP holds its recursion guard while the

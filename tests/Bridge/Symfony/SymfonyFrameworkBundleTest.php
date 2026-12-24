@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony;
 
+use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeActor;
 use Dapr\Tests\Fixtures\Symfony\SymfonyFrameworkKernel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Contracts\Cache\ItemInterface;
 
 // @mago-expect lint:too-many-methods — one test per wiring concern of the compiled router
 class SymfonyFrameworkBundleTest extends TestCase
@@ -64,6 +66,7 @@ class SymfonyFrameworkBundleTest extends TestCase
                 ['name' => 'raw-byte', 'handler' => 'app.binding_handler', 'route' => '/raw/%FF'],
             ],
             'jobs' => [['name' => 'nightly', 'handler' => 'app.job_handler'], ['name' => '*', 'handler' => 'app.any_job_handler']],
+            'transports' => ['cache' => true],
         ]);
         $kernel->boot();
 
@@ -181,6 +184,18 @@ class SymfonyFrameworkBundleTest extends TestCase
         self::assertSame([200, 200], [$reminder->getStatusCode(), $deactivation->getStatusCode()]);
         self::assertSame(['nightly'], array_column($this->service('app.job_handler')->received, 'name'));
         self::assertSame(['a/b'], array_column($this->service('app.any_job_handler')->received, 'name'));
+    }
+
+    public function testAPoolOfTheAppKeepsItsValuesInTheStateStore(): void
+    {
+        $cache = $this->service('app.prices');
+        $compute = static fn(ItemInterface $item): int => $item->expiresAfter(60)->tag('prices') ? 5 : 0;
+
+        self::assertSame(5, $cache->get('price', $compute));
+        self::assertSame(5, $cache->get('price', static fn(): int => self::fail('The value is not in the cache')));
+        self::assertStringContainsString('cache%3A', $this->service(FakeSidecar::class)->requests[0]->path);
+        $cache->invalidateTags(['prices']);
+        self::assertSame(6, $cache->get('price', static fn(): int => 6));
     }
 
     private function service(string $id): object

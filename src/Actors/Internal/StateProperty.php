@@ -59,8 +59,8 @@ final class StateProperty
      */
     public function assign(mixed $value): void
     {
-        // @mago-expect analysis:avoid-catching-error — a constructor or property of another type raises a TypeError
-        // @mago-expect analysis:avoid-catching-error — and an unusable timezone name a ValueError
+        // A constructor or property of another type raises a TypeError,
+        // and an unusable timezone name a ValueError
         try {
             // @mago-expect analysis:mixed-assignment — properties have any type
             $typed = Hydrator::resolveFromProperty($this->property, $value);

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Symfony;
 
+use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\DaprBundle;
+use Dapr\Client\Internal\Transport\SidecarTransport;
+use Dapr\Testing\FakeSidecar;
 use Psr\Log\NullLogger;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Kernel;
@@ -38,12 +41,17 @@ final class SymfonyFrameworkKernel extends Kernel
             'http_method_override' => false,
             'handle_all_throwables' => true,
             'php_errors' => ['log' => false],
+            'cache' => ['pools' => [
+                'app.prices' => ['adapter' => 'cache.adapter.psr6', 'provider' => DaprCachePool::class, 'tags' => true, 'public' => true],
+            ]],
         ]);
         $container->extension('dapr', $this->daprConfig);
 
         $services = $container->services();
         // FrameworkBundle's default logger writes every matched route to stderr.
         $services->set('logger', NullLogger::class);
+        $services->set(FakeSidecar::class);
+        $services->alias(SidecarTransport::class, FakeSidecar::class);
         $services->set('app.topic_handler', SymfonyRecordingTopicHandler::class);
         $services->set('app.binding_handler', SymfonyRecordingBindingHandler::class);
         $services->set('app.job_handler', SymfonyRecordingJobHandler::class);

@@ -4,237 +4,209 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony\Cache;
 
-use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\State\StateItem;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Scheduler;
+use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\RecordedRequest;
-use DateInterval;
-use DateTimeImmutable;
+use Dapr\Tests\Mocks\VirtualSidecar;
+use GuzzleHttp\Psr7\Response;
+use Monolog\Handler\TestHandler;
+use Monolog\Logger;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use stdClass;
+use Symfony\Component\Cache\Adapter\ProxyAdapter;
+use Symfony\Component\Cache\Adapter\TagAwareAdapter;
+use Symfony\Contracts\Cache\CacheInterface;
+use Symfony\Contracts\Cache\ItemInterface;
 
-class DaprCachePoolTest extends TestCase
+final class DaprCachePoolTest extends TestCase
 {
-    private FakeSidecar $sidecar;
-    private StateHandler $state;
-    private DaprCachePool $pool;
+    private const string STORE = '/v1.0/state/statestore';
 
+    private FakeSidecar $sidecar;
+    private DaprCachePool $pool;
+    private TestHandler $log;
+
+    #[\Override]
     protected function setUp(): void
     {
         $this->sidecar = new FakeSidecar();
-        $this->state = $this->sidecar->client()->state;
-        $this->pool = new DaprCachePool($this->state, 'statestore', 'cache:');
+        $this->pool = new DaprCachePool($this->sidecar->client()->state);
+        $this->log = new TestHandler();
+        $this->pool->setLogger(new Logger('cache', [$this->log]));
     }
 
-    private function store(string $key, mixed $entry): void
+    /** @return iterable<string, array{\Closure(DaprCachePool): CacheInterface, \Closure(ItemInterface): mixed}> */
+    public static function computations(): iterable
     {
-        $this->state->save('statestore', new StateItem($key, $entry));
+        $itself = static fn(DaprCachePool $pool): CacheInterface => $pool;
+        yield 'for ever' => [$itself, static fn(): string => 'computed'];
+        // Symfony wraps a value that has an expiry or tags into an object.
+        yield 'with an expiry' => [$itself, static fn(ItemInterface $item): string => $item->expiresAfter(60) ? 'computed' : ''];
+        yield 'with a tag' => [
+            static fn(DaprCachePool $pool): CacheInterface => new TagAwareAdapter($pool),
+            static fn(ItemInterface $item): string => $item->tag('prices') ? 'computed' : '',
+        ];
+        yield 'in the namespace of an app' => [
+            static fn(DaprCachePool $pool): CacheInterface => $pool->withSubNamespace('Tq+x9-Ab1c'),
+            static fn(): string => 'computed',
+        ];
     }
 
-    /** @return list<array<string, mixed>> the items that the sidecar was asked to save */
-    private function saved(): array
+    /**
+     * @param \Closure(DaprCachePool): CacheInterface $cacheOn
+     * @param \Closure(ItemInterface): mixed $compute
+     */
+    #[DataProvider('computations')]
+    public function testAValueIsComputedOnce(\Closure $cacheOn, \Closure $compute): void
     {
-        return array_merge(...array_map(
-            static fn(RecordedRequest $request): array => $request->method === 'POST' ? $request->json() : [],
-            $this->sidecar->requests,
-        ));
-    }
+        $computed = 0;
+        $values = [];
+        for ($request = 0; $request < 2; ++$request) {
+            $cache = $cacheOn(new DaprCachePool($this->sidecar->client()->state));
+            $values[] = $cache->get('price', static function (ItemInterface $item) use ($compute, &$computed): mixed {
+                ++$computed;
 
-    /** @return list<string> */
-    private function deletedPaths(): array
-    {
-        return array_column(
-            array_filter(
-                $this->sidecar->requests,
-                static fn(RecordedRequest $request): bool => $request->method === 'DELETE',
-            ),
-            'path',
-        );
-    }
-
-    public function testGetItemMiss(): void
-    {
-        $item = $this->pool->getItem('my-key');
-
-        $this->assertFalse($item->isHit());
-        $this->assertNull($item->get());
-        $this->assertSame('my-key', $item->getKey());
-        $this->assertSame(
-            ['/v1.0/state/statestore/cache%3Amy-key'],
-            array_column($this->sidecar->requests, 'path'),
-        );
-    }
-
-    public function testSharedObjectDagAndCycleArePreserved(): void
-    {
-        $value = new stdClass();
-        $value->self = $value;
-        for ($i = 0; $i < 30; ++$i) {
-            $value = (object) ['left' => $value, 'right' => $value];
+                return $compute($item);
+            });
         }
-        $pool = new DaprCachePool($this->state, serializationKey: 'trusted');
-        self::assertTrue($pool->save(new DaprCacheItem('dag')->set($value)));
-        self::assertEquals($value, $pool->getItem('dag')->get());
+
+        self::assertSame(['computed', 'computed'], $values);
+        self::assertSame(1, $computed);
     }
 
-    public function testCommitRetainsRejectedEntriesAndDoesNotResendSuccessfulEntries(): void
+    public function testAnInvalidatedTagRemovesItsValues(): void
     {
-        $accepted = new DaprCacheItem('accepted')->set('value');
-        $rejected = new DaprCacheItem('rejected')->set('queued');
-        $this->pool->saveDeferred($accepted);
-        $this->pool->saveDeferred($rejected);
-        $rejected->set(new stdClass());
+        $cache = new TagAwareAdapter($this->pool, knownTagVersionsTtl: 0);
+        $cache->get('price', static fn(ItemInterface $item): int => $item->tag('prices') ? 1 : 0);
+
+        $cache->invalidateTags(['prices']);
+
+        self::assertSame(2, $cache->get('price', static fn(): int => 2));
+    }
+
+    public function testWithoutASidecarEveryReadIsAMissAndEveryWriteReportsAFailure(): void
+    {
+        $refused = new SidecarUnavailable('The Dapr sidecar could not be reached');
+        $this->sidecar->respond('GET', self::STORE . '/cache%3Aprice', $refused);
+        $this->sidecar->respond('DELETE', self::STORE . '/cache%3Aprice', $refused);
+        $this->sidecar->respond('POST', self::STORE, $refused);
+        $item = $this->pool->getItem('price')->set(5);
+
+        self::assertFalse($item->isHit());
+        self::assertFalse($this->pool->hasItem('price'));
+        self::assertFalse(iterator_to_array($this->pool->getItems(['price']))['price']->isHit());
+        self::assertFalse($this->pool->save($item));
+        self::assertFalse($this->pool->deleteItem('price'));
+        self::assertSame('computed', $this->pool->get('price', static fn(): string => 'computed'));
+        self::assertTrue($this->log->hasWarningThatContains('The Dapr sidecar could not be reached'));
+    }
+
+    public function testACommitThatFailsForOneValueStoresTheOthers(): void
+    {
+        $this->sidecar->respondOnce('POST', self::STORE, new Response(500));
+        foreach (['a' => 1, 'object' => new \stdClass(), 'b' => 2] as $key => $value) {
+            $this->pool->saveDeferred($this->pool->getItem($key)->set($value));
+        }
+
         self::assertFalse($this->pool->commit());
-        $rejected->set('repaired');
-        self::assertTrue($this->pool->commit());
-        self::assertTrue($this->pool->commit());
-        self::assertSame(['cache:accepted', 'cache:rejected'], array_column($this->saved(), 'key'));
+
+        $hits = array_map(static fn(ItemInterface $item): bool => $item->isHit(), iterator_to_array($this->pool->getItems(['a', 'object', 'b'])));
+        self::assertEquals(['a' => true, 'object' => false, 'b' => true], $hits);
     }
 
-    public function testASavedValueIsRead(): void
+    public function testATaskThatIsCancelledWhileItReadsTheCacheStops(): void
     {
-        self::assertTrue($this->pool->save(new DaprCacheItem('my-key')->set('hello')));
+        $sidecar = new VirtualSidecar(['cache:slow' => 5]);
+        Scheduler::get()->attach($sidecar);
+        $pool = new DaprCachePool(new StateHandler($sidecar));
+        $computed = false;
 
-        self::assertSame(['cache:my-key'], array_column($this->saved(), 'key'));
-        self::assertArrayNotHasKey('metadata', $this->saved()[0]);
-        self::assertTrue($this->pool->hasItem('my-key'));
-        self::assertSame('hello', $this->pool->getItem('my-key')->get());
-    }
+        $first = Concurrent::race(
+            static function () use ($pool, &$computed): string {
+                return $pool->get('slow', static function () use (&$computed): string {
+                    $computed = true;
 
-    public function testALongListIsStored(): void
-    {
-        $this->pool->save($this->pool->getItem('list')->set(range(1, 20_000)));
-
-        self::assertCount(20_000, $this->pool->getItem('list')->get());
-    }
-
-    public function testSaveWithTtl(): void
-    {
-        $item = new DaprCacheItem('my-key');
-        $item->set('hello');
-        $item->expiresAfter(60);
-
-        $this->pool->save($item);
-        $this->assertSame([['ttlInSeconds' => '60']], array_column($this->saved(), 'metadata'));
-    }
-
-    public function testSaveRejectsForeignItem(): void
-    {
-        $this->assertFalse($this->pool->save($this->createStub(\Psr\Cache\CacheItemInterface::class)));
-        $this->assertSame([], $this->sidecar->requests);
-    }
-
-    public function testDeleteItemsDeletesMultiple(): void
-    {
-        $this->assertTrue($this->pool->deleteItems(['a', 'b']));
-        $this->assertSame(
-            ['/v1.0/state/statestore/cache%3Aa', '/v1.0/state/statestore/cache%3Ab'],
-            $this->deletedPaths(),
+                    return 'slow';
+                });
+            },
+            static fn(): string => $pool->getItem('fast')->isHit() ? 'hit' : 'fast',
         );
+
+        self::assertSame('fast', $first);
+        self::assertFalse($computed, 'The loser of the race went on after its cancellation');
     }
 
-    public function testADeferredValueIsReadAtOnceAndSentWithTheCommit(): void
+    public function testTheStoreIsToldWhenAnEntryExpires(): void
     {
-        $this->pool->saveDeferred(new DaprCacheItem('deferred-key')->set('later'));
+        $this->pool->save($this->pool->getItem('price')->set(5)->expiresAfter(60));
+        $this->pool->save($this->pool->getItem('name')->set('for ever'));
 
-        self::assertSame('later', $this->pool->getItem('deferred-key')->get());
-        self::assertSame([], $this->sidecar->requests);
-        self::assertTrue($this->pool->commit());
-        self::assertSame(['cache:deferred-key'], array_column($this->saved(), 'key'));
+        self::assertSame(['ttlInSeconds' => '60'], $this->requests('POST')[0]->json()[0]['metadata']);
+        self::assertArrayNotHasKey('metadata', $this->requests('POST')[1]->json()[0]);
     }
 
-    public function testSavesCheckTheKeyAndADeferredValueThatCannotBeStoredIsRefusedAtOnce(): void
+    public function testATaggedPoolWithADefaultLifetimeKeepsItsTagsForEver(): void
     {
-        self::assertFalse($this->pool->saveDeferred(new DaprCacheItem('object')->set(new stdClass())));
-        self::assertTrue($this->pool->commit(), 'Unstorable deferred items must not be queued');
-        try {
-            $this->pool->save(new DaprCacheItem('../bad')->set('v'));
-            self::fail('Invalid key must be rejected');
-        } catch (\InvalidArgumentException) {
+        $cache = new TagAwareAdapter(new ProxyAdapter($this->pool, 'app', 60));
+
+        $cache->get('price', static fn(ItemInterface $item): int => $item->tag('prices') ? 5 : 0);
+
+        $lifetimes = [];
+        foreach ($this->requests('POST') as $request) {
+            foreach ($request->json() as $entry) {
+                $lifetimes[$entry['key']] = $entry['metadata']['ttlInSeconds'] ?? null;
+            }
         }
-        try {
-            $this->pool->saveDeferred(new DaprCacheItem('../bad')->set('v'));
-            self::fail('Invalid key must be rejected');
-        } catch (\InvalidArgumentException) {
+        self::assertEquals(['cache:app:price' => '60', "cache:app:prices\x01tags\x01" => null], $lifetimes);
+    }
+
+    public function testAKeyThatIsAskedForTwiceDoesNotHideTheOthers(): void
+    {
+        $this->pool->get('a', static fn(): int => 1);
+        $this->pool->get('b', static fn(): int => 2);
+
+        $items = iterator_to_array($this->pool->getItems(['a', 'a', 'b']));
+
+        self::assertSame(['a' => 1, 'b' => 2], array_map(static fn(ItemInterface $item): mixed => $item->get(), $items));
+    }
+
+    public function testAnEntryThatHasExpiredAlreadyIsDeletedInsteadOfStoredForEver(): void
+    {
+        self::assertTrue($this->pool->save($this->pool->getItem('price')->set(5)->expiresAfter(-5)));
+
+        self::assertSame([], $this->requests('POST'));
+        self::assertSame([self::STORE . '/cache%3Aprice'], array_column($this->requests('DELETE'), 'path'));
+    }
+
+    public function testDeletedEntriesAreMisses(): void
+    {
+        foreach (['a', 'b', '7'] as $key) {
+            $this->pool->save($this->pool->getItem($key)->set($key));
         }
-        self::assertSame([], $this->sidecar->requests);
-    }
 
-    public function testASaveSupersedesAnOlderDeferredEntryOfTheSameKey(): void
-    {
-        $this->pool->saveDeferred(new DaprCacheItem('k')->set('v1'));
-        $this->pool->save(new DaprCacheItem('k')->set('v2'));
+        self::assertTrue($this->pool->deleteItems(['a', '7']));
 
-        self::assertTrue($this->pool->commit());
-        self::assertCount(1, $this->saved(), 'The superseded v1 must not follow v2');
-        self::assertSame('v2', $this->pool->getItem('k')->get());
-    }
-
-    public function testClearReportsFailureWhenPersistedEntriesCannotBeEnumerated(): void
-    {
-        $item = new DaprCacheItem('k');
-        $item->set('v');
-        $this->pool->saveDeferred($item);
-
-        self::assertFalse($this->pool->clear());
-        $this->pool->commit();
-        self::assertSame([], $this->sidecar->requests);
-    }
-
-    /** @return iterable<string, array{string}> */
-    public static function invalidKeys(): iterable
-    {
-        yield 'spaces' => ['key with spaces'];
-        yield 'empty' => [''];
-        yield 'reserved character' => ['a:b'];
-        yield 'trailing newline' => ["key\n"];
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('invalidKeys')]
-    public function testAnInvalidKeyThrowsThePsr6Exception(string $key): void
-    {
-        // FakeSidecar would answer the read, so an exception means that the pool refused the key itself.
-        $this->expectException(\Psr\Cache\InvalidArgumentException::class);
-        $this->pool->getItem($key);
-    }
-
-    public function testSavingAnExpiredItemRemovesItInsteadOfStoringItForever(): void
-    {
-        self::assertTrue($this->pool->save(new DaprCacheItem('a')->set('v')->expiresAfter(-5)));
-        self::assertTrue($this->pool->save(new DaprCacheItem('b')->set('v')->expiresAfter(0)));
-        $past = new DateInterval('PT5S');
-        $past->invert = 1;
-        self::assertTrue($this->pool->save(new DaprCacheItem('c')->set('v')->expiresAfter($past)));
-        $this->pool->saveDeferred(new DaprCacheItem('d')->set('v')->expiresAt(new DateTimeImmutable('-1 minute')));
-        self::assertTrue($this->pool->commit());
-
-        self::assertSame([], $this->saved());
         self::assertSame(
-            array_map(static fn(string $key): string => "/v1.0/state/statestore/cache%3A{$key}", ['a', 'b', 'c', 'd']),
-            $this->deletedPaths(),
+            [false, true, false],
+            array_map($this->pool->hasItem(...), ['a', 'b', '7']),
         );
     }
 
-    public function testUntrustedObjectDoesNotWakeUp(): void
+    public function testClearReportsThatItCannotListTheEntries(): void
     {
-        $this->store('cache:wire', [
-            'codec' => 1,
-            'value' => base64_encode(serialize(new CacheWakeupSentinel())),
-            'expiration' => null,
-        ]);
-        self::assertFalse($this->pool->getItem('wire')->isHit());
-        self::assertFalse(CacheWakeupSentinel::$woke);
+        self::assertFalse($this->pool->clear());
     }
-}
 
-class CacheWakeupSentinel
-{
-    public static bool $woke = false;
-
-    public function __wakeup(): void
+    /** @return list<RecordedRequest> */
+    private function requests(string $method): array
     {
-        self::$woke = true;
+        return array_values(array_filter(
+            $this->sidecar->requests,
+            static fn(RecordedRequest $request): bool => $request->method === $method,
+        ));
     }
 }

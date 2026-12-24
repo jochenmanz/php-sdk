@@ -173,8 +173,8 @@ final class Hydrator
 
     private static function hydrateClass(string $className, mixed $data): mixed
     {
-        // @mago-expect analysis:avoid-catching-error — a constructor or property of another type raises a TypeError
-        // @mago-expect analysis:avoid-catching-error — and an unusable timezone name a ValueError
+        // A constructor or property of another type raises a TypeError,
+        // and an unusable timezone name a ValueError
         try {
             return self::resolveClassValue($className, $data);
         } catch (\TypeError|\ValueError|\DateException $mismatch) {

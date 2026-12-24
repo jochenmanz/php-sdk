@@ -44,6 +44,11 @@ final class ReplayMismatchTest extends TestCase
         ];
         yield 'activity instead of a child workflow' => [[self::CHILD], $activity, [1, 'childWorkflow', 'Work', 'activity', 'Work']];
         yield 'activity instead of a timer' => [[self::TIMER], $activity, [1, 'timer', null, 'activity', 'Work']];
+        yield 'activity instead of an independent workflow' => [
+            [['type' => 'detachedWorkflowInstanceCreated', 'taskId' => 1, 'instanceId' => 'x']],
+            $activity,
+            [1, 'independentWorkflow', null, 'activity', 'Work'],
+        ];
         yield 'timer instead of a child workflow' => [
             [self::CHILD],
             static fn(WorkflowContext $ctx) => $ctx->createTimer(5),

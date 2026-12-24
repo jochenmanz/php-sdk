@@ -40,8 +40,8 @@ composer mutation -- State -j2 # one area (a folder of src/) with two processes
 All three need PCOV or Xdebug. The first ignores new files until you `git add` them, and renamed files unless you run `git
 config diff.renames false`. CI runs it for pull requests: the log lists every surviving mutant, and the first ten on tested
 lines are warnings in the diff. The second prints the scores and fails if one is more than two points below
-`scripts/mutation-baseline.json`. Keep every area within these two points when you remove tests. `--record` writes new
-scores to that file.
+`scripts/mutation-baseline.json`. A lower score is fine if you removed tests that only described internals: say so in the pull
+request. `--record` writes new scores to that file.
 
 The score is a hint where to look, not a goal, and CI requires no minimum. A surviving mutant is a diff that no test noticed;
 the script lists them in `var/infection/<area>.txt`. Ask whether a user or the business would notice if the diff were real:

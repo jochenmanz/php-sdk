@@ -114,6 +114,7 @@ class TopicWorkerTest extends TestCase
         yield 'JSON' => ['application/json', '{"id":7}', ['id' => 7]];
         yield 'JSON with a suffix and charset' => ['application/vnd.shop+json; charset=utf-8', '[1]', [1]];
         yield 'JSON null, which Dapr leaves out' => ['application/json', '', null];
+        yield 'JSON null with a charset' => ['application/json; charset=utf-8', '', null];
         yield 'invalid JSON' => ['application/json', '{', '{'];
         yield 'text that looks like JSON' => ['text/plain', '7', '7'];
         yield 'binary' => ['image/png', "\xFF\x00", "\xFF\x00"];

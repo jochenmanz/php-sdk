@@ -161,7 +161,7 @@ See [Pub/sub](docs/pubsub.md).
 
 **Removed**
 
-- `Dapr\PubSub\Publish` and `Dapr\PubSub\Subscriptions`.
+- `Dapr\PubSub\Publish`, `Dapr\PubSub\Topic` and `Dapr\PubSub\Subscriptions`. Publish with `$client->pubsub->publish()`.
 
 ### Service invocation, bindings and secrets
 

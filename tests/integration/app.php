@@ -25,7 +25,6 @@ use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Consistency\Consistency;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
-use Dapr\PubSub\Topic;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\StateItem;
 use Dapr\State\StateManager;
@@ -362,12 +361,12 @@ $routes = [
 
         return report($tests);
     },
-    'GET /test/pubsub' => static function () use ($pubSubHandler, $logger): array {
+    'GET /test/pubsub' => static function () use ($pubSubHandler): array {
         $tests = [];
         $testId = uniqid('', true);
 
         try {
-            new Topic('pubsub', 'test_topic', $pubSubHandler, $logger)->publish([
+            $pubSubHandler->publish('pubsub', 'test_topic', [
                 'message' => 'hello',
                 'test_id' => $testId,
             ]);
@@ -389,13 +388,12 @@ $routes = [
 
         return report($tests);
     },
-    'GET /test/pubsub/bulk' => static function () use ($pubSubHandler, $logger): array {
+    'GET /test/pubsub/bulk' => static function () use ($pubSubHandler): array {
         $tests = [];
         $testId = uniqid('', true);
 
-        $topic = new Topic('pubsub', 'test_bulk_topic', $pubSubHandler, $logger);
         foreach ([1, 2, 3] as $number) {
-            $topic->publish(['message' => "bulk-{$number}", 'test_id' => $testId]);
+            $pubSubHandler->publish('pubsub', 'test_bulk_topic', ['message' => "bulk-{$number}", 'test_id' => $testId]);
         }
 
         // One deadline for all three entries, so a missing delivery costs 15 seconds, not 45.

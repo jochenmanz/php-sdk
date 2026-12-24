@@ -12,9 +12,4 @@ final readonly class BulkPublishResponse
     public function __construct(
         public array $failedMessages = [],
     ) {}
-
-    public function hasFailedMessages(): bool
-    {
-        return $this->failedMessages !== [];
-    }
 }

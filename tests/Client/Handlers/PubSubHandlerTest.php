@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\PubSub\CloudEvent;
-use Dapr\PubSub\Topic;
 use Dapr\Tests\DaprTests;
 use DateTimeImmutable;
 
@@ -17,8 +16,7 @@ class PubSubHandlerTest extends DaprTests
             new \GuzzleHttp\Psr7\Response(204),
         ]);
         $handler = $this->getNewPubSubHandler($container->client);
-        $topic = new Topic('pubsub', 'topic', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
-        $topic->publish(['my' => 'event'], ['test' => 'meta']);
+        $handler->publish('pubsub', 'topic', ['my' => 'event'], ['test' => 'meta']);
 
         $request = $container->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -34,8 +32,7 @@ class PubSubHandlerTest extends DaprTests
             new \GuzzleHttp\Psr7\Response(204),
         ]);
         $handler = $this->getNewPubSubHandler($container->client);
-        $topic = new Topic('pubsub', 'test', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
-        $topic->publish('data', contentType: 'application/octet-stream');
+        $handler->publish('pubsub', 'test', 'data', contentType: 'application/octet-stream');
 
         $request = $container->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -84,8 +81,7 @@ class PubSubHandlerTest extends DaprTests
             time: new DateTimeImmutable('2020-12-12T20:47:00+00:00Z'),
         );
 
-        $topic = new Topic('pubsub', 'test', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
-        $topic->publish($event);
+        $handler->publish('pubsub', 'test', $event);
 
         $request = $container->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -163,7 +159,7 @@ class PubSubHandlerTest extends DaprTests
         ]);
 
         $this->assertInstanceOf(\Dapr\Client\BulkPublishResponse::class, $response);
-        $this->assertFalse($response->hasFailedMessages());
+        $this->assertSame([], $response->failedMessages);
         $this->assertSame([], $response->failedMessages);
 
         $request = $container->history[0]['request'];
@@ -247,7 +243,6 @@ class PubSubHandlerTest extends DaprTests
             ['entryId' => 'msg-2', 'event' => ['id' => 2]],
         ]);
 
-        $this->assertTrue($response->hasFailedMessages());
         $this->assertCount(1, $response->failedMessages);
         $this->assertInstanceOf(\Dapr\Client\BulkPublishFailedEntry::class, $response->failedMessages[0]);
         $this->assertSame('msg-1', $response->failedMessages[0]->entryId);
@@ -370,11 +365,11 @@ class PubSubHandlerTest extends DaprTests
         $container = $this->getHttpClientStack([
             new \GuzzleHttp\Psr7\Response(404, body: '{"errorCode":"ERR_PUBSUB_NOT_FOUND","message":"pubsub nope not found"}'),
         ]);
-        $topic = new Topic('nope', 'topic', $this->getNewPubSubHandler($container->client), new \Psr\Log\NullLogger());
+        $handler = $this->getNewPubSubHandler($container->client);
 
         $this->expectException(\Dapr\Exceptions\DaprException::class);
         $this->expectExceptionMessage('ERR_PUBSUB_NOT_FOUND: pubsub nope not found');
-        $topic->publish(['my' => 'event']);
+        $handler->publish('nope', 'topic', ['my' => 'event']);
     }
 
     public function testPublishBulkSendsAnEnvelopesEmptyMetadataAsAnObject(): void
@@ -403,24 +398,6 @@ class PubSubHandlerTest extends DaprTests
 
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
         $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'test', [['x' => 1]]);
-    }
-
-    public function testPublishingThroughATopicDoesNotLogTheEvent(): void
-    {
-        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
-        $logger = new class extends \Psr\Log\AbstractLogger {
-            public string $log = '';
-
-            public function log($level, string|\Stringable $message, array $context = []): void
-            {
-                $this->log .= $message . json_encode($context);
-            }
-        };
-
-        new Topic('pubsub', 'orders', $this->getNewPubSubHandler($container->client), $logger)->publish(['card' => '4111']);
-
-        self::assertStringContainsString('orders', $logger->log);
-        self::assertStringNotContainsString('4111', $logger->log);
     }
 
     public function testAStringIsEncodedForEverySpellingOfAJsonContentType(): void

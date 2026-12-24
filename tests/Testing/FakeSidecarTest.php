@@ -100,7 +100,7 @@ class FakeSidecarTest extends TestCase
         $pubsub = $sidecar->client()->pubsub;
         $pubsub->publish('bus', 'orders', ['id' => 1], ['ttlInSeconds' => 5]);
         $pubsub->publish('bus', 'logs', 'plain', contentType: 'text/plain');
-        self::assertFalse($pubsub->publishBulk('bus', 'orders', [['id' => 2], ['id' => 3]])->hasFailedMessages());
+        self::assertSame([], $pubsub->publishBulk('bus', 'orders', [['id' => 2], ['id' => 3]])->failedMessages);
 
         self::assertEquals(
             [

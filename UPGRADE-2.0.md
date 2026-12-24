@@ -96,7 +96,6 @@ Rector does not rename named arguments and properties. Rename these by hand:
 | `max_stack_depth:` (`ReentrantConfig`) | `maxStackDepth:` |
 | `asType:` and `dataType:` (client) | `as:` |
 | `pubsubname:`, `$pubsubname` (`Subscription`) | `pubsubName:`, `$pubsubName` |
-| `pubsub:`, `client:`, `content_type:` (`Topic`) | `pubsubName:`, `pubSubHandler:`, `contentType:` |
 
 Then rename the classes. Search for the old names, also in configuration files. Take `Actor` before `IActor`, because
 `Actor` is a different type in 2.0:
@@ -664,7 +663,7 @@ $event = new \Dapr\PubSub\CloudEvent(
     data: ['id' => 1],
     dataContentType: 'application/json',
 );
-(new \Dapr\PubSub\Topic('pubsub', 'orders', $client->pubsub))->publish($event); // throws a DaprException on failure
+$client->pubsub->publish('pubsub', 'orders', $event); // throws a DaprException on failure
 ```
 
 | 1.x | 2.0 |
@@ -674,7 +673,7 @@ $event = new \Dapr\PubSub\CloudEvent(
 | `$spec_version` | removed; always `1.0` |
 | `to_array()`, `to_json()` | `jsonSerialize()`, `json_encode($event)` |
 | `validate()` | removed; an event is always valid |
-| `Dapr\PubSub\Publish` | `Dapr\PubSub\Topic` |
+| `Dapr\PubSub\Publish`, `Dapr\PubSub\Topic` | `$client->pubsub->publish($pubsubName, $topicName, $event)` |
 
 - `pubsub->publish()` sends a `CloudEvent` as it is. The `publishEvent()` of 1.x sent it as plain data, and Dapr wrapped it into a second
   event. If a subscriber reads the inner event from `data`, change it to read the event itself.
@@ -713,7 +712,7 @@ A state object needs two arguments, `new CartState($sidecar->client()->actor, ne
 
 Value objects such as `StateItem`, `Subscription`, `Reminder` and `Timer` are final and
 read-only: create a new object instead of changing one. The parts of the client and `ActorProxy` are final: use `FakeSidecar` instead
-of mocks in your tests, see [step 10](#10-tests). `Topic` and most exceptions are final too, so wrap
+of mocks in your tests, see [step 10](#10-tests). Most exceptions are final too, so wrap
 them instead of extending them. You can still extend `AbstractActor`, `ActorState`, `TransactionalState`, `StateManager`,
 `HealthCheck` and the cache classes.
 

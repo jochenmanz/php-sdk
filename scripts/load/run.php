@@ -298,7 +298,7 @@ $scenarios = [
             ]], $ids);
             insist(static function () use ($messages): void {
                 $failed = client()->pubsub->publishBulk(option('broker'), topic(), $messages);
-                if ($failed->hasFailedMessages()) {
+                if ($failed->failedMessages !== []) {
                     throw new DaprException('Some entries were not published');
                 }
             });

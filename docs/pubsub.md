@@ -20,15 +20,12 @@ $event = new CloudEvent(id: 'order-1', source: 'shop', type: 'order.placed', dat
 $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: $event);
 ```
 
-To publish to one topic repeatedly, bind the names once:
-`new \Dapr\PubSub\Topic('pubsub', 'orders', $client->pubsub)->publish($order)`.
-
 ### Many events in one call
 
 ```php
 $result = $client->pubsub->publishBulk(pubsubName: 'pubsub', topicName: 'orders', messages: [['id' => 1], ['id' => 2]]);
-if ($result->hasFailedMessages()) {
-    // inspect and retry $result->failedMessages
+foreach ($result->failedMessages as $failed) {
+    // $failed->error, and $failed->originalMessage, which you can publish again
 }
 ```
 

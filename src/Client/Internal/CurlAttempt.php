@@ -64,6 +64,13 @@ final class CurlAttempt
         ] + $options);
         if (defined('CURLOPT_PREREQFUNCTION')) { // since libcurl 7.80
             curl_setopt($this->handle, CURLOPT_PREREQFUNCTION, $this->allowSending(...));
+        } elseif (!IdempotentRetry::mayArriveTwice($request)) {
+            // cURL repeats a request by itself only on a connection that was used before, and after a 417 as if redirected.
+            curl_setopt_array($this->handle, [
+                CURLOPT_FRESH_CONNECT => true,
+                CURLOPT_FORBID_REUSE => true, // no other call needs this connection
+                CURLOPT_MAXREDIRS => 0,
+            ]);
         }
         if ($request->body instanceof StreamInterface) {
             $size = $request->body->getSize();

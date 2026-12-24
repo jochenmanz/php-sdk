@@ -9,6 +9,7 @@ use Dapr\Client\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\ConnectionFailed;
+use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -27,13 +28,15 @@ final class SentOnceTest extends TestCase
     public function testACallWithEffectsIsSentOnce(string $method, string $path): void
     {
         try {
-            $this->callTwice($method, $path);
-            self::fail('The second call got no answer');
+            $this->callAfterARead($method, $path);
+            self::fail('The call got no answer');
         } catch (SidecarUnavailable $failure) {
             self::assertNotInstanceOf(ConnectionFailed::class, $failure);
-            self::assertStringContainsString('Whether the call was executed is unknown', $failure->getMessage());
+            if (defined('CURLOPT_PREREQFUNCTION')) { // since libcurl 7.80; before, the call has a connection of its own
+                self::assertStringContainsString('Whether the call was executed is unknown', $failure->getMessage());
+            }
         }
-        self::assertSame(["{$method} {$path}", "{$method} {$path}"], $this->received);
+        self::assertSame(['GET /v1.0/metadata', "{$method} {$path}"], $this->received);
     }
 
     /**
@@ -50,44 +53,92 @@ final class SentOnceTest extends TestCase
     public function testAPrefixOfTheEndpointHidesNoEffects(): void
     {
         try {
-            $this->callTwice('PUT', '/v1.0/actors/Counter/1/method/add', '/dapr');
-            self::fail('The second call got no answer');
+            $this->callAfterARead('PUT', '/v1.0/actors/Counter/1/method/add', '/dapr');
+            self::fail('The call got no answer');
         } catch (SidecarUnavailable) {
         }
-        self::assertSame(array_fill(0, 2, 'PUT /dapr/v1.0/actors/Counter/1/method/add'), $this->received);
+        self::assertSame(
+            ['GET /dapr/v1.0/metadata', 'PUT /dapr/v1.0/actors/Counter/1/method/add'],
+            $this->received,
+        );
+    }
+
+    /**
+     * cURL asks before it sends a large body, and repeats the request without asking when the answer is 417.
+     */
+    public function testARefusedLargeBodyIsNotSentAgain(): void
+    {
+        $refusal = "HTTP/1.1 417 Expectation Failed\r\nContent-Length: 0\r\n\r\n";
+        try {
+            $this->callAfterARead('POST', '/v1.0/publish/pubsub/orders', '', str_repeat('x', 2 ** 20), $refusal);
+            self::fail('The call was refused');
+        } catch (DaprException) {
+        }
+        self::assertSame(['GET /v1.0/metadata', 'POST /v1.0/publish/pubsub/orders'], $this->received);
     }
 
     public function testAReadIsRepeated(): void
     {
-        self::assertSame('ok', $this->callTwice('GET', '/v1.0/state/store/key'));
-        self::assertCount(3, $this->received);
+        self::assertSame('ok', $this->callAfterARead('GET', '/v1.0/state/store/key'));
+        self::assertCount(3, $this->received, 'The read used the kept connection, and cURL repeated it');
     }
 
-    private function callTwice(string $method, string $path, string $prefix = ''): string
-    {
+    /**
+     * The sidecar answers a read, takes the call and ends its connection, and answers whatever comes then.
+     *
+     * @param string $answer what the sidecar sends before it ends the connection
+     */
+    private function callAfterARead(
+        string $method,
+        string $path,
+        string $prefix = '',
+        string $body = '',
+        string $answer = '',
+    ): string {
         $listener = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($listener);
         $port = substr((string) stream_socket_get_name($listener, false), strlen('127.0.0.1:'));
         $transport = new CurlTransport(new SidecarConfig("http://127.0.0.1:{$port}{$prefix}"), timeout: 10.0);
-        $call = static fn(): string => (string) Await::response($transport, $method, $path)->getBody();
 
         return Concurrent::race(
-            static function () use ($call): string {
-                $call();
+            static function () use ($transport, $method, $path, $body): string {
+                Await::response($transport, 'GET', '/v1.0/metadata');
 
-                return $call();
+                return (string) Await::response($transport, $method, $path, ['body' => $body])->getBody();
             },
-            function () use ($listener): never {
-                $first = $this->accept($listener);
-                $this->answer($first);
-                // The second request arrives over the same connection, which then ends.
-                $this->read($first);
-                fclose($first);
+            function () use ($listener, $answer): never {
+                $kept = $this->accept($listener);
+                $this->answer($kept);
+                $used = $this->next($kept, $listener);
+                $this->read($used);
+                if ($used !== $kept) {
+                    fclose($kept); // so that whatever comes then arrives over a new connection
+                }
+                fwrite($used, $answer);
+                fclose($used);
                 while (true) {
                     $this->answer($this->accept($listener));
                 }
             },
         );
+    }
+
+    /**
+     * @param resource $kept
+     * @param resource $listener
+     *
+     * @return resource the connection over which the next request arrives
+     */
+    private function next($kept, $listener): mixed
+    {
+        while (true) {
+            $ready = [$kept, $listener];
+            $none = null;
+            if (stream_select($ready, $none, $none, 0) > 0) {
+                return in_array($kept, $ready, true) ? $kept : $this->accept($listener);
+            }
+            Concurrent::delay(0.002);
+        }
     }
 
     /**

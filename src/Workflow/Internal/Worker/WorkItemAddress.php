@@ -17,6 +17,7 @@ use Dapr\Workflow\FailureDetails;
  *         instanceId: string,
  *         executionId?: array{value: string},
  *         pastEvents: list<array<string, mixed>>,
+ *         cachedHistory?: array{eventCount: int},
  *         newEvents: list<array<string, mixed>>,
  *         propagatedHistory?: array{chunks: list<PropagatedChunk>},
  *     },

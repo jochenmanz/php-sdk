@@ -383,7 +383,8 @@ PHP runs the block more often than that: each time the workflow starts to wait i
 - **Never wait in a loop there**, such as `while (!$ctx->callActivity('IsClean')->await())`. The condition cannot come true in such a
   run. After 1,000 waits `await()` throws an error that ends the block. If the workflow catches every error and tries again,
   PHP offers nothing to stop it but the end of the process. After 100,000 waits the SDK ends it with status 1 and names the
-  instance in the error log. In a Swoole server it kills the worker process, which Swoole replaces if `worker_num` is at least 2.
+  instance in the error log. In a Swoole server it kills the worker process, and the other requests in
+  it are lost. Swoole starts a new one if `worker_num` is at least 2.
   The SDK cannot stop a loop that never gets to an `await()`, so such a loop blocks the worker. Dapr delivers the turn again, so
   correct the workflow, or terminate the instance. Poll in an activity or in the `try` instead.
 - **Do not `return` in the block.** The workflow would go on after it in such a run, although nothing is recorded any more. PHP 8.6

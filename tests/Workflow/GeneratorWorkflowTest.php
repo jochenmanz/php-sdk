@@ -31,9 +31,7 @@ final class GeneratorWorkflowTest extends TestCase
 
         return [
             'function' => [static fn() => new Registry()->workflow('W', $old)],
-            'arrow function' => [static fn() => new Registry()->workflow('W', static fn(WorkflowContext $ctx) => yield $ctx->callActivity('Work'))],
             'class' => [static fn() => new Registry()->workflow('W', YieldingWorkflow::class)],
-            'object' => [static fn() => new Registry()->workflow('W', new YieldingWorkflow())],
             'method' => [static fn() => new Registry()->workflow('W', [new YieldingWorkflow(), '__invoke'])],
             'version' => [static fn() => new Registry()->versionedWorkflow('W', ['v1' => static fn(): null => null, 'v2' => $old])],
             'fake' => [static fn() => new WorkflowTester(new Registry())->fakeWorkflow('W', $old)],

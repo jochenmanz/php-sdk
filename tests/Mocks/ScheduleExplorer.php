@@ -5,207 +5,87 @@ declare(strict_types=1);
 namespace Dapr\Tests\Mocks;
 
 use Closure;
-use Dapr\Tests\Mocks\ActorSchedule\ScheduleChoice;
-use Dapr\Tests\Mocks\ActorSchedule\ScheduleFailure;
-use Dapr\Tests\Mocks\ActorSchedule\ScheduleReport;
-use Dapr\Tests\Mocks\ActorSchedule\ScheduleSession;
-use Throwable;
+use Fiber;
+use LogicException;
+use WeakReference;
 
+/**
+ * Runs calls that wait for something in every possible order. Code under test marks a wait with {@see self::pause()}.
+ */
 final class ScheduleExplorer
 {
-    /**
-     * @param ?Closure(string): void $onFiberUnwound
-     */
-    public static function session(?Closure $onFiberUnwound = null): ScheduleSession
+    /** Lets the other calls go on. Does nothing outside of an explored call. */
+    public static function pause(): void
     {
-        return new ScheduleSession($onFiberUnwound);
+        if (Fiber::getCurrent() !== null) {
+            Fiber::suspend();
+        }
     }
 
     /**
-     * @template TContext
+     * @param Closure(): array<string, Closure(): mixed> $start sets up everything anew and returns the calls by name
+     * @param Closure(array<string, mixed>, string): void $check gets what the finished calls returned, and the order
+     * @param bool $abandons whether to also destroy one waiting call, at each of its waits
      *
-     * @param Closure(ScheduleSession): TContext          $scenario
-     * @param list<ScheduleChoice>                        $choices
-     * @param ?Closure(TContext, ScheduleSession): void   $properties
-     *
-     * @return array{context: TContext, session: ScheduleSession}
+     * @return int number of orders
      */
-    public function replay(Closure $scenario, array $choices, ?Closure $properties = null): array
+    public static function explore(Closure $start, Closure $check, bool $abandons = false): int
     {
-        $session = new ScheduleSession();
-        $context = $scenario($session);
-        foreach ($choices as $choice) {
-            $this->applyChoice($session, $choice);
-        }
+        $orders = 0;
+        /** @var list<int> $path index of the option that was taken at each step */
+        $path = [];
+        do {
+            [$results, $order, $options] = self::run($start(), $path, $abandons);
+            $check($results, $order);
+            $orders++;
+            // Go on with the next option of the last step that has one.
+            while ($path !== [] && ($path[array_key_last($path)] + 1) >= $options[array_key_last($path)]) {
+                array_pop($path);
+            }
+            if ($path !== []) {
+                $path[array_key_last($path)]++;
+            }
+        } while ($path !== []);
 
-        if ($properties !== null) {
-            $properties($context, $session);
-        }
-
-        return ['context' => $context, 'session' => $session];
+        return $orders;
     }
 
     /**
-     * @template TContext
+     * @param array<string, Closure(): mixed> $calls
+     * @param list<int> $path extended by the first option of every further step
      *
-     * @param Closure(ScheduleSession): TContext        $scenario
-     * @param Closure(TContext, ScheduleSession): void  $properties
+     * @return array{array<string, mixed>, string, list<int>} the results, the order, and the number of options per step
      */
-    public function explore(
-        Closure $scenario,
-        Closure $properties,
-        int $preemptionBound = 2,
-        bool $allowAbandon = false,
-        int $maxSchedules = 500,
-        bool $stopOnFirstFailure = true,
-    ): ScheduleReport {
-        $schedulesExplored = 0;
-        $truncated = false;
-        /** @var list<ScheduleFailure> $failures */
-        $failures = [];
-
-        $search = function (array $prefix) use (
-            &$search,
-            &$schedulesExplored,
-            &$truncated,
-            &$failures,
-            $scenario,
-            $properties,
-            $preemptionBound,
-            $allowAbandon,
-            $maxSchedules,
-            $stopOnFirstFailure,
-        ): void {
-            if ($stopOnFirstFailure && $failures !== []) {
-                return;
+    private static function run(array $calls, array &$path, bool $abandons): array
+    {
+        $fibers = array_map(static fn(Closure $call): Fiber => new Fiber($call), $calls);
+        $results = $order = $counts = [];
+        for ($step = 0; $fibers !== []; $step++) {
+            $options = array_map(static fn(string $name): array => [$name, false], array_keys($fibers));
+            if ($abandons) {
+                $waiting = array_keys(array_filter($fibers, static fn(Fiber $fiber): bool => $fiber->isStarted()));
+                $options = [...$options, ...array_map(static fn(string $name): array => [$name, true], $waiting)];
             }
-            if ($schedulesExplored >= $maxSchedules) {
-                $truncated = true;
-
-                return;
-            }
-
-            $session = new ScheduleSession();
-            $context = $scenario($session);
-            $lastFiber = null;
-            $preemptions = 0;
-
-            /** @var list<ScheduleChoice> $prefix */
-            foreach ($prefix as $choice) {
-                $preemptions = $this->nextPreemptions($session, $lastFiber, $choice, $preemptions);
-                $this->applyChoice($session, $choice);
-                $lastFiber = $choice->isAbandon() ? null : $choice->fiber;
-            }
-
-            while (true) {
-                $candidates = $this->candidates($session, $lastFiber, $preemptions, $preemptionBound, $allowAbandon);
-                if ($candidates === []) {
-                    ++$schedulesExplored;
-                    try {
-                        $properties($context, $session);
-                    } catch (Throwable $error) {
-                        $failures[] = new ScheduleFailure($prefix, $session->trace(), $error);
-                    }
-
-                    return;
-                }
-
-                if (count($candidates) === 1) {
-                    $choice = $candidates[0];
-                    $preemptions = $this->nextPreemptions($session, $lastFiber, $choice, $preemptions);
-                    $this->applyChoice($session, $choice);
-                    $prefix[] = $choice;
-                    $lastFiber = $choice->isAbandon() ? null : $choice->fiber;
-
-                    continue;
-                }
-
-                // Unwind suspended Fibers from this replay before exploring child branches.
-                unset($session, $context);
+            $counts[] = count($options);
+            [$name, $isAbandoned] = $options[$path[$step] ??= 0];
+            $order[] = $isAbandoned ? "{$name} abandoned" : $name;
+            if ($isAbandoned) {
+                $abandons = false;
+                $fiber = WeakReference::create($fibers[$name]);
+                unset($fibers[$name]);
                 gc_collect_cycles();
-
-                foreach ($candidates as $choice) {
-                    if ($stopOnFirstFailure && $failures !== []) {
-                        return;
-                    }
-                    if ($schedulesExplored >= $maxSchedules) {
-                        $truncated = true;
-
-                        return;
-                    }
-
-                    $search([...$prefix, $choice]);
+                if ($fiber->get() !== null) {
+                    throw new LogicException("Something still refers to the fiber of {$name}");
                 }
-
-                return;
+                continue;
             }
-        };
-
-        $search([]);
-
-        return new ScheduleReport($schedulesExplored, $truncated, $failures);
-    }
-
-    /**
-     * @return list<ScheduleChoice>
-     */
-    private function candidates(
-        ScheduleSession $session,
-        ?string $lastFiber,
-        int $preemptions,
-        int $preemptionBound,
-        bool $allowAbandon,
-    ): array {
-        $runnable = $session->runnableFibers();
-        if ($runnable === []) {
-            return [];
-        }
-
-        $choices = [];
-        foreach ($runnable as $fiber) {
-            $step = ScheduleChoice::step($fiber);
-            if ($this->nextPreemptions($session, $lastFiber, $step, $preemptions) <= $preemptionBound) {
-                $choices[] = $step;
+            $fibers[$name]->isStarted() ? $fibers[$name]->resume() : $fibers[$name]->start();
+            if ($fibers[$name]->isTerminated()) {
+                $results[$name] = $fibers[$name]->getReturn();
+                unset($fibers[$name]);
             }
         }
 
-        if ($allowAbandon) {
-            foreach ($session->suspendedFibers() as $fiber) {
-                $abandon = ScheduleChoice::abandon($fiber);
-                if ($this->nextPreemptions($session, $lastFiber, $abandon, $preemptions) <= $preemptionBound) {
-                    $choices[] = $abandon;
-                }
-            }
-        }
-
-        return $choices;
-    }
-
-    private function nextPreemptions(
-        ScheduleSession $session,
-        ?string $lastFiber,
-        ScheduleChoice $choice,
-        int $preemptions,
-    ): int {
-        if ($choice->isAbandon()) {
-            return $preemptions + 1;
-        }
-
-        if ($lastFiber !== null && $choice->fiber !== $lastFiber && $session->isSuspended($lastFiber)) {
-            return $preemptions + 1;
-        }
-
-        return $preemptions;
-    }
-
-    private function applyChoice(ScheduleSession $session, ScheduleChoice $choice): void
-    {
-        if ($choice->isAbandon()) {
-            $session->abandon($choice->fiber);
-
-            return;
-        }
-
-        $session->step($choice->fiber);
+        return [$results, implode(', ', $order), $counts];
     }
 }

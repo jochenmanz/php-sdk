@@ -4,461 +4,256 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\State;
 
+use Dapr\Client\Handlers\StateHandler;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\State\Attributes\StateStore;
-use Dapr\State\StateItem;
 use Dapr\State\StateManager;
-use Dapr\Tests\DaprTests;
-use Dapr\Tests\Fixtures\TestState;
+use Dapr\Tests\Fixtures\TestObj;
+use Dapr\Tests\Mocks\MockTransport;
+use Dapr\Tests\Mocks\VirtualSidecar;
 use GuzzleHttp\Psr7\Response;
 use LogicException;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
 
-final class StateManagerTest extends DaprTests
+#[StateStore('store', Consistency::EventualLastWrite)]
+class StoredCart
 {
-    public function testLoadObject()
+    public static string $shared = 'global';
+    public int $count = 0;
+    public ?string $note = 'none';
+}
+
+final class StoredGiftCart extends StoredCart
+{
+    public array $items = [];
+    public ?TestObj $wrapping = null;
+    public string $greeting = 'hello';
+}
+
+final class StateManagerTest extends TestCase
+{
+    private MockTransport $sidecar;
+    private StateManager $manager;
+
+    #[\Override]
+    protected function setUp(): void
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(
-                    200, body: json_encode(
-                           [
-                               ['key' => 'with_initial'],
-                               ['key' => 'without_initial'],
-                               ['key' => 'complex'],
-                           ]
-                       )
-                ),
-                new Response(
-                    200, body: json_encode(
-                           [
-                               ['key' => 'ok_with_initial', 'data' => 'hello world', 'etag' => 1],
-                               ['key' => 'ok_without_initial'],
-                               ['key' => 'ok_complex'],
-                           ]
-                       )
-                )
-            ]
-        );
-        $handler = $this->getNewStateHandler($stack->client);
-        $state = $this->resolve(TestState::class);
-        $stateManager = new StateManager($handler);
-        $stateManager->loadObject($state, metadata: ['test' => 'meta']);
-        $this->assertSame('initial', $state->with_initial);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestUri('/v1.0/state/store/bulk', $request);
-        $this->assertRequestBody(
-            json_encode(
-                [
-                    'keys' => ['with_initial', 'without_initial', 'complex'],
-                    'parallelism' => 10,
-                ]
-            ),
-            $request
-        );
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestQueryString('metadata.test=meta', $request);
-
-        $state = $this->resolve(TestState::class);
-        $stateManager->loadObject($state, 'ok_');
-        $this->assertSame('hello world', $state->with_initial);
-
-        $request = $stack->history[1]['request'];
-        $this->assertRequestUri('/v1.0/state/store/bulk', $request);
-        $this->assertRequestQueryString('', $request);
-        $this->assertRequestBody(
-            json_encode(
-                [
-                    'keys' => ['ok_with_initial', 'ok_without_initial', 'ok_complex'],
-                    'parallelism' => 10,
-                ]
-            ),
-            $request
-        );
+        $this->sidecar = new MockTransport();
+        $this->manager = new StateManager(new StateHandler($this->sidecar));
     }
 
-    public function testSaveObject()
+    public function testAnObjectIsLoadedFromItsKeysAndSavedWithTheirEtags(): void
     {
-        $state = $this->resolve(TestState::class);
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(
-                    200, body: json_encode(
-                           [
-                               ['key' => 'with_initial', 'data' => 'initial', 'etag' => 24],
-                               ['key' => 'without_initial'],
-                               ['key' => 'complex'],
-                           ]
-                       )
-                ),
-                new Response(204)
-            ]
-        );
-        $handler = $this->getNewStateHandler($stack->client);
-        $stateManager = new StateManager($handler);
+        $this->sidecar->append(new Response(200, body: json_encode([
+            ['key' => 'my-count', 'data' => 42, 'etag' => 7],
+            ['key' => 'my-note', 'data' => null, 'etag' => 'n'],
+            ['key' => 'my-items', 'data' => [1, 'two'], 'etag' => 'i'],
+            ['key' => 'my-wrapping', 'data' => ['foo' => 'bar'], 'etag' => 'w'],
+            ['key' => 'my-greeting'],
+            ['key' => 'my-shared', 'data' => 'remote'],
+            ['key' => 'other', 'error' => 'nobody asked for it'],
+        ])), new Response(204));
+        $cart = new StoredGiftCart();
 
-        $stateManager->loadObject($state);
+        $this->manager->loadObject($cart, 'my-', parallelism: 12, metadata: ['zone' => 'west', 'fresh' => true]);
 
-        $request = $stack->history[0]['request'];
-        $this->assertRequestBody(
-            json_encode(
-                [
-                    'keys' => ['with_initial', 'without_initial', 'complex'],
-                    'parallelism' => 10,
-                ]
-            ),
-            $request
+        $load = $this->sidecar->history[0]['request'];
+        self::assertSame('POST /v1.0/state/store/bulk?metadata.zone=west&metadata.fresh=true', "{$load->getMethod()} {$load->getUri()}");
+        self::assertSame(
+            ['keys' => ['my-items', 'my-wrapping', 'my-greeting', 'my-count', 'my-note'], 'parallelism' => 12],
+            json_decode((string) $load->getBody(), true),
         );
-        $this->assertRequestUri('/v1.0/state/store/bulk', $request);
+        self::assertSame([42, null, [1, 'two'], 'hello'], [$cart->count, $cart->note, $cart->items, $cart->greeting]);
+        self::assertInstanceOf(TestObj::class, $cart->wrapping);
+        self::assertSame('bar', $cart->wrapping->foo);
+        self::assertSame('global', StoredCart::$shared);
 
-        $stateManager->saveObject($state);
-        $request = $stack->history[1]['request'];
-        $this->assertRequestUri('/v1.0/state/store', $request);
-        $this->assertRequestBody(
-            json_encode(
-                [
-                    [
-                        'key' => 'with_initial',
-                        'value' => 'initial',
-                        'etag' => '24',
-                        'options' => [
-                            'consistency' => 'eventual',
-                            'concurrency' => 'first-write',
-                        ],
-                    ],
-                    [
-                        'key' => 'without_initial',
-                        'value' => null,
-                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
-                    ],
-                    [
-                        'key' => 'complex',
-                        'value' => null,
-                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
-                    ],
-                ]
-            ),
-            $request
-        );
+        $this->manager->saveObject($cart, 'my-');
+
+        $save = $this->sidecar->history[1]['request'];
+        self::assertSame('POST /v1.0/state/store', "{$save->getMethod()} {$save->getUri()}");
+        $firstWrite = ['consistency' => 'eventual', 'concurrency' => 'first-write'];
+        self::assertSame([
+            ['key' => 'my-items', 'value' => [1, 'two'], 'etag' => 'i', 'options' => $firstWrite],
+            ['key' => 'my-wrapping', 'value' => ['foo' => 'bar'], 'etag' => 'w', 'options' => $firstWrite],
+            ['key' => 'my-greeting', 'value' => 'hello', 'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write']],
+            ['key' => 'my-count', 'value' => 42, 'etag' => '7', 'options' => $firstWrite],
+            ['key' => 'my-note', 'value' => null, 'etag' => 'n', 'options' => $firstWrite],
+        ], $this->saved());
     }
 
-    public function testNotAbleToLoadState()
+    public function testTheOptionsOfASaveApplyToEveryKey(): void
     {
-        $state = new class {
-            public $never;
-        };
-        $stateManager = $this->resolve(StateManager::class);
+        $this->sidecar->append(new Response(204));
 
+        $this->manager->saveObject(new StoredCart(), metadata: ['ttlInSeconds' => 60], consistency: Consistency::StrongFirstWrite);
+
+        $options = ['options' => ['consistency' => 'strong', 'concurrency' => 'first-write'], 'metadata' => ['ttlInSeconds' => '60']];
+        self::assertSame([
+            ['key' => 'count', 'value' => 0, ...$options],
+            ['key' => 'note', 'value' => 'none', ...$options],
+        ], $this->saved());
+    }
+
+    public function testAnObjectWithoutAStoreIsRefused(): void
+    {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Tried to load state without a Dapr\State\Attributes\StateStore attribute');
+        $this->expectExceptionMessage('StateStore attribute');
 
-        $stateManager->loadObject($state);
+        $this->manager->loadObject(new class {
+            public $never;
+        });
     }
 
-    public function testSetToNull()
+    public function testAFailedLoadKeepsTheValuesAndTheirEtags(): void
     {
-        $state = new #[StateStore('store', Consistency::StrongFirstWrite)] class {
-            public $null = 1;
-        };
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(
-                    200, body: json_encode(
-                           [
-                               ['key' => 'null', 'etag' => 1, 'data' => null],
-                           ]
-                       )
-                )
-            ]
-        );
-        $handler = $this->getNewStateHandler($stack->client);
-        $stateManager = new StateManager($handler);
-        $stateManager->loadObject($state, parallelism: 12);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestBody(
-            json_encode(
-                [
-                    'keys' => ['null'],
-                    'parallelism' => 12,
-                ]
-            ),
-            $request
-        );
-        $this->assertRequestUri('/v1.0/state/store/bulk', $request);
-    }
-
-    public function testObjectStateIgnoresUnrequestedRowsAndStaticProperties(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: '[{"key":"prefix-value","data":"loaded","etag":"tag"},{"key":"prefix-shared","data":"remote"},{"key":"other","error":"unrequested"}]'),
+        $this->sidecar->append(
+            $this->loaded('old'),
+            new Response(200, body: '[{"key":"count","data":2,"etag":"new"},{"key":"note","error":"unavailable"}]'),
             new Response(204),
-        ]);
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $object = new #[StateStore('store')] class {
-            public static string $shared = 'global';
-            public string $value = '';
-        };
+        );
+        $cart = new StoredCart();
+        $this->manager->loadObject($cart);
 
-        $manager->loadObject($object, prefix: 'prefix-');
-        $manager->saveObject($object, prefix: 'prefix-');
+        try {
+            $this->manager->loadObject($cart);
+            self::fail('One key could not be read');
+        } catch (DaprException $error) {
+            self::assertStringContainsString('unavailable', $error->getMessage());
+        }
 
-        self::assertSame('loaded', $object->value);
-        self::assertSame('global', $object::$shared);
-        self::assertSame(['prefix-value' => 'tag'], array_column(json_decode(
-            (string) $stack->history[1]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR,
-        ), 'etag', 'key'));
+        self::assertSame(1, $cart->count);
+        $this->manager->saveObject($cart);
+        self::assertSame('old', $this->saved()[0]['etag']);
     }
 
     public function testAnEtagIsOnlySentForTheKeyItWasLoadedFrom(): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: '[{"key":"source_value","data":"loaded","etag":"source-etag"}]'),
-            new Response(204),
-            new Response(204),
-        ]);
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $object = new #[StateStore('store')] class {
-            public string $value = '';
-        };
-        $manager->loadObject($object, prefix: 'source_');
+        $this->sidecar->append($this->loaded('e', 'source-count'), new Response(204), new Response(204));
+        $cart = new StoredCart();
+        $this->manager->loadObject($cart, 'source-');
 
-        $manager->saveObject($object, prefix: 'destination_');
-        $manager->saveObject($object, prefix: 'source_');
+        $this->manager->saveObject($cart, 'copy-');
+        self::assertSame('copy-count', $this->saved()[0]['key']);
+        self::assertArrayNotHasKey('etag', $this->saved()[0]);
 
-        $sent = static fn(int $call): array => json_decode(
-            (string) $stack->history[$call]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR,
-        )[0];
-        self::assertSame('destination_value', $sent(1)['key']);
-        self::assertArrayNotHasKey('etag', $sent(1));
-        self::assertSame('source-etag', $sent(2)['etag']);
+        $this->manager->saveObject($cart, 'source-');
+        self::assertSame('e', $this->saved()[0]['etag']);
     }
 
-    public function testFailedBulkLoadPreservesPropertiesAndEtags(): void
+    #[TestWith([null])]
+    #[TestWith([Consistency::StrongFirstWrite])]
+    public function testASecondSaveIsRefusedUntilTheObjectIsLoadedAgain(?Consistency $consistency): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: '[{"key":"with_initial","data":"previous","etag":"old-tag"}]'),
-            new Response(200, body: '[{"key":"with_initial","data":"fresh","etag":"new-tag"},{"key":"without_initial","error":"unavailable"}]'),
-            new Response(204),
-        ]);
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = $this->resolve(TestState::class);
-        $manager->loadObject($state);
+        $this->sidecar->append($this->loaded('1'), new Response(204), $this->loaded('2'), new Response(204));
+        $cart = new StoredCart();
+        $this->manager->loadObject($cart);
+        $this->manager->saveObject($cart, consistency: $consistency);
 
         try {
-            $manager->loadObject($state);
-            self::fail('The bulk load should reject the failed item.');
-        } catch (\Dapr\Exceptions\DaprException $error) {
-            self::assertStringContainsString('unavailable', $error->getMessage());
-        }
-
-        self::assertSame('previous', $state->with_initial);
-        $manager->saveObject($state);
-        self::assertStringContainsString('"etag":"old-tag"', (string) $stack->history[2]['request']->getBody());
-    }
-
-    public function testStateStoreAttributeIsInherited(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: '[]')]);
-        $state = new class(new StateManager($this->getNewStateHandler($stack->client)), new \Psr\Log\NullLogger()) extends TestState {};
-
-        $state->begin();
-
-        $this->assertRequestUri('/v1.0/state/store/bulk', $stack->history[0]['request']);
-    }
-
-    public function testSaveObjectThrowsWhenBulkSaveFails(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(500)]);
-        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
-
-        $this->expectException(DaprException::class);
-        $stateManager->saveObject($this->resolve(TestState::class));
-    }
-
-    public function testSaveObjectPrefersExplicitConsistencyOverAttribute(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => 24]])),
-            new Response(204),
-        ]);
-        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = $this->resolve(TestState::class);
-        $stateManager->loadObject($state);
-
-        $stateManager->saveObject($state, consistency: Consistency::StrongFirstWrite);
-
-        $saved = json_decode($stack->history[1]['request']->getBody()->getContents(), true);
-        $this->assertSame(['consistency' => 'strong', 'concurrency' => 'first-write'], $saved[0]['options']);
-    }
-
-    public function testPrefixedTransactionCommitsUnderPrefixedKeysWithBareNameEtags(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'p_with_initial', 'data' => 'initial', 'etag' => 'e1'],
-                ['key' => 'p_without_initial', 'data' => 'old', 'etag' => 'e2'],
-            ])),
-            new Response(204),
-        ]);
-        $state = new TestState(new StateManager($this->getNewStateHandler($stack->client)), new \Psr\Log\NullLogger());
-
-        $state->begin(prefix: 'p_');
-        $state->with_initial = 'changed';
-        unset($state->without_initial);
-        $state->commit();
-
-        $this->assertSame(
-            json_encode(['operations' => [
-                [
-                    'operation' => 'upsert',
-                    'request' => [
-                        'key' => 'p_with_initial',
-                        'value' => 'changed',
-                        'etag' => 'e1',
-                        'options' => ['consistency' => 'eventual', 'concurrency' => 'first-write'],
-                    ],
-                ],
-                [
-                    'operation' => 'delete',
-                    'request' => [
-                        'key' => 'p_without_initial',
-                        'etag' => 'e2',
-                        'options' => ['consistency' => 'eventual', 'concurrency' => 'first-write'],
-                    ],
-                ],
-            ]]),
-            $stack->history[1]['request']->getBody()->getContents(),
-        );
-    }
-
-    public function testLoadObjectAssignsPersistedNullValues(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'optional', 'data' => null, 'etag' => 'null-etag'],
-            ])),
-            new Response(204),
-        ]);
-        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = $this->make(\Dapr\Tests\Fixtures\TypedTestState::class);
-
-        $stateManager->loadObject($state);
-
-        self::assertNull($state->optional);
-        $stateManager->saveObject($state);
-        self::assertStringContainsString('"etag":"null-etag"', (string) $stack->history[1]['request']->getBody());
-    }
-
-    public function testSecondFirstWriteSaveFailsFastWithoutARequest(): void
-    {
-        $stack = $this->loadedObjectStack([new Response(204)]);
-        [$manager, $state] = $this->loadedObject($stack);
-        $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
-
-        try {
-            $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
-            self::fail('The ETags were spent by the first save');
+            $this->manager->saveObject($cart, consistency: $consistency);
+            self::fail('The first save has used the ETag');
         } catch (IllegalStateTransition $stale) {
             self::assertStringContainsString('loadObject()', $stale->getMessage());
         }
+        self::assertCount(2, $this->sidecar->history, 'The second save must not reach the sidecar');
 
-        self::assertCount(2, $stack->history, 'one load and one save: the second save never reached the sidecar');
+        $this->manager->loadObject($cart);
+        $this->manager->saveObject($cart, consistency: $consistency);
+        self::assertSame('2', $this->saved()[0]['etag']);
     }
 
-    public function testExplicitLastWriteSavesWithoutEtags(): void
+    public function testAFailedSaveCanBeRepeatedWithTheSameEtag(): void
     {
-        $stack = $this->loadedObjectStack([new Response(204), new Response(204)]);
-        [$manager, $state] = $this->loadedObject($stack);
-
-        $manager->saveObject($state, consistency: Consistency::StrongLastWrite);
-        $manager->saveObject($state, consistency: Consistency::StrongLastWrite);
-
-        self::assertCount(3, $stack->history);
-        foreach ([1, 2] as $index) {
-            $saved = json_decode((string) $stack->history[$index]['request']->getBody(), true);
-            self::assertArrayNotHasKey('etag', $saved[0]);
-            self::assertSame('last-write', $saved[0]['options']['concurrency']);
-        }
-    }
-
-    public function testReloadAfterSaveRearmsTheEtags(): void
-    {
-        $stack = $this->loadedObjectStack([new Response(204), $this->loadResponse('25'), new Response(204)]);
-        [$manager, $state] = $this->loadedObject($stack);
-        $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
-
-        $manager->loadObject($state);
-        $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
-
-        $saved = json_decode((string) $stack->history[3]['request']->getBody(), true);
-        self::assertSame('25', $saved[0]['etag']);
-    }
-
-    public function testFailedSaveKeepsTheEtagsUsable(): void
-    {
-        $stack = $this->loadedObjectStack([new Response(500), new Response(204)]);
-        [$manager, $state] = $this->loadedObject($stack);
+        $this->sidecar->append($this->loaded('1'), new Response(500), new Response(204));
+        $cart = new StoredCart();
+        $this->manager->loadObject($cart);
 
         try {
-            $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
-            self::fail('The sidecar rejected the save');
+            $this->manager->saveObject($cart);
+            self::fail('The sidecar has rejected the save');
         } catch (DaprException) {
         }
-        $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
+        $this->manager->saveObject($cart);
 
-        self::assertCount(3, $stack->history, 'the retry reached the sidecar with the ETags still valid');
+        self::assertCount(3, $this->sidecar->history);
+        self::assertSame('1', $this->saved()[0]['etag']);
     }
 
-    /**
-     * @param list<Response> $afterLoad
-     */
-    private function loadedObjectStack(array $afterLoad): \Dapr\Tests\Mocks\MockedHttpClientContainer
+    public function testAnExplicitLastWriteSendsNoEtags(): void
     {
-        return $this->getHttpClientStack([$this->loadResponse('24'), ...$afterLoad]);
-    }
+        $this->sidecar->append($this->loaded('1'), new Response(204), new Response(204));
+        $cart = new StoredCart();
+        $this->manager->loadObject($cart);
 
-    private function loadResponse(string $etag): Response
-    {
-        return new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => $etag]]));
-    }
+        foreach ([2, 3] as $requests) {
+            $this->manager->saveObject($cart, consistency: Consistency::StrongLastWrite);
 
-    /**
-     * @return array{StateManager, TestState}
-     */
-    private function loadedObject(\Dapr\Tests\Mocks\MockedHttpClientContainer $stack): array
-    {
-        $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $state = $this->resolve(TestState::class);
-        $manager->loadObject($state);
-
-        return [$manager, $state];
-    }
-
-    public function testSaveObjectSendsTheRequestMetadataWithEveryKey(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
-
-        $stateManager->saveObject($this->resolve(TestState::class), metadata: ['ttlInSeconds' => '60']);
-
-        $saved = json_decode((string) $stack->history[0]['request']->getBody(), true);
-        $this->assertNotSame([], $saved);
-        foreach ($saved as $item) {
-            $this->assertSame(['ttlInSeconds' => '60'], $item['metadata'] ?? null, $item['key']);
+            self::assertCount($requests, $this->sidecar->history);
+            self::assertArrayNotHasKey('etag', $this->saved()[0]);
+            self::assertSame('last-write', $this->saved()[0]['options']['concurrency']);
         }
     }
 
-    public function testAnItemWithANewValueKeepsEverythingElse(): void
+    #[TestWith(['[]'])]
+    #[TestWith(['[{"key":"count","data":1,"etag":""}]'])]
+    public function testAnObjectLoadedWithoutEtagsCanBeSavedRepeatedly(string $loaded): void
     {
-        $item = new StateItem('a', 1, Consistency::StrongFirstWrite, '5', ['ttlInSeconds' => 60]);
+        $this->sidecar->append(new Response(200, body: $loaded), new Response(204), new Response(204));
+        $cart = new StoredCart();
+        $this->manager->loadObject($cart);
 
-        $this->assertEquals(
-            new StateItem('a', 2, Consistency::StrongFirstWrite, '5', ['ttlInSeconds' => 60]),
-            $item->withValue(2),
-        );
-        $this->assertSame(1, $item->value);
+        $this->manager->saveObject($cart);
+        $this->manager->saveObject($cart);
+
+        self::assertCount(3, $this->sidecar->history);
+    }
+
+    public function testAnOlderSaveDoesNotSpendTheEtagsOfAFresherLoad(): void
+    {
+        $sidecar = new VirtualSidecar(['store' => 5, 'bulk' => 1]);
+        Scheduler::get()->attach($sidecar);
+        $manager = new StateManager(new StateHandler($sidecar));
+        $cart = new StoredCart();
+        $manager->loadObject($cart);
+
+        Concurrent::all(static fn() => $manager->saveObject($cart), static fn() => $manager->loadObject($cart));
+        $manager->saveObject($cart);
+
+        self::assertStringContainsString('"etag":"e-count"', array_last($sidecar->bodies));
+    }
+
+    public function testAStateItemWithANewValueIsSavedLikeTheOldOne(): void
+    {
+        $this->sidecar->append(new Response(200, ['Etag' => '5'], '1'), new Response(204));
+        $state = new StateHandler($this->sidecar);
+
+        $item = $state->get('store', 'a', consistency: Consistency::StrongFirstWrite, metadata: ['ttlInSeconds' => 60]);
+        $state->save('store', $item->withValue(2));
+
+        self::assertSame(1, $item->value);
+        self::assertSame([[
+            'key' => 'a',
+            'value' => 2,
+            'etag' => '5',
+            'options' => ['consistency' => 'strong', 'concurrency' => 'first-write'],
+            'metadata' => ['ttlInSeconds' => '60'],
+        ]], $this->saved());
+    }
+
+    private function loaded(string $etag, string $key = 'count'): Response
+    {
+        return new Response(200, body: json_encode([['key' => $key, 'data' => 1, 'etag' => $etag]]));
+    }
+
+    /** @return list<array<string, mixed>> the items of the last request */
+    private function saved(): array
+    {
+        return json_decode((string) $this->sidecar->lastRequest()?->getBody(), true, flags: JSON_THROW_ON_ERROR);
     }
 }

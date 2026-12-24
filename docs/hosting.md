@@ -349,7 +349,8 @@ framework:
     routing: { App\Message\OrderPlaced: orders }
 ```
 
-The event then holds the properties of the message, so a handler reads it with `$event->dataAs(OrderPlaced::class)`.
+The event then holds the properties of the message, so a handler reads it with `$event->dataAs(OrderPlaced::class)`. The
+stamps of Messenger are not sent.
 
 **Cache** (`cache: true`) registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`, a PSR-6 pool on a state store, by default
 `statestore` with the key prefix `cache:`.

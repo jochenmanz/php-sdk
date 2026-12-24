@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Helpers\Internal;
 
+use Dapr\State\Internal\DeclaredProperties;
 use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
@@ -71,10 +72,10 @@ final class Hydrator
             static fn(ReflectionParameter $parameter): string => $parameter->getName(),
             $constructor?->getParameters() ?? [],
         );
-        foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
+        foreach (DeclaredProperties::of($reflection) as $property) {
             $name = $property->getName();
             $assignable =
-                !$property->isStatic()
+                DeclaredProperties::isWritable($property)
                 && !in_array($name, $constructorProperties, true)
                 && !($property->isReadOnly() && $property->isInitialized($object))
                 && array_key_exists($name, $data);

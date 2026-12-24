@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\State\Internal;
 
+use PropertyHookType;
 use ReflectionClass;
 use ReflectionProperty;
 
@@ -92,6 +93,12 @@ final class DeclaredProperties
         }
 
         return $values;
+    }
+
+    /** False for a computed property: it is part of the JSON of its object, but there is nothing to write to. */
+    public static function isWritable(ReflectionProperty $property): bool
+    {
+        return !$property->isVirtual() || $property->hasHook(PropertyHookType::Set);
     }
 
     /**

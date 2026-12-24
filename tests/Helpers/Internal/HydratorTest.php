@@ -14,6 +14,21 @@ use PHPUnit\Framework\TestCase;
 
 class HydratorTest extends TestCase
 {
+    public function testAnObjectWithAComputedPropertyCanBeReadBack(): void
+    {
+        $line = new class {
+            public int $price = 0;
+            public int $gross {
+                get => 2 * $this->price;
+            }
+        };
+        $line->price = 4;
+
+        $read = Hydrator::hydrate($line::class, JsonHelper::decode(JsonHelper::encode($line)));
+
+        self::assertSame([4, 8], [$read->price, $read->gross]);
+    }
+
     public function testHydratesBackedEnumsInNestedDtosAndDirectly(): void
     {
         $result = Hydrator::hydrateFromArray(ConstructorHydratableClass::class, [

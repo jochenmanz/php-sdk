@@ -40,14 +40,14 @@ final class AppToken
     }
 
     /**
-     * A sidecar with a token shows that the app was meant to have it too.
+     * A token that arrives suggests that the app was meant to have it too.
      */
     private static function reportMissing(ServerRequestInterface $request, LoggerInterface $logger): void
     {
         if ($request->hasHeader('dapr-api-token')) {
             $logger->error(
-                'The sidecar sends the app token, but the app does not check it, because it finds no APP_API_TOKEN in its '
-                . 'environment. See https://github.com/jochenmanz/php-sdk/blob/main/docs/deployment.md#tokens',
+                'A callback has a token in dapr-api-token, but the app finds no APP_API_TOKEN to compare it with, so it '
+                . 'accepts every call. See https://github.com/jochenmanz/php-sdk/blob/main/docs/deployment.md#tokens',
             );
         }
     }

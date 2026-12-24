@@ -186,7 +186,7 @@ env:
 
 Only `GET /healthz` works without a token, because health probes send none.
 
-If the sidecar sends an app token but the app has none, the SDK logs an error for each callback. Often php-fpm
+If a callback arrives with a token but the app has none, the SDK logs an error. Often php-fpm
 [removes the variable](#web-servers).
 
 The sidecar adds the app token to everything that it passes on, also to calls from other apps through service invocation. If not

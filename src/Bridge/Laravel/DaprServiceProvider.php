@@ -13,6 +13,7 @@ use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\Bridge\Internal\CallbackSettings;
+use Dapr\Bridge\Internal\ClientHandlers;
 use Dapr\Bridge\Laravel\Internal\ActorSettingsReader;
 use Dapr\Bridge\Laravel\Internal\Console\GenerateActorProxies;
 use Dapr\Bridge\Laravel\Internal\Console\RunActors;
@@ -25,19 +26,6 @@ use Dapr\Bridge\Laravel\Internal\TransportFactory;
 use Dapr\Bridge\Psr11\Internal\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\BindingHandler;
-use Dapr\Client\Handlers\ConfigurationHandler;
-use Dapr\Client\Handlers\ConversationHandler;
-use Dapr\Client\Handlers\CryptoHandler;
-use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Client\Handlers\JobsHandler;
-use Dapr\Client\Handlers\LockHandler;
-use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PubSubHandler;
-use Dapr\Client\Handlers\SecretsHandler;
-use Dapr\Client\Handlers\SidecarHandler;
-use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\Internal\Transport\RpcTransport;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\State\StateManager;
@@ -50,31 +38,6 @@ use Psr\Log\LoggerInterface;
 
 final class DaprServiceProvider extends ServiceProvider
 {
-    /**
-     * The handlers of the client, which applications may inject too.
-     *
-     * @var list<class-string>
-     */
-    private const array CLIENT_HANDLERS = [
-        ActorHandler::class,
-        StateHandler::class,
-        PubSubHandler::class,
-        SecretsHandler::class,
-        BindingHandler::class,
-        InvokeHandler::class,
-        SidecarHandler::class,
-        WorkflowHandler::class,
-        ConfigurationHandler::class,
-        ConversationHandler::class,
-        CryptoHandler::class,
-        JobsHandler::class,
-        LockHandler::class,
-        MetadataHandler::class,
-        \Dapr\Client\Handlers\BinaryStoreHandler::class,
-        \Dapr\Client\Handlers\SearchHandler::class,
-        \Dapr\Client\Handlers\VectorHandler::class,
-    ];
-
     /**
      * Services the container builds with no arguments of their own, so a plain self-binding is enough.
      *
@@ -158,7 +121,7 @@ final class DaprServiceProvider extends ServiceProvider
             $app->make(RpcTransport::class),
             static fn(): LoggerInterface => $app->make(LoggerInterface::class),
         ));
-        foreach (self::CLIENT_HANDLERS as $handler) {
+        foreach (ClientHandlers::classes() as $handler) {
             $this->app->singleton($handler, static fn(Container $app): object => $app->make(DaprClient::class)->handler(
                 $handler,
             ));
@@ -181,7 +144,7 @@ final class DaprServiceProvider extends ServiceProvider
         }
         $users = [StateManager::class, ActorRuntime::class, ActorProxy::class, DaprAppHandler::class];
         $app->rebinding(DaprClient::class, static function () use ($app, $users): void {
-            foreach ([...self::CLIENT_HANDLERS, ...$users] as $service) {
+            foreach ([...ClientHandlers::classes(), ...$users] as $service) {
                 $app->forgetInstance($service);
             }
         });

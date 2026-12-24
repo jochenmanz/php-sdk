@@ -116,7 +116,7 @@ between, and lists known deviations: read it before you change one, and update i
 
 ### Dependency Injection
 
-`Dapr\Bridge\Internal` holds the rules that the Symfony bundle and the Laravel provider share: `CallbackSettings` registers the configured callbacks in `AppCallbacks`, and `ActorSettings` reads durations and default actor types. Change a rule there, not in one bridge.
+`Dapr\Bridge\Internal` holds the rules that the Symfony bundle and the Laravel provider share: `CallbackSettings` registers the configured callbacks in `AppCallbacks`, `ActorSettings` reads durations and default actor types, and `ClientHandlers` finds the handlers of the client, so a new property of `DaprClient` is a service in both. Change a rule there, not in one bridge.
 
 The core needs no container. `DaprAppBuilder` wires the handler directly, and handlers, workflows and actors are built through `Dapr\Actors\ObjectFactory` (default `Internal\ConstructorObjectFactory`). The bridges register handlers by service ID instead, through the internal `HandlerResolver`. Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\Internal\LaravelObjectFactory`.
 

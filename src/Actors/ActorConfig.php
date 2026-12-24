@@ -11,11 +11,9 @@ use InvalidArgumentException;
 
 /**
  * The actor types of the app, and the options that Dapr reads from it.
- *
- * @final
  */
 // @mago-expect lint:cyclomatic-complexity — configuration fields map independently to optional Dapr JSON keys; registration checks run in order
-class ActorConfig implements \JsonSerializable
+final readonly class ActorConfig implements \JsonSerializable
 {
     /** @var array<string, class-string<Actor>> */
     private array $actors;
@@ -115,33 +113,9 @@ class ActorConfig implements \JsonSerializable
     }
 
     /** @internal */
-    public function getIdleTimeout(): ?DateInterval
-    {
-        return $this->idleTimeout;
-    }
-
-    /** @internal */
-    public function getScanInterval(): ?DateInterval
-    {
-        return $this->scanInterval;
-    }
-
-    /** @internal */
-    public function getDrainTimeout(): ?DateInterval
-    {
-        return $this->drainTimeout;
-    }
-
-    /** @internal */
     public function keepsActive(): bool
     {
         return $this->keepActive;
-    }
-
-    /** @internal */
-    public function drainEnabled(): ?bool
-    {
-        return $this->drainEnabled;
     }
 
     /**

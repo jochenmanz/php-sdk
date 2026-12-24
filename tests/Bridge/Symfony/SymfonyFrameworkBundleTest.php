@@ -9,6 +9,8 @@ use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeActor;
 use Dapr\Tests\Fixtures\Symfony\SymfonyFrameworkKernel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Contracts\Cache\ItemInterface;
@@ -184,6 +186,26 @@ class SymfonyFrameworkBundleTest extends TestCase
         self::assertSame([200, 200], [$reminder->getStatusCode(), $deactivation->getStatusCode()]);
         self::assertSame(['nightly'], array_column($this->service('app.job_handler')->received, 'name'));
         self::assertSame(['a/b'], array_column($this->service('app.any_job_handler')->received, 'name'));
+    }
+
+    /** The transport only sends, and its exception would end the worker for the others too. */
+    public function testConsumeAllLeavesOutTheTransportOfDapr(): void
+    {
+        $kernel = new SymfonyFrameworkKernel(['transports' => ['messenger' => true, 'cache' => true]], static function (ContainerBuilder $container): void {
+            $container->prependExtensionConfig('framework', ['messenger' => ['transports' => [
+                'orders' => 'dapr://pubsub/orders',
+                'mails' => 'in-memory://',
+            ]]]);
+            $container->setAlias('test.consume', 'console.command.messenger_consume_messages')->setPublic(true);
+        });
+        try {
+            $kernel->boot();
+            $consume = new CommandTester($kernel->getContainer()->get('test.consume'));
+
+            self::assertSame(0, $consume->execute(['--all' => true, '--time-limit' => '1']));
+        } finally {
+            $kernel->cleanUp();
+        }
     }
 
     public function testAPoolOfTheAppKeepsItsValuesInTheStateStore(): void

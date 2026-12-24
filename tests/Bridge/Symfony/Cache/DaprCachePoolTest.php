@@ -196,9 +196,57 @@ final class DaprCachePoolTest extends TestCase
         );
     }
 
-    public function testClearReportsThatItCannotListTheEntries(): void
+    /** As `cache:pool:clear` does during a deployment, while other processes go on. */
+    public function testAClearedPoolIsEmptyForEveryRequestThatFollows(): void
     {
-        self::assertFalse($this->pool->clear());
+        $this->pool->get('price', static fn(): int => 5);
+
+        self::assertTrue($this->anotherProcess()->clear());
+
+        $this->pool->reset(); // what Symfony does between two requests
+        self::assertSame(6, $this->pool->get('price', static fn(): int => 6));
+        self::assertSame(6, $this->anotherProcess()->get('price', static fn(): int => 7));
+    }
+
+    public function testClearingOnePoolEmptiesTheOthersOnTheSameStoreAtOnce(): void
+    {
+        $prices = new ProxyAdapter($this->pool, 'prices');
+        $products = new ProxyAdapter($this->pool, 'products');
+        $products->get('pen', static fn(): string => 'old');
+
+        self::assertTrue($prices->clear());
+
+        self::assertSame('new', $products->get('pen', static fn(): string => 'new'));
+    }
+
+    public function testWhatIsDeletedWhileAnotherTaskReadsIsGone(): void
+    {
+        $sidecar = new VirtualSidecar(answers: static fn(string $path): ?array => str_ends_with($path, '%3Aversion') ? [200, '"v1:"'] : null);
+        Scheduler::get()->attach($sidecar);
+        $pool = new DaprCachePool(new StateHandler($sidecar));
+
+        Concurrent::all(static fn() => $pool->getItem('other'), static fn() => $pool->deleteItem('price'));
+
+        self::assertContains('cache:v1:price', $sidecar->requested);
+    }
+
+    /** Otherwise the caller believes that an outdated price is gone. */
+    public function testADeleteFailsIfItCannotTellWhichEntryIsMeant(): void
+    {
+        $this->pool->get('price', static fn(): int => 5);
+        $this->anotherProcess()->clear();
+        $refused = new SidecarUnavailable('The Dapr sidecar could not be reached');
+        $pool = $this->anotherProcess();
+        $this->sidecar->respond('GET', self::STORE . '/cache%3A%3Aversion', $refused);
+        $this->sidecar->respond('POST', self::STORE, $refused);
+
+        self::assertFalse($pool->deleteItem('price'));
+        self::assertFalse($pool->clear());
+    }
+
+    private function anotherProcess(): DaprCachePool
+    {
+        return new DaprCachePool($this->sidecar->client()->state);
     }
 
     /** @return list<RecordedRequest> */

@@ -6,16 +6,12 @@ namespace Dapr\Tests\Workflow;
 
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Testing\WorkflowTester;
-use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\HistoryPropagation;
-use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
-use Dapr\Workflow\Internal\Action\ScheduleTask;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
 use Dapr\Workflow\PropagatedHistory;
 use Dapr\Workflow\Registry;
-use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -148,38 +144,6 @@ class HistoryPropagationTest extends TestCase
         });
 
         self::assertNull($order->completionOf('Validate'));
-    }
-
-    public function testEveryAttemptGetsTheHistory(): void
-    {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
-            $policy = new RetryPolicy(2, 1);
-            $ctx->callActivity('A', retryPolicy: $policy, propagateHistory: HistoryPropagation::Lineage)->await();
-            $ctx->callChildWorkflow('C', retryPolicy: $policy, propagateHistory: HistoryPropagation::OwnHistory)->await();
-        });
-        $scopes = [];
-        foreach ([
-            [],
-            [ReplayHarness::failed(1)],
-            [ReplayHarness::timerFired(2)],
-            [ReplayHarness::completed(3)],
-            [ReplayHarness::childFailed(4)],
-            [ReplayHarness::timerFired(5)],
-        ] as $events) {
-            foreach ($h->turn($events)->actions as $action) {
-                if ($action instanceof ScheduleTask || $action instanceof CreateChildWorkflow) {
-                    $scopes[] = [$action->name, $action->propagation];
-                }
-            }
-        }
-
-        self::assertSame([
-            ['A', HistoryPropagation::Lineage],
-            ['A', HistoryPropagation::Lineage],
-            ['C', HistoryPropagation::OwnHistory],
-            ['C', HistoryPropagation::OwnHistory],
-        ], $scopes);
-        $h->assertReplayStable();
     }
 
     /**

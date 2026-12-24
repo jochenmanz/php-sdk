@@ -35,7 +35,7 @@ final readonly class CollectionInfo
     {
         return new self(
             AlphaResponse::string($value, 'collection'),
-            is_int($value['dimensions'] ?? null) ? $value['dimensions'] : 0,
+            AlphaResponse::integer($value, 'dimensions'),
             AlphaResponse::string($value, 'metric'),
             AlphaResponse::count($value, 'recordCount') ?? '0',
             AlphaResponse::strings($value, 'properties'),

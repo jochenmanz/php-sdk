@@ -30,7 +30,7 @@ final readonly class ApiStatus
     public static function fromArray(array $value): self
     {
         return new self(
-            is_int($value['code'] ?? null) ? $value['code'] : 0,
+            AlphaResponse::integer($value, 'code'),
             AlphaResponse::string($value, 'message'),
             AlphaResponse::objects($value, 'details'),
         );

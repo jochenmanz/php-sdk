@@ -54,7 +54,7 @@ class IntervalHelperTest extends TestCase
         yield 'hours stay hours' => ['72h10m0s', [72, 10, 0, 0.0]];
         yield 'schedule' => ['@every 1m0s', [0, 1, 0, 0.0]];
         yield 'milliseconds' => ['1h30m500ms', [1, 30, 0, 0.5]];
-        yield 'fraction of a minute' => ['1.5m', [0, 1, 30, 0.0]];
+        yield 'fraction of an hour' => ['1.51h', [1, 30, 36, 0.0]];
         yield 'rounded up to a second' => ['1m0.9999999s', [0, 1, 1, 0.0]];
         yield 'nanoseconds' => ['999999999ns', [0, 0, 1, 0.0]];
         yield 'bare zero' => ['0', [0, 0, 0, 0.0]];

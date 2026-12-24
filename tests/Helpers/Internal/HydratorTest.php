@@ -24,6 +24,7 @@ class HydratorTest extends TestCase
     public static function objects(): iterable
     {
         $line = new OrderLine('book');
+        $line->quantity = 3;
         $line->status = WorkflowStatus::Running;
         $order = new Order('o1', $line);
         $order->note = 'gift';
@@ -87,6 +88,7 @@ class HydratorTest extends TestCase
     #[TestWith([DateInterval::class, 'one hour'])]
     #[TestWith([OrderLine::class, []], 'a constructor parameter is missing')]
     #[TestWith([OrderLine::class, ['name' => []]], 'a constructor parameter of another type')]
+    #[TestWith([OrderLine::class, ['name' => 'book', 'quantity' => 1.5]], 'a fraction for a whole number')]
     #[TestWith([Order::class, ['id' => 'o1', 'line' => 'text']], 'text for a nested object')]
     #[TestWith([WithWrongFactory::class, []])]
     #[TestWith(['MisspelledClass', []])]
@@ -153,6 +155,7 @@ class AppDate extends DateTimeImmutable {}
 
 class OrderLine
 {
+    public int $quantity = 1;
     public ?WorkflowStatus $status = null;
     public WorkflowStatus|string $raw = 'RUNNING';
 

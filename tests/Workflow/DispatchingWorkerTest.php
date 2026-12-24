@@ -228,6 +228,7 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
     #[TestWith([403, 1, true])]
     #[TestWith([404, 1, true])]
     #[TestWith([204, 5, true])]
+    #[TestWith([429, 5, false])]
     #[TestWith([503, 5, false])]
     public function testDispatchFailuresReleaseTheWorkerSlot(int $status, int $attempts, bool $permanent): void
     {

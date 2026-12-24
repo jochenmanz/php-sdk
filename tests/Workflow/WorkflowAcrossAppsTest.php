@@ -72,11 +72,13 @@ class WorkflowAcrossAppsTest extends TestCase
         $h = new ReplayHarness(static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): void {
             $seen[] = $ctx->scheduleNewWorkflow('W', ['n' => 1], startAt: new DateTime('2026-01-02T00:00:00Z'), appId: 'shop');
             $seen[] = $ctx->scheduleNewWorkflow('W', instanceId: 'mine');
+            $seen[] = $ctx->scheduleNewWorkflow('W');
             $ctx->callActivity('A')->await();
         });
         $actions = $h->turn()->actions;
-        self::assertSame([StartIndependentWorkflow::class, StartIndependentWorkflow::class, ScheduleTask::class], ReplayHarness::actionClasses($actions));
-        self::assertSame([$actions[1]->instanceId, 'mine'], $h->observed());
+        self::assertSame([...array_fill(0, 3, StartIndependentWorkflow::class), ScheduleTask::class], ReplayHarness::actionClasses($actions));
+        self::assertSame([$actions[1]->instanceId, 'mine', $actions[3]->instanceId], $h->observed());
+        self::assertNotSame($actions[1]->instanceId, $actions[3]->instanceId, 'Dapr would drop the second one');
         self::assertStringStartsWith('independent-', $actions[1]->instanceId);
         self::assertEquals(
             [
@@ -88,7 +90,7 @@ class WorkflowAcrossAppsTest extends TestCase
             ],
             self::message(1, $actions[1])['createDetachedWorkflow'],
         );
-        $h->turn([ReplayHarness::completed(3)]);
+        $h->turn([ReplayHarness::completed(4)]);
         $h->assertReplayStable();
     }
 

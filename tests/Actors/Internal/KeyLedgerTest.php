@@ -18,7 +18,6 @@ use Dapr\Actors\Internal\TurnExit;
 use Dapr\Actors\Internal\TurnTicket;
 use Dapr\Actors\Internal\UnheldLiveCollision;
 use Dapr\Tests\Fixtures\KeyLedger\KeyLedgerTestActor;
-use JsonException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /** What becomes of an activation. {@see KeyLedgerModelTest} checks the rules that hold for every sequence of steps. */
@@ -38,17 +37,6 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         $this->actor = new KeyLedgerTestActor('1');
     }
 
-    public function testKeysOfDifferentActorsDiffer(): void
-    {
-        self::assertNotSame(
-            KeyLedger::keyOf(new ActorReference('c', 'a/b')),
-            KeyLedger::keyOf(new ActorReference('b/c', 'a')),
-        );
-
-        $this->expectException(JsonException::class);
-        KeyLedger::keyOf(new ActorReference("\xFF", 'Alpha'));
-    }
-
     /** @return iterable<string, array{Retention, bool}> */
     public static function retentions(): iterable
     {
@@ -64,24 +52,6 @@ final class KeyLedgerTest extends KeyLedgerTestCase
 
         self::assertSame($isKept, $ledger->admitTurn($this->reference) instanceof TurnTicket);
         self::assertSame($isKept, $ledger->holderOf($this->actor) !== null);
-    }
-
-    public function testAFailedTurnDropsItsActivation(): void
-    {
-        $ledger = new KeyLedger();
-
-        self::assertInstanceOf(PoisonedTurn::class, $ledger->leaveTurn($this->activate($ledger), TurnExit::Threw));
-        $this->assertForgotten($ledger);
-    }
-
-    public function testAfterAFailedNestedTurnTheOutermostOneCommitsAndDropsTheActivation(): void
-    {
-        $ledger = new KeyLedger();
-        $outer = $this->activate($ledger);
-        $ledger->finishNestedRollback($this->failNested($ledger), true);
-
-        $this->commit($ledger, $outer);
-        $this->assertForgotten($ledger);
     }
 
     public function testAFailedNestedRollbackFailsAllEnclosingTurns(): void

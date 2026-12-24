@@ -61,7 +61,7 @@ final class CartActor extends Actor implements CartActorApi
     #[\Override]
     public function call(string $name): mixed
     {
-        return self::$methods[$name]($this->state(Cart::class), $this->saveState(...), $this->state(...));
+        return self::$methods[$name]($this->state(Cart::class), $this->saveState(...), $this->state(...), $this->rollBack(...));
     }
 }
 
@@ -447,27 +447,27 @@ final class ActorStateTest extends TestCase
     {
         $class = (new class {
             public int $double {
-                get => 2 * $this->count;
+                get => 2 * $this->number;
             }
 
             public function __construct(
-                public int $count = 4,
+                public int $number = 4,
             ) {}
         })::class;
         $app = $this->app(keepActive: true);
         $double = $this->turn(static function (Cart $cart, Closure $save, Closure $state) use ($class): int {
-            $state($class)->count++;
+            $state($class)->number++;
 
             return $state($class)->double;
         }, $app);
         self::assertSame(10, $double);
-        self::assertSame(['count' => '5'], $this->store);
+        self::assertSame(['number' => '5'], $this->store);
 
         $this->turn(static function (Cart $cart, Closure $save, Closure $state) use ($class): void {
-            unset($state($class)->count);
+            unset($state($class)->number);
         }, $app);
         self::assertSame([], $this->store);
-        self::assertSame(4, $this->turn(static fn($cart, $save, Closure $state): int => $state($class)->count, $app));
+        self::assertSame(4, $this->turn(static fn($cart, $save, Closure $state): int => $state($class)->number, $app));
     }
 
     /** @return iterable<string, array{class-string, string}> */
@@ -484,6 +484,14 @@ final class ActorStateTest extends TestCase
                 $this->count = 1;
             }
         })::class, 'put it on the property'];
+        yield 'property with a hook' => [(new class {
+            public string $tag = '' {
+                set => "#{$value}";
+            }
+        })::class, 'has a hook'];
+        yield 'no public property' => [(new class {
+            private array $items = [];
+        })::class, 'no public property'];
         yield 'constructor with arguments' => [(new class(1) {
             public function __construct(
                 public int $count,
@@ -502,11 +510,11 @@ final class ActorStateTest extends TestCase
     public function testAPropertyThatOnlyItsClassMayWriteIsRolledBack(): void
     {
         $class = (new class {
-            public private(set) string $owner;
+            public private(set) string $holder;
 
-            public function take(string $owner): void
+            public function take(string $holder): void
             {
-                $this->owner = $owner;
+                $this->holder = $holder;
             }
         })::class;
         $app = $this->app();
@@ -517,7 +525,7 @@ final class ActorStateTest extends TestCase
         $hasOwner = $this->turn(function (Cart $cart, Closure $save, Closure $state) use ($app, $class): bool {
             $this->nested($app);
 
-            return isset($state($class)->owner);
+            return isset($state($class)->holder);
         }, $app);
 
         self::assertFalse($hasOwner);
@@ -526,12 +534,46 @@ final class ActorStateTest extends TestCase
 
     public function testTwoTasksThatLoadTheStateGetTheSameObject(): void
     {
-        $this->store = ['items' => '["saved"]'];
-        $this->turn(static function (Cart $cart, Closure $save, Closure $state): void {
-            $class = (new class extends Cart {})::class;
-            [$one, $two] = Concurrent::all(static fn() => $state($class), static fn() => $state($class));
+        $history = (new class {
+            public array $history = [];
+        })::class;
+        $this->turn(static function (Cart $cart, Closure $save, Closure $state) use ($history): void {
+            [$one, $two] = Concurrent::all(static fn() => $state($history), static fn() => $state($history));
             self::assertSame($one, $two);
         });
+    }
+
+    public function testSavedChangesStayWhenTheCallThrowsLater(): void
+    {
+        $this->store = ['count' => '1'];
+        $app = $this->app(keepActive: true);
+        $response = $this->send(static function (Cart $cart, Closure $save): void {
+            $cart->count = 2;
+            $save();
+            $cart->count = 3;
+            throw new \RuntimeException('too late');
+        }, $app);
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame(['count' => '2'], $this->store);
+        self::assertSame(2, $this->turn(static fn(Cart $cart): int => $cart->count, $app));
+    }
+
+    public function testAnActorCanGoBackToTheValuesThatWereSavedLast(): void
+    {
+        $this->store = ['count' => '1', 'items' => '["saved"]'];
+        $after = $this->turn(static function (Cart $cart, Closure $save, Closure $state, Closure $rollBack): array {
+            $cart->count = 2;
+            $save();
+            $cart->count = 3;
+            $cart->items[] = 'unsaved';
+            $rollBack();
+
+            return [$cart->count, $cart->items];
+        });
+
+        self::assertSame([2, ['saved']], $after);
+        self::assertSame(['count' => '2', 'items' => '["saved"]'], $this->store);
     }
 
     /** So a class with a large property can be split without touching the stored data. */
@@ -552,14 +594,18 @@ final class ActorStateTest extends TestCase
         self::assertSame([['upsert', 'count', 3], ['upsert', 'history', ['old', 'new']]], $this->operations());
     }
 
-    public function testTwoStatesThatChangeTheSameKeyAreRefused(): void
+    /** Each would keep its own value, also when only one of them changes it. */
+    public function testTwoStateClassesOfAnActorCannotDeclareTheSameKey(): void
     {
         $response = $this->send(static function (Cart $cart, Closure $save, Closure $state): void {
-            $cart->count = 1;
-            $state((new class extends Cart {})::class)->count = 2;
+            $cart->price = '1.00';
+            $state((new class {
+                public int $count = 0;
+            })::class);
         });
 
         self::assertSame(500, $response->getStatusCode());
+        self::assertStringContainsString('both declare: count', implode($this->errors));
         self::assertSame([], $this->commits);
     }
 

@@ -58,7 +58,8 @@ abstract class Actor
      *
      * @return T
      *
-     * @throws \InvalidArgumentException when the class cannot hold state, or a stored value does not fit its property
+     * @throws \InvalidArgumentException when the class cannot hold state, shares a key with another class of this
+     *                                   actor, or a stored value does not fit its property
      * @throws \Dapr\Exceptions\DaprException when the state cannot be read
      */
     protected function state(string $class): object

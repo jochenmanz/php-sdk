@@ -61,12 +61,22 @@ final class StateProperties
             if ($property->isReadOnly()) {
                 throw new InvalidArgumentException($state::class . "::\${$name} is readonly, so it cannot be state");
             }
+            if ($property->hasHooks()) {
+                // They would run again on every load and rollback, with a value that they have already changed.
+                throw new InvalidArgumentException(
+                    $state::class . "::\${$name} has a hook and a value of its own, so it cannot be state",
+                );
+            }
             if (!$property->isPromoted() && in_array($name, $written, true)) {
                 throw new InvalidArgumentException(
                     $state::class . "::\${$name} gets its default in the constructor; put it on the property",
                 );
             }
             $properties[$name] = new StateProperty($state, $property);
+        }
+
+        if ($properties === []) {
+            throw new InvalidArgumentException($state::class . ' has no public property, so it cannot hold state');
         }
 
         return $properties;

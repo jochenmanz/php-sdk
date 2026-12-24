@@ -11,6 +11,7 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\Internal\KeyNotFound;
 use Dapr\State\Internal\Transaction;
+use InvalidArgumentException;
 
 /**
  * The state objects of one activation. They are loaded when the actor asks for them, and saved together.
@@ -36,12 +37,14 @@ final class ActorStates
      *
      * @return T the same object for the whole activation
      *
-     * @throws \InvalidArgumentException when the class cannot hold state, or a stored value does not fit its property
+     * @throws InvalidArgumentException when the class cannot hold state, shares a key with another one, or a stored value does
+     *                                  not fit its property
      */
     public function get(string $class): object
     {
         if (!array_key_exists($class, $this->states)) {
             $loaded = new TrackedState(StateProperties::newObject($class), $this->load(...));
+            $this->assertOwnKeys($class, $loaded);
             // Another task may have loaded it in the meantime, and may already have changed its object.
             // @mago-expect analysis:redundant-null-coalesce — the analyzer does not see the other task
             $this->states[$class] ??= $loaded;
@@ -96,6 +99,26 @@ final class ActorStates
     public function unsaved(): array
     {
         return array_filter(array_map(static fn(TrackedState $state): array => $state->unsaved(), $this->states));
+    }
+
+    /**
+     * Two objects with the same key would each keep their own value of it, and overwrite each other's changes.
+     *
+     * @param class-string $class
+     */
+    private function assertOwnKeys(string $class, TrackedState $loaded): void
+    {
+        foreach ($this->states as $other => $state) {
+            $shared = array_intersect($loaded->keys(), $state->keys());
+            if ($other !== $class && $shared !== []) {
+                throw new InvalidArgumentException(sprintf(
+                    'The state classes %s and %s of one actor both declare: %s',
+                    $other,
+                    $class,
+                    implode(', ', $shared),
+                ));
+            }
+        }
     }
 
     /**

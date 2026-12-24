@@ -42,6 +42,12 @@ final class TrackedState
         }
     }
 
+    /** @return list<string> */
+    public function keys(): array
+    {
+        return array_keys($this->properties);
+    }
+
     /** The changes. Writes that follow do not affect the result. */
     public function stage(): Transaction
     {

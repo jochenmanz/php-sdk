@@ -16,6 +16,7 @@ final class RemoteAppTest extends TestCase
     private const string OK = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
     private const string CUT_OFF = "HTTP/1.1 200 OK\r\nContent-Length: 50\r\nConnection: close\r\n\r\nok";
     private const string PROXY_ERROR = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndown";
+    private const string PROXY_TIMEOUT = "HTTP/1.1 504 Gateway Timeout\r\nContent-Length: 4\r\nConnection: close\r\n\r\nslow";
 
     /**
      * A repetition comes half a second after the first attempt, so all cases wait at the same time.
@@ -30,6 +31,7 @@ final class RemoteAppTest extends TestCase
             'event, no answer' => $this->outcome($event, ['', self::OK]),
             'event, incomplete answer' => $this->outcome($event, [self::CUT_OFF, self::OK]),
             'event, error of a proxy' => $this->outcome($event, [self::PROXY_ERROR, self::OK]),
+            'event, the app may still work on it' => $this->outcome($event, [self::PROXY_TIMEOUT, self::OK]),
             'call, no answer' => $this->outcome($call, ['', self::OK]),
             'call, incomplete answer' => $this->outcome($call, [self::CUT_OFF, self::OK]),
             'call, error of a proxy' => $this->outcome($call, [self::PROXY_ERROR, self::OK]),
@@ -40,6 +42,7 @@ final class RemoteAppTest extends TestCase
             'event, no answer' => ['ok', 2],
             'event, incomplete answer' => ['ok', 2],
             'event, error of a proxy' => ['ok', 2],
+            'event, the app may still work on it' => ['slow', 1],
             'call, no answer' => ['The app did not respond', 1],
             'call, incomplete answer' => ['The app did not respond', 1],
             'call, error of a proxy' => ['down', 1],
@@ -93,9 +96,10 @@ final class RemoteAppTest extends TestCase
                 if ($connection !== false) {
                     // The client runs in this process, so a blocking read would keep it from sending.
                     stream_set_blocking($connection, false);
-                    while ((string) fread($connection, 8192) === '' && !feof($connection)) {
+                    while (($request = (string) fread($connection, 8192)) === '' && !feof($connection)) {
                         Concurrent::delay(0.002);
                     }
+                    self::assertStringContainsStringIgnoringCase("\r\nDapr-Reentrancy-Id: chain\r\n", $request);
                     fwrite($connection, $answers[$received++] ?? '');
                     fclose($connection);
                 }
@@ -106,7 +110,12 @@ final class RemoteAppTest extends TestCase
         return static function () use ($app, $address, $serve, &$received): array {
             try {
                 $answer = Concurrent::race(
-                    static fn(): string => (string) $app($address)->handle(new ServerRequest('POST', '/orders', [], '{}'))->getBody(),
+                    static fn(): string => (string) $app($address)->handle(new ServerRequest(
+                        'POST',
+                        '/orders',
+                        ['Dapr-Reentrancy-Id' => 'chain'],
+                        '{}',
+                    ))->getBody(),
                     $serve,
                 );
             } catch (DaprException $failure) {

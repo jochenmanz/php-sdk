@@ -65,7 +65,7 @@ call `$this->saveState()` and `$this->rollBack()` on the actor. They must also k
 - Every change to a loaded value is saved, also `$cart->due->modify('+30 days')` that was only meant to compute a date.
 - Assigning the value that was loaded writes nothing; today every assignment writes.
 - After `unset($cart->count)`, reading it in the same call throws. Today it gives the default.
-- Readonly properties are refused. Private ones are silently not saved, as today.
+- Readonly properties are refused. Private ones are silently not saved, as today. So is a mistyped property: PHP only gives a deprecation notice.
 - `$address = $cart->address` belongs to the state only until a rollback. Later changes to it are lost silently.
 - With several PHP processes, a reentrant inner call runs in another one, and the outer call keeps the old values of all properties, today
   only of those it has used. It overwrites none that it did not change.

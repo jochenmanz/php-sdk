@@ -176,7 +176,7 @@ Calls are grouped by building block. Unless the table says otherwise, arguments 
 | `invokeBinding()` | `binding->send($bindingName, $operation, json_encode($data), $metadata)` |
 | `createInvokeBindingRequest()` | not needed; `binding->send()` takes the values |
 | `getSecret()`, `getBulkSecret()` | `secret->get()`, `secret->getBulk()` |
-| `invokeActorMethod()` | `actor->invoke()` |
+| `invokeActorMethod()` | `actor->invoke($actorReference, $method, $parameter)`. There is no HTTP method to choose, because Dapr does not pass it on to the actor |
 | `getActorState()`, `saveActorState()` | `actor->getState()`, `actor->saveState()` |
 | `createActorReminder()`, `getActorReminder()`, `deleteActorReminder()` | `actor->createReminder()`, `actor->getReminder()`, `actor->deleteReminder()` |
 | `createActorTimer()`, `deleteActorTimer()` | `actor->createTimer()`, `actor->deleteTimer()` |

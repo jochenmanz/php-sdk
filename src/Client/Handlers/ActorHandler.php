@@ -48,18 +48,14 @@ final class ActorHandler
      *
      * @template T of object
      *
-     * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
      * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the result; a method without one gives `null`
      *
      * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))
      *
-     * @throws \InvalidArgumentException for unsupported HTTP methods, or when `$parameter` is passed with `GET` or
-     *                                   `DELETE` (which carry no request body)
      * @throws \InvalidArgumentException when the result does not fit `$as`
      * @throws DaprException when the sidecar or actor returns an error status
      */
     public function invoke(
-        string $httpMethod,
         ActorReference $actor,
         string $method,
         mixed $parameter = null,
@@ -71,23 +67,8 @@ final class ActorHandler
             $token = $this->reentrancy->getToken();
             $options['headers']['Dapr-Reentrancy-Id'] = $token;
         }
-        $carriesBody = match ($httpMethod) {
-            'POST', 'PUT' => true,
-            'GET', 'DELETE' => false,
-            default => throw new \InvalidArgumentException(
-                "{$httpMethod} is not a supported actor invocation method. Must be GET/POST/PUT/DELETE",
-            ),
-        };
-        if (!$carriesBody && $parameter !== null) {
-            throw new \InvalidArgumentException(
-                "{$httpMethod} carries no body, so the actor method parameter would be dropped. Use POST or PUT to send one.",
-            );
-        }
-        if ($carriesBody) {
-            $options['body'] = JsonHelper::encode($parameter);
-        }
-
-        $response = Await::response($this->transport, $httpMethod, self::path($actor, 'method', $method), $options);
+        $options['body'] = JsonHelper::encode($parameter);
+        $response = Await::response($this->transport, 'POST', self::path($actor, 'method', $method), $options);
         $body = $response->getBody()->getContents();
 
         // Actors in other SDKs return an empty body for void methods.

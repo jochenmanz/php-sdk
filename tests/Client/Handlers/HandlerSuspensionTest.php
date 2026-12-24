@@ -145,7 +145,6 @@ final class HandlerSuspensionTest extends TestCase
         ];
         yield 'actor invoke' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->invoke(
-                'POST',
                 new ActorReference('id', 'Type'),
                 'method',
             ),

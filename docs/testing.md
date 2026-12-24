@@ -96,10 +96,10 @@ $cart->open();
 self::assertSame('24h0m0s0us', $sidecar->requests[0]->json()['dueTime']);
 ```
 
-For code that calls an actor, set the answer. A method without a parameter is a `GET`, one with a parameter a `POST`:
+For code that calls an actor, set the answer:
 
 ```php
-$sidecar->respond('GET', '/v1.0/actors/Counter/customer-7/method/get', 5);
+$sidecar->respond('POST', '/v1.0/actors/Counter/customer-7/method/get', 5);
 ```
 
 ## Workflows

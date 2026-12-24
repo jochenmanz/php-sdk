@@ -380,8 +380,7 @@ $sidecar = new FakeSidecar()
     ->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x'])
     ->respond('POST', '/v1.0/publish/pubsub/audit', new SidecarUnavailable('down'))    // fail a publish
     ->respondOnce('POST', '/v1.0/state/statestore', new Response(409))                 // the next save: EtagConflict
-    ->respond('POST', '/v1.0/actors/Counter/customer-7/method/increment', null);       // an actor call: GET without
-                                                                                       // a parameter, POST with one
+    ->respond('POST', '/v1.0/actors/Counter/customer-7/method/increment', null);       // an actor call
 $client = $sidecar->client(); // a real DaprClient
 
 new Checkout($client)->placeOrder('book');

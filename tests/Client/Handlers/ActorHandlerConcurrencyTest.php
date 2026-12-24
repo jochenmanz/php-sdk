@@ -92,7 +92,7 @@ final class ActivatingActor extends AbstractActor
     #[\Override]
     public function onActivation(): void
     {
-        $this->handler->invoke('POST', new ActorReference('other', 'Ping'), 'ping');
+        $this->handler->invoke(new ActorReference('other', 'Ping'), 'ping');
     }
 }
 
@@ -117,11 +117,11 @@ final class ActorHandlerConcurrencyTest extends TestCase
         Concurrent::all(
             fn() => $this->runtime->resolveActor(
                 new ActorReference('a', 'Ping'),
-                fn() => $this->handler->invoke('POST', $other, 'ping'),
+                fn() => $this->handler->invoke($other, 'ping'),
             ),
             fn() => $this->runtime->resolveActor(
                 new ActorReference('b', 'Ping'),
-                fn() => $this->handler->invoke('POST', $other, 'ping'),
+                fn() => $this->handler->invoke($other, 'ping'),
             ),
         );
 
@@ -136,8 +136,8 @@ final class ActorHandlerConcurrencyTest extends TestCase
         $other = new ActorReference('other', 'Ping');
 
         Concurrent::all(
-            fn() => $this->handler->invoke('POST', $other, 'ping'),
-            fn() => Concurrent::all(fn() => $this->handler->invoke('POST', $other, 'ping')),
+            fn() => $this->handler->invoke($other, 'ping'),
+            fn() => Concurrent::all(fn() => $this->handler->invoke($other, 'ping')),
         );
 
         self::assertCount(2, $this->sidecar->headers);
@@ -161,7 +161,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
             ): mixed {
                 return $this->runtime->resolveActor($reference, function () use ($other, &$cancelledInTheTurn): mixed {
                     try {
-                        return $this->handler->invoke('POST', $other, 'ping');
+                        return $this->handler->invoke($other, 'ping');
                     } catch (TaskCancelled $cancelled) {
                         $cancelledInTheTurn = true;
 

@@ -33,7 +33,7 @@ class HandlerResponseTypeTest extends DaprTests
         $reference = new ActorReference('id', 'Actor');
         $results = [
             (new StateHandler($stack->client))->get('store', 'key', \DateTimeImmutable::class)->value,
-            $actor->invoke('POST', $reference, 'method', as: \DateTimeImmutable::class),
+            $actor->invoke($reference, 'method', as: \DateTimeImmutable::class),
             $actor->getState($reference, 'key', \DateTimeImmutable::class),
             (new BindingHandler($stack->client))
                 ->send('binding', 'get', as: \DateTimeImmutable::class)->data,
@@ -49,7 +49,6 @@ class HandlerResponseTypeTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
 
         $result = $handler->invoke(
-            'POST',
             new ActorReference('id', 'Actor'),
             'method',
             as: HandlerResponseDto::class,

@@ -12,12 +12,6 @@ use Dapr\Tests\Fixtures\Actors\ITestActor;
 use GuzzleHttp\Psr7\Response;
 use Dapr\Tests\DaprTests;
 
-interface INoArgumentPostActor
-{
-    #[\Dapr\Actors\Attributes\Post]
-    public function write(): int;
-}
-
 enum ActorTestStage: string
 {
     case Ready = 'ready';
@@ -69,8 +63,8 @@ final class ActorProxyTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
         $actor = new ActorReference('id', 'GoActor');
 
-        self::assertNull($handler->invoke('POST', $actor, 'reset', ['x' => 1]));
-        self::assertNull($handler->invoke('GET', $actor, 'touch'));
+        self::assertNull($handler->invoke($actor, 'reset', ['x' => 1]));
+        self::assertNull($handler->invoke($actor, 'touch'));
     }
 
     public function testActorProxyHydratesABackedEnumAndRefusesAVariadicCall(): void
@@ -148,33 +142,6 @@ final class ActorProxyTest extends DaprTests
         $this->assertRequestMethod('POST', $request);
         $this->assertRequestUri('/v1.0/actors/TestActor/id-1/method/aFunction', $request);
         $this->assertRequestBody('{"foo":"bar"}', $request);
-    }
-
-    public function testActorProxyUsesGetWithoutArguments(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: 'null')]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
-            ITestActor::class,
-            'id-1',
-            'TestActor',
-        );
-
-        $proxy->emptyFunc();
-
-        $this->assertRequestMethod('GET', $stack->history[0]['request']);
-    }
-
-    public function testActorProxyUsesPostForAnnotatedNoArgumentMutator(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: '1')]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
-            INoArgumentPostActor::class,
-            'id-1',
-            'TestActor',
-        );
-
-        self::assertSame(1, $proxy->write());
-        $this->assertRequestMethod('POST', $stack->history[0]['request']);
     }
 
     public function testActorProxyRejectsUnknownMethod(): void

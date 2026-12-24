@@ -369,12 +369,12 @@ framework:
 
 - A cache that cannot be reached does not fail your page: reads are misses, writes return `false`, and the log gets a warning. A sidecar
   that hangs costs the `timeout` of the client for each call, so set a short one.
-- Entries stay for ever unless they expire. Call `expiresAfter()`, or set `$defaultLifetime` where you define the service `DaprCachePool`:
-  Symfony ignores the `default_lifetime` of a pool on top when you call `get()`.
+- Entries stay for ever unless you call `expiresAfter()` or give your pool a `default_lifetime`. The latter needs `tags: true`, because
+  Symfony ignores it in `get()` on a pool without tags.
 - Scalars and arrays work at once. To cache objects, pass a `$serializationKey`, which signs them.
 - `save()` returns `false` for a value that contains more than 100,000 arrays and objects, or that nests them deeper than 128
   levels.
-- `clear()` returns `false`, because Dapr cannot list keys by prefix. Invalidate a tag instead.
+- `clear()` returns `false` and `cache:pool:clear` fails, because Dapr cannot list keys by prefix. Invalidate a tag instead.
 
 **Lock** (`lock_store: true`) registers `Dapr\Bridge\Symfony\Lock\DaprLockStore`; pass it to a `LockFactory`.
 

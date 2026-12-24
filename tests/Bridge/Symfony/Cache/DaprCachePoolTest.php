@@ -17,6 +17,7 @@ use Monolog\Handler\TestHandler;
 use Monolog\Logger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ProxyAdapter;
 use Symfony\Component\Cache\Adapter\TagAwareAdapter;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
@@ -148,13 +149,19 @@ final class DaprCachePoolTest extends TestCase
         self::assertArrayNotHasKey('metadata', $this->requests('POST')[1]->json()[0]);
     }
 
-    public function testAPoolCanGiveItsEntriesADefaultLifetime(): void
+    public function testATaggedPoolWithADefaultLifetimeKeepsItsTagsForEver(): void
     {
-        $pool = new DaprCachePool($this->sidecar->client()->state, defaultLifetime: 60);
+        $cache = new TagAwareAdapter(new ProxyAdapter($this->pool, 'app', 60));
 
-        $pool->get('price', static fn(): int => 5);
+        $cache->get('price', static fn(ItemInterface $item): int => $item->tag('prices') ? 5 : 0);
 
-        self::assertSame(['ttlInSeconds' => '60'], $this->requests('POST')[0]->json()[0]['metadata']);
+        $lifetimes = [];
+        foreach ($this->requests('POST') as $request) {
+            foreach ($request->json() as $entry) {
+                $lifetimes[$entry['key']] = $entry['metadata']['ttlInSeconds'] ?? null;
+            }
+        }
+        self::assertEquals(['cache:app:price' => '60', "cache:app:prices\x01tags\x01" => null], $lifetimes);
     }
 
     public function testAKeyThatIsAskedForTwiceDoesNotHideTheOthers(): void

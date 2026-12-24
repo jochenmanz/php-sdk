@@ -18,6 +18,8 @@ use DateTimeImmutable;
 use DomainException;
 use InvalidArgumentException;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\ExpectationFailedException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -93,19 +95,28 @@ class WorkflowTesterTest extends TestCase
         self::assertSame([true, true, '2027', null], $tester->start('W')->raiseEvent('paid', '2027-01-01')->output());
     }
 
-    public function testAResultOfAnotherTypeIsThrownIntoTheWorkflow(): void
+    public function testAWrongTypeIsThrownIntoTheWorkflowAndRepeatsNothing(): void
     {
-        $workflow = static function (WorkflowContext $context): mixed {
-            try {
-                return $context->callActivity('Echo', 'text', new RetryPolicy(3, 1), as: TestedReceipt::class)->await();
-            } catch (InvalidArgumentException) {
-                return 'handled';
+        $workflow = static function (WorkflowContext $context): array {
+            $caught = [];
+            foreach (['Mistyped', TestedReceipt::class] as $type) {
+                try {
+                    $context->callActivity('Echo', $type, new RetryPolicy(3, 1), as: $type)->await();
+                } catch (InvalidArgumentException) {
+                    $caught[] = $type;
+                }
             }
+
+            return $caught;
         };
         $tester = new WorkflowTester(self::registry($workflow));
 
-        self::assertSame('handled', $tester->start('W')->output());
-        self::assertCount(1, $tester->activityCalls(), 'The activity succeeded, so it is not repeated');
+        self::assertSame(['Mistyped', TestedReceipt::class], $tester->start('W')->output());
+        self::assertSame(
+            [TestedReceipt::class],
+            array_column($tester->activityCalls(), 'input'),
+            'A type that does not exist runs nothing. An activity that has succeeded does not run again.',
+        );
     }
 
     public function testRetriesWaitForTheirTimers(): void
@@ -210,19 +221,22 @@ class WorkflowTesterTest extends TestCase
         self::assertSame([1, 2, 3], array_map(static fn($log) => $log->output(), $tester->instances('Log')));
     }
 
-    public function testAScheduledStartWaitsForItsTime(): void
+    public function testAScheduledStartWaitsForItsTimeOrForAnEvent(): void
     {
-        $registry = self::registry(static fn(WorkflowContext $context): string => $context->scheduleNewWorkflow(
-            'Later',
-            startAt: $context->getCurrentDateTime()->modify('+1 hour'),
-        ))->workflow('Later', static fn(): string => 'ran');
+        $registry = self::registry(static function (WorkflowContext $context): void {
+            foreach (['on time', 'woken'] as $id) {
+                $context->scheduleNewWorkflow('Later', instanceId: $id, startAt: $context->getCurrentDateTime()->modify('+1 hour'));
+            }
+        })->workflow('Later', static fn(WorkflowContext $context) => $context->getInstanceId());
         $tester = new WorkflowTester($registry);
         $tester->start('W');
-        [$later] = $tester->instances('Later');
+        [$onTime, $woken] = $tester->instances('Later');
 
-        self::assertSame(WorkflowStatus::Pending, $later->status());
+        self::assertSame('woken', $woken->raiseEvent('go')->output());
+        self::assertSame(WorkflowStatus::Pending, $onTime->status());
         $tester->advance(3600);
-        self::assertSame('ran', $later->output());
+        self::assertSame('on time', $onTime->output());
+        self::assertCount(2, $tester->instances('Later'), 'The one that an event has woken does not start again');
     }
 
     public function testADeploymentReachesRunningWorkflows(): void
@@ -284,19 +298,32 @@ class WorkflowTesterTest extends TestCase
         self::assertSame(['a2', 'b2', 'slow 2'], $tester->start('W', 1)->finish()->output());
     }
 
-    public function testAFailedAssertionInAFakeFailsTheTest(): void
+    /** @return iterable<string, array{Closure(WorkflowTester, Closure): WorkflowTester}> */
+    public static function fakes(): iterable
     {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): mixed {
-            try {
-                $context->callActivity('Charge', 5)->await();
-            } catch (TaskFailedException) {
-                return 'refunded';
+        yield 'activity' => [static fn(WorkflowTester $tester, Closure $fake): WorkflowTester => $tester->fakeActivity('Charge', $fake)];
+        yield 'child workflow' => [static fn(WorkflowTester $tester, Closure $fake): WorkflowTester => $tester->fakeWorkflow('Charge', $fake)];
+    }
+
+    /** @param Closure(WorkflowTester, Closure): WorkflowTester $fake */
+    #[DataProvider('fakes')]
+    public function testAFailedAssertionInAFakeFailsTheTestEvenIfTheWorkflowCatchesIt(Closure $fake): void
+    {
+        $tester = $fake(new WorkflowTester(self::registry(static function (WorkflowContext $context): string {
+            foreach ([$context->callActivity(...), $context->callChildWorkflow(...)] as $call) {
+                try {
+                    $call('Charge', 5)->await();
+                } catch (TaskFailedException) {
+                    continue;
+                }
             }
-        }))->fakeActivity('Charge', static function (ActivityContext $context, int $amount): void {
+
+            return 'refunded';
+        })), static function (mixed $_, int $amount): void {
             self::assertSame(99, $amount);
         });
 
-        $this->expectException(\PHPUnit\Framework\ExpectationFailedException::class);
+        $this->expectException(ExpectationFailedException::class);
         $tester->start('W');
     }
 

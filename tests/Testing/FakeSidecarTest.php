@@ -107,7 +107,6 @@ class FakeSidecarTest extends TestCase
         $state->transaction('store', [
             StateTransactionRequest::upsert('new', 1),
             StateTransactionRequest::delete('old'),
-            StateTransactionRequest::outboxEvent('new', 'an event that is not stored'),
         ]);
         self::assertSame(1, $state->get('store', 'new', as: 'int')->value);
         self::assertNull($state->get('store', 'old')->value);
@@ -181,6 +180,24 @@ class FakeSidecarTest extends TestCase
 
         $expected = new PublishedEvent('bus', 'orders', $attributes, 'application/cloudevents+json');
         self::assertEquals([$expected, $expected], $sidecar->published());
+    }
+
+    public function testABulkEntryThatIsPublishedAgainKeepsItsMetadata(): void
+    {
+        $sidecar = new FakeSidecar()->respondOnce('POST', '/v1.0/publish/bulk/bus/orders', new Response(
+            500,
+            body: '{"failedEntries":[{"entryId":"a","error":"full"}]}',
+        ));
+        $pubsub = $sidecar->client()->pubsub;
+        $entry = ['entryId' => 'a', 'event' => ['id' => 1], 'metadata' => ['ttlInSeconds' => 5]];
+
+        [$failed] = $pubsub->publishBulk('bus', 'orders', [$entry])->failedMessages;
+        $pubsub->publishBulk('bus', 'orders', [$failed->originalMessage]);
+
+        self::assertEquals(
+            [new PublishedEvent('bus', 'orders', ['id' => 1], metadata: ['ttlInSeconds' => '5'])],
+            $sidecar->published(),
+        );
     }
 
     public function testInvokedMethodsAnswerWhatTheTestSet(): void

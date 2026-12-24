@@ -40,15 +40,9 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
-use Dapr\Client\Internal\LazyClient;
-use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Client\Transport\RpcTransport;
-use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Middleware\Defaults\ActorToken;
-use Dapr\Middleware\Defaults\Response\ApplicationJson;
-use Dapr\Middleware\Defaults\TokenAuth;
-use Dapr\Middleware\Defaults\Tracing;
-use Dapr\Middleware\HttpMiddlewareConfiguration;
+use Dapr\Client\Internal\ReentrancyTokenContext;
+use Dapr\Client\Internal\Transport\RpcTransport;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
 use Illuminate\Contracts\Container\Container;
@@ -85,10 +79,6 @@ final class DaprServiceProvider extends ServiceProvider
         ActorRuntime::class,
         HealthCheck::class,
         StateManager::class,
-        ApplicationJson::class,
-        TokenAuth::class,
-        ActorToken::class,
-        Tracing::class,
         ReentrancyTokenContext::class,
     ];
 
@@ -160,9 +150,10 @@ final class DaprServiceProvider extends ServiceProvider
 
         $this->app->singleton(
             DaprClient::class,
-            static fn(Container $app): DaprClient => new LazyClient(
+            static fn(Container $app): DaprClient => new DaprClient(
                 // @mago-expect lint:prefer-first-class-callable — make() takes a second parameter
                 static fn(string $handler): object => $app->make($handler),
+                $app->make(ReentrancyTokenContext::class),
             ),
         );
         $this->app->singleton(
@@ -177,12 +168,6 @@ final class DaprServiceProvider extends ServiceProvider
             HandlerResolver::class,
             static fn(Container $app): HandlerResolver => new Psr11HandlerResolver($app),
         );
-        $this->app->singleton(HttpMiddlewareConfiguration::class, static fn(Container $app): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
-            $app->make(ActorToken::class),
-            $app->make(Tracing::class),
-            $app->make(TokenAuth::class),
-            $app->make(ApplicationJson::class),
-        ));
     }
 
     private function registerActors(): void
@@ -243,10 +228,9 @@ final class DaprServiceProvider extends ServiceProvider
                 $app->make(ActorConfig::class),
                 $app->make(HealthCheck::class),
                 $app->make(LoggerInterface::class),
-                $app->make(HttpMiddlewareConfiguration::class),
                 $app->make(AppCallbacks::class),
                 $app->make(HandlerResolver::class),
-                reentrancyTokenContext: $app->make(ReentrancyTokenContext::class),
+                $app->make(ReentrancyTokenContext::class),
             ),
         );
     }

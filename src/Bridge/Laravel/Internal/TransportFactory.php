@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Laravel\Internal;
 
+use Dapr\Client\Internal\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\CurlTransport;
-use Dapr\Client\Transport\GrpcTransport;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Psr\Log\LoggerInterface;
@@ -19,12 +19,9 @@ final class TransportFactory
     public static function http(Container $app): CurlTransport
     {
         $config = ProviderSettings::repository($app);
-        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
-        $port = $config->get('dapr.http_port');
 
         return new CurlTransport(
-            // An explicit port is the app's own choice; otherwise the sidecar is found as every Dapr SDK does.
-            SidecarConfig::fromEnvironment(is_string($port) || is_int($port) ? $port : null),
+            SidecarConfig::fromEnvironment(),
             ...self::timeouts($config),
             logger: $config->get('dapr.client.log_calls', false) === true ? $app->make(LoggerInterface::class) : null,
             retries: self::count('dapr.client.retries', $config->get('dapr.client.retries', 0)),

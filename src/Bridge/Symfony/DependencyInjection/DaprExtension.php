@@ -19,8 +19,8 @@ use Dapr\Bridge\Symfony\DependencyInjection\Internal\DeclaredSubscriptionsPass;
 use Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
-use Dapr\Client\Transport\CurlTransport;
-use Dapr\Client\Transport\GrpcTransport;
+use Dapr\Client\Internal\Transport\CurlTransport;
+use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\Registry;
 use DateInterval;
@@ -46,7 +46,6 @@ use Symfony\Component\DependencyInjection\Reference;
  *     bulk: array{enabled: bool, max_messages_count: int|null, max_await_duration_ms: int|null},
  * }
  * @phpstan-type DaprConfig array{
- *     http_port: string|int|null,
  *     client: array{timeout: float, connect_timeout: float, retries: int, log_calls: bool},
  *     actors: list<array{class: class-string, type: string}>,
  *     actor_proxies: list<class-string>,
@@ -81,14 +80,8 @@ final class DaprExtension extends Extension
         $loader = new PhpFileLoader($container, new FileLocator(__DIR__ . '/../Resources/config'));
         $loader->load('services.php');
 
-        ClientDefinition::configure(
-            $container->getDefinition(CurlTransport::class),
-            $config['http_port'],
-            $config['client'],
-        );
+        ClientDefinition::configure($container->getDefinition(CurlTransport::class), $config['client']);
         ClientDefinition::configureTimeouts($container->getDefinition(GrpcTransport::class), $config['client']);
-
-        $container->setParameter('dapr.http_port', $config['http_port']);
 
         $this->configureActors($config, $container);
         $this->configureCallbacks($config, $container);

@@ -36,6 +36,7 @@ jobs:
           extensions: :grpc, :protobuf
           coverage: pcov
           tools: composer
+      - uses: ./.github/actions/composer-cache
       - name: Install dependencies
         run: composer install --prefer-dist --no-progress
       - name: Mutate the changed lines

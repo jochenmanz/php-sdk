@@ -37,6 +37,9 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
           tools: composer
+      - uses: ./.github/actions/composer-cache
+        with:
+          packages: ${{ matrix.packages }}
       - name: Install dependencies
         run: ${{ matrix.command }} --no-interaction --no-progress
       - name: Run test suite
@@ -58,6 +61,7 @@ jobs:
         run: |
           php -r 'echo "libcurl ", $v = curl_version()["version"], PHP_EOL;
             exit(version_compare($v, "7.85", "<") && !defined("CURLOPT_PROTOCOLS_STR") ? 0 : 1);'
+      - uses: ./.github/actions/composer-cache
       - name: Install dependencies
         run: composer install --no-interaction --no-progress
       - name: Run test suite
@@ -83,6 +87,7 @@ jobs:
         run: |
           php -r 'echo "libcurl ", $v = curl_version()["version"], PHP_EOL;
             exit(version_compare($v, "7.80", "<") && !defined("CURLOPT_PREREQFUNCTION") ? 0 : 1);'
+      - uses: ./.github/actions/composer-cache
       - name: Install dependencies
         run: composer install --no-interaction --no-progress
       - name: Run the tests that use cURL
@@ -100,6 +105,9 @@ jobs:
           extensions: :grpc, :protobuf
           coverage: none
           tools: composer
+      - uses: ./.github/actions/composer-cache
+        with:
+          packages: bridges
       - name: Install the released archive with the lowest packages
         run: php scripts/check-package.php --prefer-lowest
 
@@ -121,6 +129,9 @@ jobs:
           extensions: :grpc, :protobuf
           coverage: none
           tools: composer
+      - uses: ./.github/actions/composer-cache
+        with:
+          packages: newest
       - name: Install dependencies
         run: composer update --no-interaction --no-progress
       - name: Run test suite

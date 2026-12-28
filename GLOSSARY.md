@@ -289,8 +289,13 @@ The correlation ID assigned by the **Sidecar** to a call chain and propagated wi
 _Avoid_: Request ID, lock token
 
 **Busy**:
-The transient state of an **Actor** whose **Activation** is activating, committing or rolling back, preventing a new **Turn** from starting. The rejected call had no effect and may be retried.
+The transient state of an **Actor** whose **Activation** is activating, committing or rolling back, or that runs a **Turn** of another
+call chain, in this PHP process or another one. No new turn can start. The rejected call had no effect and may be retried.
 _Avoid_: Locked, blocked
+
+**Turn lock**:
+What keeps **Turns** of an **Actor** apart that run in different PHP processes of one machine.
+_Avoid_: Lease, distributed lock (that is a **Building block**)
 
 **Actor state**:
 The keys an **Actor** owns, declared as the public properties of a state class. It belongs to that actor alone, not to a

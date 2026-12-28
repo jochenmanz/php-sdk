@@ -6,7 +6,11 @@ namespace Dapr\Tests\Bridge\Symfony;
 
 use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeActor;
+use Dapr\Bridge\Symfony\Lock\DaprLockStore;
+use Dapr\Tests\Fixtures\AppCallback\EchoInvocationHandler;
 use Dapr\Tests\Fixtures\Symfony\SymfonyFrameworkKernel;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Messenger\Envelope;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -17,6 +21,8 @@ use Symfony\Contracts\Cache\ItemInterface;
 
 class SymfonyFrameworkBundleTest extends TestCase
 {
+    use \Dapr\Tests\Mocks\CleanDaprEnvironment;
+
     private static ?SymfonyFrameworkKernel $sharedKernel = null;
 
     private const string EVENT = '{"specversion":"1.0","id":"e1","source":"test","type":"t","data":{"sku":"a-1"}}';
@@ -67,8 +73,14 @@ class SymfonyFrameworkBundleTest extends TestCase
                 ['name' => 'raw-byte', 'handler' => 'app.binding_handler', 'route' => '/raw/%FF'],
             ],
             'jobs' => [['name' => 'nightly', 'handler' => 'app.job_handler'], ['name' => '*', 'handler' => 'app.any_job_handler']],
+            'invocations' => [
+                ['method' => 'greet', 'handler' => 'app.invocation_handler'],
+                ['method' => 'orders/{id}/a%%3Ab', 'handler' => 'app.invocation_handler', 'http_methods' => ['GET']],
+            ],
             'transports' => ['cache' => true],
-        ]);
+        ], static function (ContainerBuilder $container): void {
+            $container->register('app.invocation_handler', EchoInvocationHandler::class);
+        });
         $kernel->boot();
 
         return $kernel;
@@ -187,21 +199,37 @@ class SymfonyFrameworkBundleTest extends TestCase
         self::assertSame(['a/b'], array_column($this->service('app.any_job_handler')->events, 'name'));
     }
 
-    /** The transport only sends, and its exception would end the worker for the others too. */
-    public function testConsumeAllLeavesOutTheTransportOfDapr(): void
+    public function testAnotherAppCanInvokeTheConfiguredMethods(): void
     {
-        $kernel = new SymfonyFrameworkKernel(['transports' => ['messenger' => true, 'cache' => true]], static function (ContainerBuilder $container): void {
+        self::assertSame('["PUT","greet",[]]', $this->send('PUT', '/greet')->getContent());
+        self::assertSame('["GET","orders\/{id}\/a%3Ab",{"id":"7"}]', $this->send('GET', '/orders/7/a%3Ab')->getContent());
+        self::assertSame(405, $this->send('POST', '/orders/7/a%3Ab')->getStatusCode(), 'Only the listed HTTP methods are served');
+    }
+
+    /** The transport only sends, and its exception would end the worker for the others too. */
+    public function testMessengerSendsOverDaprAndItsWorkerLeavesThatOut(): void
+    {
+        $kernel = new SymfonyFrameworkKernel(['transports' => ['messenger' => true, 'cache' => true, 'lock_store' => true]], static function (ContainerBuilder $container): void {
             $container->prependExtensionConfig('framework', ['messenger' => ['transports' => [
-                'orders' => 'dapr://pubsub/orders',
                 'mails' => 'in-memory://',
+                'orders' => 'dapr://pubsub/orders',
             ]]]);
             $container->setAlias('test.consume', 'console.command.messenger_consume_messages')->setPublic(true);
+            $container->setAlias('test.orders', 'messenger.transport.orders')->setPublic(true);
+            $container->setAlias('test.lock_store', DaprLockStore::class)->setPublic(true);
         });
         try {
             $kernel->boot();
             $consume = new CommandTester($kernel->getContainer()->get('test.consume'));
 
-            self::assertSame(0, $consume->execute(['--all' => true, '--time-limit' => '1']));
+            // Reached at once, but Messenger looks at it only after it has asked every transport
+            self::assertSame(0, $consume->execute(['--all' => true, '--memory-limit' => '1']));
+
+            $kernel->getContainer()->get('test.orders')->send(new Envelope(new \stdClass()));
+            $sidecar = $kernel->getContainer()->get('test.service_container')->get(FakeSidecar::class);
+            self::assertCount(1, $sidecar->published('orders'));
+            $sidecar->respond('POST', '/v1.0-alpha1/lock/lockstore', ['success' => true]);
+            self::assertTrue(new LockFactory($kernel->getContainer()->get('test.lock_store'))->createLock('report', autoRelease: false)->acquire());
         } finally {
             $kernel->cleanUp();
         }

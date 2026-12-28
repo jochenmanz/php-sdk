@@ -20,6 +20,9 @@ $event = new CloudEvent(id: 'order-1', source: 'shop', type: 'order.placed', dat
 $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: $event);
 ```
 
+Attributes of your own go into `extensions`, for example `extensions: ['tenantid' => 'acme']`. Their names may contain only lowercase
+letters and digits. The subscriber finds them in `$event->event->extensions`.
+
 ### Many events in one call
 
 ```php
@@ -66,7 +69,7 @@ final class OrderHandler implements TopicHandler
 | Symfony | nothing to do for an autoconfigured service |
 | Laravel | `'subscriptions' => [App\Dapr\OrderHandler::class]` in `config/dapr.php` |
 
-The sidecar then delivers events to your app over HTTP, see [Hosting](hosting.md). It asks the app for its subscriptions when it
+The sidecar then delivers events to your app over HTTP, see [Integration](integration.md). It asks the app for its subscriptions when it
 starts, so restart it after a change.
 
 Without an attribute, `DaprAppBuilder::topic()` connects a subscription to a closure or an object, and the same is possible under
@@ -87,8 +90,9 @@ $builder->topic(
 ### What the handler receives
 
 `$event->dataAs(Order::class)` builds your class from the payload, by the rules for [typed values](client.md#typed-values).
-`$event->event` is the `CloudEvent` with `data`, `id`, `type`, `source` and `dataContentType`. `$event->pubsubName`,
-`$event->topic` and `$event->metadata` (the request headers) tell where it came from.
+`$event->event` is the `CloudEvent` with `data`, `id`, `type`, `source`, `dataContentType` and all other attributes. Those without a
+property are in `extensions`, also the ones that Dapr adds, such as `traceparent` and, for an event with a TTL, `expiration`. If you publish the
+same `CloudEvent` again, it keeps them. `$event->pubsubName`, `$event->topic` and `$event->metadata` (the request headers) tell where it came from.
 
 A payload that does not fit the class throws `Dapr\Exceptions\MalformedPayload`, so the event counts as failed and comes
 again. A repetition cannot repair it, so catch the exception and return `DeliveryStatus::Drop`.
@@ -156,7 +160,7 @@ each event has a status of its own.
 [Routing rules](https://docs.dapr.io/developing-applications/building-blocks/pubsub/howto-route-messages/) send events to
 different paths depending on their content. Events without a matching rule use the route of the subscription. All of them reach
 the same handler. To use different handlers, declare the subscription without one and
-[serve the paths yourself](hosting.md#handlers), and [check the token](deployment.md#routes-of-your-own) there.
+[serve the paths yourself](integration.md#handlers), and [check the token](integration.md#routes-of-your-own) there.
 
 ```php
 new \Dapr\PubSub\Subscription('pubsub', 'orders', '/orders', rules: [
@@ -184,7 +188,7 @@ php bin/console dapr:topics               # Symfony
 php artisan dapr:topics --concurrency=4   # Laravel
 ```
 
-The worker needs no PHP extension. For how to run it in production, see [Workers](deployment.md#workers).
+The worker needs no PHP extension. For how to run it in production, see [Workers](workers.md).
 
 - **No app port:** start the sidecar of a worker without `--app-port`. With one, Dapr also delivers the same subscriptions
   over HTTP, and the two compete for events.

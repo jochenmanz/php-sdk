@@ -16,13 +16,34 @@ final readonly class CloudEvent implements \JsonSerializable
 {
     private const string SPEC_VERSION = '1.0';
 
+    /** What {@see self::$extensions} does not hold. */
+    private const array ATTRIBUTES = [
+        'specversion' => true,
+        'id' => true,
+        'source' => true,
+        'type' => true,
+        'data' => true,
+        'data_base64' => true,
+        'datacontenttype' => true,
+        'dataschema' => true,
+        'subject' => true,
+        'time' => true,
+        'traceid' => true,
+        'topic' => true,
+        'pubsubname' => true,
+    ];
+
     /**
      * @param string $id identifies the event together with `$source`
      * @param string|null $traceId sent and received as the `traceid` attribute
      * @param string|null $topic set by the sidecar on delivery and never sent
      * @param string|null $pubsubName set by the sidecar on delivery and never sent
+     * @param string|null $dataSchema URI of the schema of `$data`
+     * @param array<string, mixed> $extensions attributes of your own by name, such as `['tenantid' => 'acme']`. The specification allows
+     *                                         only lowercase letters and digits in a name, and text, integers and booleans as values.
+     *                                         A delivered event also has those of Dapr here, such as `traceparent`.
      *
-     * @throws InvalidArgumentException when `$id`, `$source` or `$type` is empty
+     * @throws InvalidArgumentException when `$id`, `$source` or `$type` is empty, or an extension has the name of another attribute
      */
     public function __construct(
         public string $id,
@@ -35,11 +56,18 @@ final readonly class CloudEvent implements \JsonSerializable
         public ?string $traceId = null,
         public ?string $topic = null,
         public ?string $pubsubName = null,
+        public ?string $dataSchema = null,
+        public array $extensions = [],
     ) {
         foreach (['id' => $id, 'source' => $source, 'type' => $type] as $name => $value) {
             if ($value === '') {
                 throw new InvalidArgumentException("Cloud Event has an empty '{$name}' attribute");
             }
+        }
+        foreach (array_intersect_key($extensions, self::ATTRIBUTES) as $name => $_) {
+            throw new InvalidArgumentException(
+                "'{$name}' is an attribute of every Cloud Event and cannot be an extension",
+            );
         }
     }
 
@@ -60,7 +88,7 @@ final readonly class CloudEvent implements \JsonSerializable
      *
      * Decodes a CloudEvent JSON object delivered by Dapr or published by an app.
      *
-     * Extension attributes such as `traceparent` are ignored. `data_base64` (Dapr's raw-payload wrapper) is decoded
+     * Attributes that the specification does not know go into {@see self::$extensions}. `data_base64` (Dapr's raw-payload wrapper) is decoded
      * into `data`. An unparseable `time` leaves {@see self::$time} null rather than throwing.
      *
      * @param array<array-key, mixed> $raw
@@ -74,6 +102,9 @@ final readonly class CloudEvent implements \JsonSerializable
             throw new InvalidArgumentException('Cloud Event must be spec version 1.0');
         }
 
+        /** @var array<string, mixed> $extensions */
+        $extensions = array_diff_key($raw, self::ATTRIBUTES);
+
         return new CloudEvent(
             id: self::requiredAttribute($raw, 'id'),
             source: self::requiredAttribute($raw, 'source'),
@@ -85,6 +116,8 @@ final readonly class CloudEvent implements \JsonSerializable
             traceId: self::optionalAttribute($raw, 'traceid'),
             topic: self::optionalAttribute($raw, 'topic'),
             pubsubName: self::optionalAttribute($raw, 'pubsubname'),
+            dataSchema: self::optionalAttribute($raw, 'dataschema'),
+            extensions: $extensions,
         );
     }
 
@@ -125,7 +158,10 @@ final readonly class CloudEvent implements \JsonSerializable
         // @mago-expect analysis:mixed-assignment — event JSON has no static type; it is checked below
         $value = $raw[$name] ?? null;
 
-        return is_scalar($value) ? (string) $value : null;
+        // Some publishers send an attribute without a value as empty text, which the specification does not allow.
+        $text = is_scalar($value) ? (string) $value : '';
+
+        return $text === '' ? null : $text;
     }
 
     /**
@@ -164,14 +200,16 @@ final readonly class CloudEvent implements \JsonSerializable
     /**
      * @return array<string, mixed>
      *
-     * @throws LogicException when the content type or the subject is an empty string
+     * @throws LogicException when the content type, the schema or the subject is an empty string
      */
     #[\Override]
     public function jsonSerialize(): array
     {
-        if ($this->dataContentType === '' || $this->subject === '') {
-            throw new LogicException('Cloud Event has an empty content type or subject');
+        if ($this->dataContentType === '' || $this->dataSchema === '' || $this->subject === '') {
+            throw new LogicException('Cloud Event has an empty content type, schema or subject');
         }
+
+        $isBinary = is_string($this->data) && !mb_check_encoding($this->data, 'UTF-8');
 
         return array_filter(
             [
@@ -180,11 +218,12 @@ final readonly class CloudEvent implements \JsonSerializable
                 'specversion' => self::SPEC_VERSION,
                 'type' => $this->type,
                 'datacontenttype' => $this->dataContentType,
+                'dataschema' => $this->dataSchema,
                 'subject' => $this->subject,
                 'time' => $this->time === null ? null : self::formatTime($this->time),
-                'data' => $this->data,
+                $isBinary ? 'data_base64' : 'data' => $isBinary ? base64_encode($this->data) : $this->data,
                 'traceid' => $this->traceId,
-            ],
+            ] + $this->extensions,
             static fn(mixed $value): bool => $value !== null,
         );
     }

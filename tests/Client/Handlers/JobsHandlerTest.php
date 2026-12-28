@@ -24,6 +24,23 @@ final class JobsHandlerTest extends TestCase
         );
     }
 
+    /** The gRPC API of Dapr has these names. */
+    public function testAFailurePolicyIsReadUnderBothOfItsNames(): void
+    {
+        self::assertEquals(JobFailurePolicy::constant('5s'), self::job('{"name":"a","failure_policy":{"constant":{"interval":"5s"}}}')?->failurePolicy);
+    }
+
+    public function testNoJobIsNull(): void
+    {
+        self::assertNull(self::job('null'));
+        self::assertNull(DaprClient::over(new MockTransport([new Response(204)]))->jobs->get('a'));
+    }
+
+    public function testAPolicyLeavesTheDefaultsToDapr(): void
+    {
+        self::assertSame('{"constant":{"interval":"5s"}}', json_encode(JobFailurePolicy::constant('5s')));
+    }
+
     public function testTheEnvelopeDapr119PutsAroundTheDataIsRemoved(): void
     {
         $type = '"@type":"type.googleapis.com/google.protobuf.Value"';

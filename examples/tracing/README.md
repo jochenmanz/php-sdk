@@ -19,4 +19,4 @@ Open <http://localhost:9411/zipkin/?serviceName=shop-app>, click **Run Query** a
 longest bar inside `billing-app` is `calculate the price`, a span that `billing.php` creates itself.
 
 `OTEL_PHP_AUTOLOAD_ENABLED` in [dapr.yaml](dapr.yaml) switches the spans on; the apps have no code for it. To send them to a
-collector instead of Zipkin, see [Tracing](../../docs/hosting.md#tracing).
+collector instead of Zipkin, see [Tracing](../../docs/integration.md#tracing).

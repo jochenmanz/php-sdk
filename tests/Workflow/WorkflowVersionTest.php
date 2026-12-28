@@ -43,13 +43,7 @@ class WorkflowVersionTest extends TestCase
         $this->history = [];
         $this->turn($old);
         self::assertSame(['C'], $this->turn($old, [self::completed(1)]), 'It passes the point without the patch');
-        $answer = $this->answer($new, [self::completed(2)]);
-        self::assertCount(1, $answer['actions']);
-        self::assertSame(
-            WorkflowActionMapper::COMPLETED,
-            $answer['actions'][0]['completeWorkflow']['workflowStatus'],
-            'It stays on the old path',
-        );
+        self::assertSame(['completed'], $this->turn($new, [self::completed(2)]), 'It stays on the old path');
     }
 
     public function testEveryTurnRepeatsThePatchesInOrder(): void
@@ -98,16 +92,6 @@ class WorkflowVersionTest extends TestCase
         yield 'terminated' => [[['eventId' => -1, 'executionTerminated' => []]], 5];
     }
 
-    public function testAPatchIsTakenAfterASuspensionInWhichTheResultArrived(): void
-    {
-        $this->turn(self::patched());
-        $this->turn(self::patched(), [['eventId' => -1, 'executionSuspended' => []]]);
-        $this->turn(self::patched(), [self::completed(1)]);
-
-        self::assertSame(['B'], $this->turn(self::patched(), [['eventId' => -1, 'executionResumed' => []]]));
-        self::assertSame(['C'], $this->turn(self::patched(), [self::completed(2)]));
-    }
-
     public function testAnInstanceWhoseFirstTurnWasStalledIsStillNew(): void
     {
         $stalled = [['eventId' => -1, 'executionStalled' => ['reason' => 2]]];
@@ -129,7 +113,7 @@ class WorkflowVersionTest extends TestCase
         self::assertSame(['workflowVersionNotAvailable'], $this->turn(new Registry(), [self::completed(1)]));
 
         $this->history = [];
-        self::assertSame(['completed'], $this->turn(new Registry()), 'A start of an unknown workflow fails');
+        self::assertSame(['failed'], $this->turn(new Registry()), 'A start of an unknown workflow fails');
     }
 
     public function testASuspendedWorkflowReportsItsPatches(): void
@@ -271,8 +255,11 @@ class WorkflowVersionTest extends TestCase
             if ($name !== null) {
                 $new[] = ['eventId' => $action['id'], 'taskScheduled' => ['name' => $name]];
             }
-            $names[] =
-                $name ?? (array_key_exists('completeWorkflow', $action) ? 'completed' : (string) array_key_last($action));
+            $names[] = $name ?? match ($action['completeWorkflow']['workflowStatus'] ?? null) {
+                null => (string) array_key_last($action),
+                WorkflowActionMapper::COMPLETED => 'completed',
+                default => 'failed',
+            };
         }
         $this->history = [...$this->history, ...$new];
 

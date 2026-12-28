@@ -107,6 +107,17 @@ class IntervalHelperTest extends TestCase
         $this->read($duration);
     }
 
+    #[TestWith(['2026-13-45T00:00:00Z'])]
+    #[TestWith(['-soon'])]
+    #[TestWith(['-5'])]
+    public function testABrokenDueTimeIsRefused(string $dueTime): void
+    {
+        $transport = new MockTransport([new Response(200, body: json_encode(['dueTime' => $dueTime]))]);
+
+        $this->expectException(MalformedResponse::class);
+        DaprClient::over($transport)->actor->getReminder(new ActorReference('i', 'T'), 'r');
+    }
+
     private function register(MockTransport $transport, DateInterval $dueTime): void
     {
         DaprClient::over($transport)->actor->createReminder(new ActorReference('i', 'T'), new Reminder('r', $dueTime));

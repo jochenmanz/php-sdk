@@ -22,8 +22,6 @@ use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Console\Application as Console;
-use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 final class BridgeChargeActivity
@@ -67,7 +65,7 @@ class WorkflowBridgeTest extends TestCase
 
     public function testLaravelRunsTheConfiguredActivities(): void
     {
-        $app = $this->laravel(['activities' => ['charge-card' => 'app.charge']]);
+        $app = $this->laravel(['activities' => ['other' => 'app.other', 'charge-card' => 'app.charge']]);
         $app->bind('app.charge', static fn(): BridgeChargeActivity => new BridgeChargeActivity());
 
         $this->assertRunsTheActivity($app->make(DaprAppHandler::class));
@@ -114,42 +112,11 @@ class WorkflowBridgeTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function invalidHandlers(): iterable
     {
+        yield 'workflows as text' => [['workflows' => 'charge'], 'workflows'];
+        yield 'no class name for a version' => [['workflows' => ['charge' => ['v1' => '']]], 'workflows'];
         yield 'no version' => [['workflows' => ['charge' => []]], 'workflows'];
         yield 'non-string class name' => [['activities' => ['charge' => 1]], 'activities'];
         yield 'non-array value' => [['activities' => 'charge'], 'activities'];
-    }
-
-    /** @return iterable<string, array{string, array<string, string>, string}> command, options and what the worker objects to */
-    public static function commandOptions(): iterable
-    {
-        foreach (['dapr:workflows', 'dapr:topics', 'dapr:actors'] as $command) {
-            yield "{$command}, not a number" => [$command, ['--concurrency' => 'many'], 'must be a number'];
-            yield "{$command}, limit" => [$command, ['--concurrency' => '0'], 'must be at least 1'];
-        }
-        yield 'dapr:workflows, web server' => ['dapr:workflows', ['--dispatch' => 'http://127.0.0.1:1'], 'Set APP_API_TOKEN'];
-    }
-
-    /**
-     * @param array<string, string> $options
-     */
-    #[DataProvider('commandOptions')]
-    public function testTheSymfonyCommandsPassTheirOptionsToTheWorker(string $name, array $options, string $message): void
-    {
-        $kernel = $this->kernel([]);
-        try {
-            $kernel->boot();
-            $console = new Console();
-            $console->addCommand($kernel->getContainer()->get('test.command'));
-            $console->addCommand($kernel->getContainer()->get('test.topics'));
-            $console->addCommand($kernel->getContainer()->get('test.actors'));
-            $command = new CommandTester($console->find($name));
-
-            $this->expectException(InvalidArgumentException::class);
-            $this->expectExceptionMessage($message);
-            $command->execute($options);
-        } finally {
-            $kernel->cleanUp();
-        }
     }
 
     private function assertRunsTheActivity(object $handler): void
@@ -176,7 +143,6 @@ class WorkflowBridgeTest extends TestCase
     {
         $app = new Application(['dapr' => $dapr]);
         new DaprServiceProvider($app)->register();
-        $app->instance(\Psr\Log\LoggerInterface::class, new \Psr\Log\NullLogger());
 
         return $app;
     }
@@ -187,9 +153,6 @@ class WorkflowBridgeTest extends TestCase
             $container->register('app.charge', BridgeChargeActivity::class);
             $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
             $container->setAlias('test.registry', Registry::class)->setPublic(true);
-            $container->setAlias('test.command', \Dapr\Bridge\Symfony\Internal\Console\RunWorkflows::class)->setPublic(true);
-            $container->setAlias('test.topics', \Dapr\Bridge\Symfony\Internal\Console\RunTopics::class)->setPublic(true);
-            $container->setAlias('test.actors', \Dapr\Bridge\Symfony\Internal\Console\RunActors::class)->setPublic(true);
         });
     }
 }

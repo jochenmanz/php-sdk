@@ -56,7 +56,7 @@ new \Dapr\AppCallback\SapiEmitter()->emit($handler->handle(\GuzzleHttp\Psr7\Serv
 PHP_CLI_SERVER_WORKERS=8 dapr run --app-id counter --app-port 8080 -- php -S 127.0.0.1:8080 public/index.php
 ```
 
-In Symfony and Laravel, list the class under `actors` in the [configuration](hosting.md#handlers).
+In Symfony and Laravel, list the class under `actors` in the [configuration](integration.md#handlers).
 
 Call it from any app that knows the interface:
 
@@ -77,7 +77,7 @@ both, and their state seems to come and go. So give each app names of its own.
 Two things have to be in place:
 
 - The state store needs the metadata `actorStateStore: "true"`. The one that `dapr init` creates has it.
-- The app needs [several PHP workers](deployment.md#web-servers), also when it calls its own actors.
+- The app needs [several PHP workers](integration.md#several-php-workers), also when it calls its own actors.
 
 ## The remote interface
 
@@ -220,7 +220,7 @@ same actors.
   `keepActive` keeps the objects and their state in memory. With several processes they would overwrite each other's changes.
 
 Set these and Dapr's own options with an `ActorConfig`, or under `actors_config` in the
-[Symfony](hosting.md#symfony) and [Laravel](hosting.md#laravel) configuration:
+[Symfony](integration.md#symfony) and [Laravel](integration.md#laravel) configuration:
 
 ```php
 use Dapr\Actors\ActorConfig;
@@ -276,8 +276,20 @@ later while the outer call waits for another actor that fails. The outer call ca
 
 Dapr normally holds back a second call until the first one has ended. If Dapr has given up on the first call, for example
 because its caller disconnected, the second one arrives while the first still runs. The SDK then rejects it before it does
-anything, with `503 ERR_ACTOR_BUSY`, and it can be repeated. The same happens to any call that arrives while the changes of another
-one are being saved.
+anything, also if the first one runs in another PHP process. Its caller gets a `DaprException` whose message contains
+`ERR_ACTOR_BUSY`, and can repeat the call. The same happens to any call that arrives while the changes of another one are being saved.
+Dapr repeats a rejected reminder like one that has failed: three times, a second apart. If your calls may run longer without a caller,
+give a reminder without a period a [`failurePolicy`](#timers-and-reminders), or it can be lost.
+
+- The PHP processes that serve an actor recognize each other by files in PHP's folder for temporary files, for example
+  `/tmp/dapr-actor-locks-1000`. So they need the same folder and the same user, and must be able to write there. Otherwise actor calls
+  fail with a message that names the folder. To use another one, set the environment variable `TMPDIR`, or `sys_temp_dir` in `php.ini`.
+  Do not empty the folder while the app runs: calls that run at that moment could then overlap with the next ones.
+- A process that dies frees its actors. If it had forked a child process during the call, the actor stays busy until the child has ended too.
+- If Dapr deactivates an actor whose call still runs in another process, `onDeactivation()` is not called.
+- When Dapr moves an actor to another machine, it waits for a running call only as long as `drainTimeout`. After that, calls could overlap.
+- With reentrancy, a call that Dapr repeats by a [resiliency policy](https://docs.dapr.io/operations/resiliency/) after a timeout looks like
+  one that comes back, and is let in. Set no timeout with retries for such actors.
 
 An exception in an actor method gives the caller a `500 ERR_CALLBACK_FAILED`. The details are only in the log of the app that
 hosts the actor.
@@ -301,7 +313,7 @@ php bin/console dapr:actors               # Symfony
 php artisan dapr:actors --concurrency=100 # Laravel
 ```
 
-For how to run it in production, see [Workers](deployment.md#workers).
+For how to run it in production, see [Workers](workers.md).
 
 - **No app port:** start its sidecar without `--app-port`. With one, Dapr calls the app over HTTP and refuses the stream with the message
   `actor callback streaming requires a gRPC app channel`.

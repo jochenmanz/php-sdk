@@ -10,6 +10,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Internal\ActorBusy;
+use Dapr\Exceptions\Internal\LockFailure;
 use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Internal\Hydrator;
@@ -26,10 +27,12 @@ use ReflectionMethod;
 class ActorRuntime
 {
     private readonly KeyLedger $ledger;
+    private readonly TurnLock $lock;
     private readonly RuntimeLog $log;
     private readonly RegisteredClasses $classes;
     private readonly Settlement $settlement;
     private readonly Activation $activation;
+    private readonly bool $isReentrant;
 
     /**
      * @param ActorHandler $actorHandler backs the state of the actors, and their timers and reminders when the object factory
@@ -42,6 +45,8 @@ class ActorRuntime
         ActorHandler $actorHandler,
     ) {
         $this->ledger = new KeyLedger($actorConfig->keepsActive() ? Retention::Keep : Retention::Drop);
+        $this->lock = new TurnLock($actorHandler->sidecar(...));
+        $this->isReentrant = $actorConfig->isReentrant();
         $this->log = new RuntimeLog($logger);
         $this->classes = new RegisteredClasses($actorConfig);
         $this->settlement = new Settlement($this->ledger, $this->log);
@@ -51,37 +56,61 @@ class ActorRuntime
     /**
      * Executes `$loan` as a turn on the activation for `$reference`, activating the actor first if needed.
      * Reentrant calls arriving while a turn is active nest within it, and the outermost turn commits. One that is still
-     * running after that commits for itself. A callback nests only if it carries the reentrancy token of the outermost turn.
+     * running after that commits for itself. A callback nests only if reentrancy is on and it carries the token of the outermost turn.
      *
      * @param callable(Actor): mixed $loan
      *
      * @throws NotFound when lookup, registration, callback admission, or activation fails (a `NotFound` thrown by
      *                  `$loan` itself propagates unchanged)
      * @throws TaskCancelled when cancelled while `onActivation()` awaits a call (the activation is dropped first)
-     * @throws ActorBusy while the actor is activating, rolling back a nested turn or committing, or runs a turn of another call chain; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
+     * @throws ActorBusy while the actor is activating, rolling back a nested turn or committing, or runs a turn of another call chain, in this process or another one; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
+     * @throws LockFailure when it cannot be told whether another process runs a turn of the actor
      */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
         $callback = $loan instanceof CallbackLoan ? $loan : null;
+        $isLocked = false;
         try {
-            $this->assertAddressable($reference);
-            $class = $this->classes->find($reference);
-            $this->checkAdmission($class, $callback);
-            // A deactivation may overlap a turn: it runs as a nested one.
-            $chain = $callback === null || $callback->deactivating ? null : $callback->chain;
-            $admitted = $this->ledger->admitTurn($reference, $chain, $callback?->outgoingCalls);
-            $turnTicket = $admitted instanceof ActivationTicket ? $this->activation->run($class, $admitted) : $admitted;
-        } catch (ActorBusy $busy) {
-            $callback?->refuse($reference, $busy);
+            try {
+                $this->assertAddressable($reference);
+                $class = $this->classes->find($reference);
+                $this->checkAdmission($class, $callback);
+                $chain = $this->chainOf($callback);
+                $this->lock->enter($reference, $chain ?? '');
+                $isLocked = true;
+                $admitted = $this->ledger->admitTurn($reference, $chain, $callback?->outgoingCalls);
+                $turnTicket = $admitted instanceof ActivationTicket
+                    ? $this->activation->run($class, $admitted)
+                    : $admitted;
+            } catch (ActorBusy $busy) {
+                $callback?->refuse($reference, $busy);
 
-            throw $busy;
-        } catch (NotFound $notFound) {
-            $callback?->notFound($reference, $notFound);
+                throw $busy;
+            } catch (NotFound $notFound) {
+                $callback?->notFound($reference, $notFound);
 
-            throw $notFound;
+                throw $notFound;
+            }
+
+            return $this->executeTurn($turnTicket, $loan);
+        } finally {
+            if ($isLocked) {
+                $this->lock->leave($reference);
+            }
         }
+    }
 
-        return $this->executeTurn($turnTicket, $loan);
+    /**
+     * The calls with which a turn may overlap; see {@see KeyLedger::admitTurn()}.
+     */
+    private function chainOf(?CallbackLoan $callback): ?string
+    {
+        return match (true) {
+            // A deactivation may overlap a turn of this process: it runs as a nested one.
+            $callback === null, $callback->deactivating => null,
+            $this->isReentrant => $callback->chain,
+            default => '',
+        };
     }
 
     /** @param class-string<Actor> $class */
@@ -185,13 +214,25 @@ class ActorRuntime
      *
      * It runs as a turn under the reference of the activation, so writes made by `onDeactivation()` are committed.
      *
-     * @throws ActorBusy While the activation is in an exclusive phase
+     * @throws ActorBusy While the activation is in an exclusive phase, or another process runs a turn of the actor
+     * @throws LockFailure
      */
     public function deactivateActor(Actor $actor): void
     {
         $ticket = $this->ledger->beginDeactivateInstance($actor);
-        if ($ticket !== null) {
+        if ($ticket === null) {
+            return;
+        }
+        $isLocked = false;
+        try {
+            $this->lock->enter($ticket->reference, '');
+            $isLocked = true;
             $this->executeTurn($ticket, static fn(): null => null);
+        } finally {
+            $this->ledger->unwind($ticket);
+            if ($isLocked) {
+                $this->lock->leave($ticket->reference);
+            }
         }
     }
 

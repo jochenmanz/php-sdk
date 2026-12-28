@@ -7,7 +7,9 @@ namespace Dapr\Tests\Tracing;
 use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Client\SidecarConfig;
+use Dapr\Tracing\Internal\TracedCall;
 use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
@@ -75,7 +77,11 @@ class RecordedSpansTest extends TestCase
         self::assertSame(['POST /work', SpanKind::KIND_SERVER], [$callback->getName(), $callback->getKind()]);
         self::assertSame(['00f067aa0ba902b7', $callback->getSpanId()], [$callback->getParentSpanId(), $call->getParentSpanId()]);
         self::assertSame([self::TRACE, self::TRACE], [$callback->getTraceId(), $call->getTraceId()]);
-        self::assertSame(200, $callback->getAttributes()->get('http.response.status_code'));
+        self::assertSame(
+            ['http.request.method' => 'POST', 'url.path' => '/work', 'http.route' => '/work', 'http.response.status_code' => 200],
+            $callback->getAttributes()->toArray(),
+        );
+        self::assertSame(['POST', '/v1.0/publish/pubsub/orders'], [$call->getAttributes()->get('http.request.method'), $call->getAttributes()->get('url.path')]);
         self::assertSame(204, $call->getAttributes()->get('http.response.status_code'));
         self::assertSame($call->getSpanId(), $this->sentParent(0));
     }
@@ -152,6 +158,7 @@ class RecordedSpansTest extends TestCase
         foreach ($this->spans() as $span) {
             self::assertSame(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
         }
+        self::assertCount(1, array_filter($this->spans(), static fn(SpanDataInterface $span): bool => ($span->getEvents()[0] ?? null)?->getName() === 'cancelled'));
     }
 
     public function testASpanHoldsNothingThatAnotherAppHasAnswered(): void
@@ -173,6 +180,18 @@ class RecordedSpansTest extends TestCase
         $this->serve(static fn(): never => throw new \RuntimeException('broken'));
 
         self::assertSame(StatusCode::STATUS_ERROR, $this->spans()[0]->getStatus()->getCode());
+        self::assertSame('500', $this->spans()[0]->getAttributes()->get('error.type'));
+    }
+
+    public function testACallThatCannotBeSentEndsItsSpanToo(): void
+    {
+        try {
+            TracedCall::send(new CurlTransport(new SidecarConfig()), 'GET', '/v1.0/state/orders/a b');
+            self::fail('Nothing was sent');
+        } catch (\InvalidArgumentException) { // @mago-expect lint:no-empty-catch-clause — the span is the subject
+        }
+
+        self::assertSame(\InvalidArgumentException::class, $this->spans()[0]->getAttributes()->get('error.type'));
     }
 
     #[TestWith(['PUT', '/actors/Cart/ada/method/add', 'PUT /actors/{actorType}/{actorId}/method/{method}'])]

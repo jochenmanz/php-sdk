@@ -33,6 +33,6 @@ final class CryptoHandlerTest extends TestCase
         [$encrypt, $decrypt] = array_column($transport->history, 'request');
         self::assertSame(['secret', 'sealed'], [(string) $encrypt->getBody(), (string) $decrypt->getBody()]);
         self::assertSame(['RSA', 'aes-gcm'], [$encrypt->getHeaderLine('dapr-key-wrap-algorithm'), $encrypt->getHeaderLine('dapr-data-encryption-cipher')]);
-        self::assertSame('/v1.0-alpha1/crypto/vault/decrypt', $decrypt->getUri()->getPath());
+        self::assertSame(['/v1.0-alpha1/crypto/vault/decrypt', 'key'], [$decrypt->getUri()->getPath(), $decrypt->getHeaderLine('dapr-key-name')]);
     }
 }

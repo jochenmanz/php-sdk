@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
+use Dapr\Client\DaprClient;
 use Dapr\Client\StateTransactionRequest;
 use Dapr\Consistency\Consistency;
-use Dapr\Tests\DaprTests;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\TestCase;
 
-class StateTransactionBodyTest extends DaprTests
+class StateTransactionBodyTest extends TestCase
 {
     /**
      * @param list<StateTransactionRequest> $operations
@@ -18,18 +20,17 @@ class StateTransactionBodyTest extends DaprTests
     #[\PHPUnit\Framework\Attributes\DataProvider('operations')]
     public function testOperationsAreSentWithOnlyTheFieldsTheyCarry(array $operations, array $expected): void
     {
-        $stack = $this->getHttpClientStack([new Response(204)]);
+        $transport = new MockTransport([new Response(204)]);
 
-        $this->getNewStateHandler($stack->client)->transaction('store', $operations);
+        DaprClient::over($transport)->state->transaction('store', $operations);
 
-        $this->assertRequestBody(json_encode(['operations' => $expected]), $stack->history[0]['request']);
+        self::assertSame(json_encode(['operations' => $expected]), (string) $transport->history[0]['request']->getBody());
     }
 
     /** @return iterable<string, array{list<StateTransactionRequest>, list<array<string, mixed>>}> */
     public static function operations(): iterable
     {
         $strong = Consistency::StrongFirstWrite;
-        $eventual = Consistency::EventualLastWrite;
         $options = ['consistency' => 'strong', 'concurrency' => 'first-write'];
 
         yield 'an event for the outbox' => [
@@ -89,26 +90,6 @@ class StateTransactionBodyTest extends DaprTests
             [StateTransactionRequest::upsert('k', null)],
             [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => null]]],
         ];
-        yield 'upsert with metadata only' => [
-            [StateTransactionRequest::upsert('k', 'v', metadata: ['ttlInSeconds' => '5'])],
-            [
-                [
-                    'operation' => 'upsert',
-                    'request' => ['key' => 'k', 'value' => 'v', 'metadata' => ['ttlInSeconds' => '5']],
-                ],
-            ],
-        ];
-        yield 'upsert with consistency but no etag' => [
-            [StateTransactionRequest::upsert('k', 'v', consistency: $eventual)],
-            [[
-                'operation' => 'upsert',
-                'request' => [
-                    'key' => 'k',
-                    'value' => 'v',
-                    'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
-                ],
-            ]],
-        ];
         yield 'upsert with first-write but no etag' => [
             [StateTransactionRequest::upsert('k', 'v', consistency: $strong)],
             [[
@@ -121,7 +102,7 @@ class StateTransactionBodyTest extends DaprTests
             ]],
         ];
         yield 'upsert with everything' => [
-            [StateTransactionRequest::upsert('k', ['a' => 1], Consistency::StrongLastWrite, '9', ['m' => 'x'])],
+            [StateTransactionRequest::upsert('k', ['a' => 1], Consistency::StrongLastWrite, '9', ['m' => true, 'ttlInSeconds' => 60])],
             [
                 [
                     'operation' => 'upsert',
@@ -129,7 +110,7 @@ class StateTransactionBodyTest extends DaprTests
                         'key' => 'k',
                         'value' => ['a' => 1],
                         'etag' => '9',
-                        'metadata' => ['m' => 'x'],
+                        'metadata' => ['m' => 'true', 'ttlInSeconds' => '60'],
                         'options' => $options,
                     ],
                 ],
@@ -147,24 +128,5 @@ class StateTransactionBodyTest extends DaprTests
                 ],
             ]],
         ];
-        yield 'mixed operations keep their order' => [
-            [StateTransactionRequest::delete('a'), StateTransactionRequest::upsert('b', 1)],
-            [
-                ['operation' => 'delete', 'request' => ['key' => 'a']],
-                ['operation' => 'upsert', 'request' => ['key' => 'b', 'value' => 1]],
-            ],
-        ];
-    }
-
-    public function testBodyMetadataIsAStringMap(): void
-    {
-        self::assertSame(
-            '{"key":"k","value":1,"metadata":{"ttlInSeconds":"60","contentType":"text\/plain","partial":"true"}}',
-            json_encode(new \Dapr\State\StateItem('k', 1, metadata: [
-                'ttlInSeconds' => 60,
-                'contentType' => 'text/plain',
-                'partial' => true,
-            ])),
-        );
     }
 }

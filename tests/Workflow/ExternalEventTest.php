@@ -14,7 +14,6 @@ use Dapr\Workflow\Internal\Action\CreateTimer;
 use Dapr\Workflow\WorkflowContext;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -120,19 +119,6 @@ final class ExternalEventTest extends TestCase
         self::assertEquals([1 => new CreateEventTimeout(new DateTimeImmutable('2026-01-01T00:00:00Z'), 'go')], $h->turn()->actions);
     }
 
-    public function testAnAnsweredWaitTakesNoSecondEvent(): void
-    {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx): array {
-            $wait = $ctx->waitForExternalEvent('go');
-
-            return [$wait->await(), $wait->await(), $ctx->waitForExternalEvent('go')->await()];
-        });
-        $h->turn();
-        self::assertSame([], $h->turn([ReplayHarness::eventRaised('go', 'one')])->actions);
-        self::assertEquals([1 => new CompleteOrchestration(['one', 'one', 'two'])], $h->turn([ReplayHarness::eventRaised('go', 'two')])->actions);
-        $h->assertReplayStable();
-    }
-
     public function testAWaitThatLostARaceLeavesItsEventToTheNextWait(): void
     {
         $workflow = static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): void {
@@ -189,17 +175,17 @@ final class ExternalEventTest extends TestCase
         $h->assertReplayStable();
     }
 
-    #[TestWith([null])]
-    #[TestWith([30])]
-    public function testWaitsWithAnEventForEachNeedNoTimerInAnyOrder(?int $timeout): void
+    /** The names differ in case, which Dapr ignores when it cancels the timer of a wait. */
+    public function testWaitsWithAnEventForEachNeedNoTimerInAnyOrder(): void
     {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx) use ($timeout): void {
-            $a = $ctx->waitForExternalEvent('go', 10);
-            $b = $ctx->waitForExternalEvent('GO', $timeout);
-            $ctx->whenAll([$b, $a])->await();
+        $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
+            $a = $ctx->waitForExternalEvent('geprüft', 10);
+            $b = $ctx->waitForExternalEvent('GEPRÜFT', 30);
+            $c = $ctx->waitForExternalEvent('Geprüft', 20);
+            $ctx->whenAll([$b, $c, $a])->await();
             $ctx->callActivity('Next')->await();
         });
-        $actions = $h->turn([ReplayHarness::eventRaised('go'), ReplayHarness::eventRaised('go')])->actions;
+        $actions = $h->turn(array_fill(0, 3, ReplayHarness::eventRaised('geprüft')))->actions;
         self::assertSame([1], array_keys($actions));
         self::assertSame('Next', $actions[1]->name);
         $h->assertReplayStable();

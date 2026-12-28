@@ -410,8 +410,8 @@ $client->state->save('statestore', $item->withValue($statistics)); // one key fo
 and passes every other request to your own routes.
 
 In **Symfony** and **Laravel**, use the bundle or the service provider instead of the code below. They register the
-client, the handler and its routes from a configuration file: see [Symfony](docs/hosting.md#symfony) and
-[Laravel](docs/hosting.md#laravel). The table below shows what to configure.
+client, the handler and its routes from a configuration file: see [Symfony](docs/integration.md#symfony) and
+[Laravel](docs/integration.md#laravel). The table below shows what to configure.
 
 | 1.x configuration | `DaprAppBuilder` |
 | --- | --- |

@@ -18,12 +18,11 @@ use Dapr\Workflow\Internal\History\HistoryEventData;
 use Dapr\Workflow\Internal\History\IndependentWorkflowStarted;
 use Dapr\Workflow\Internal\History\TaskScheduled;
 use Dapr\Workflow\Internal\History\TimerCreated;
-use Dapr\Workflow\Internal\History\Unrecognized;
 use Dapr\Workflow\Internal\History\WorkflowStarted;
 
 /**
  * Lets tests write a history as arrays. `type` is the sidecar's name of the event; the other keys are those that
- * {@see self::data()} reads, and an optional `timestamp`. Any other type becomes `Unrecognized`.
+ * {@see self::data()} reads, and an optional `timestamp`.
  */
 final class HistoryEventArrays
 {
@@ -55,7 +54,6 @@ final class HistoryEventArrays
             'taskCompleted', 'childWorkflowInstanceCompleted', 'timerFired' => new Completed($event['taskId'], $event['result'] ?? null),
             'taskFailed', 'childWorkflowInstanceFailed' => new Failed($event['taskId'], new FailureDetails(...$event['failureDetails'])),
             'eventRaised' => new EventRaised($event['eventName'], $event['data'] ?? null),
-            default => new Unrecognized(),
         };
     }
 }

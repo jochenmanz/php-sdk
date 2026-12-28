@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Laravel;
 
+use Psr\Log\LoggerInterface;
+use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
+use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Actors\ActorConfig;
 use Dapr\AppCallback\DaprAppHandler;
@@ -15,8 +19,6 @@ use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 
 interface LaravelCounterClient
 {
@@ -47,17 +49,36 @@ class LaravelProviderTest extends TestCase
 
     public function testClientSettingsReachTheTransport(): void
     {
-        $settings = static fn(SidecarTransport $http): array => array_slice($http->__debugInfo(), 2);
+        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
+        $settings = static fn(SidecarTransport $http): array => array_diff_key($http->__debugInfo(), ['apiToken' => true]);
 
         self::assertSame(
-            ['timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
+            ['endpoint' => 'https://dapr.example.com', 'timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
             $settings($this->app(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2]])->make(SidecarTransport::class)),
         );
         // No limit; and what comes from the environment is text
         self::assertSame(
-            ['timeout' => 0, 'connectTimeout' => 5000, 'retries' => 2],
+            ['endpoint' => 'https://dapr.example.com', 'timeout' => 0, 'connectTimeout' => 5000, 'retries' => 2],
             $settings($this->app(['client' => ['timeout' => null, 'retries' => '2']])->make(SidecarTransport::class)),
         );
+    }
+
+    public function testCallsAreLoggedOnlyIfConfigured(): void
+    {
+        putenv('DAPR_HTTP_ENDPOINT=http://127.0.0.1:1');
+        $lines = [];
+        foreach ([[], ['client' => ['log_calls' => true]]] as $dapr) {
+            $app = $this->app($dapr);
+            $logger = new TopicLogger();
+            $app->instance(LoggerInterface::class, $logger);
+            try {
+                $app->make(DaprClient::class)->metadata->get();
+            } catch (SidecarUnavailable) {
+            }
+            $lines[] = count($logger->records);
+        }
+
+        self::assertSame([0, 1], $lines);
     }
 
     public function testOperationsOverGrpcUseTheBoundTransportAndTheClientSettings(): void
@@ -80,19 +101,6 @@ class LaravelProviderTest extends TestCase
         $client->workflow->getHistory('a');
 
         self::assertCount(3, $fake->rpcs, 'Every handler must use the transport of the container');
-    }
-
-    public function testTheSidecarIsFoundByEndpoint(): void
-    {
-        $previous = getenv('DAPR_HTTP_ENDPOINT');
-        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
-        try {
-            $found = $this->app([])->make(SidecarTransport::class);
-
-            self::assertSame('https://dapr.example.com', $found->__debugInfo()['endpoint']);
-        } finally {
-            $previous === false ? putenv('DAPR_HTTP_ENDPOINT') : putenv('DAPR_HTTP_ENDPOINT=' . $previous);
-        }
     }
 
     public function testDaprIsToldTheConfiguredActorsAndTheirSettings(): void
@@ -139,6 +147,26 @@ class LaravelProviderTest extends TestCase
         $reentrancy = static fn(mixed $value): array => ['actors_config' => ['reentrancy' => $value]];
         yield 'timeout' => [['client' => ['timeout' => 'typo']], 'timeout'];
         yield 'retries' => [['client' => ['retries' => 'two']], 'retries'];
+        yield 'negative timeout' => [['client' => ['timeout' => -1]], 'dapr.client.timeout'];
+        yield 'negative retries' => [['client' => ['retries' => -1]], 'dapr.client.retries'];
+        yield 'actors as text' => [['actors' => Counter::class], 'dapr.actors must be a list'];
+        yield 'actor as text' => [['actors' => [Counter::class]], 'dapr.actors: entry "0"'];
+        yield 'actor settings as text' => [['actors_config' => 'x'], 'dapr.actors_config must be an array'];
+        yield 'partitions as text' => [['actors_config' => ['reminders_storage_partitions' => 'many']], 'reminders_storage_partitions'];
+        yield 'subscriptions as text' => [['subscriptions' => 'orders'], 'dapr.subscriptions must be a list'];
+        yield 'subscription as a number' => [['subscriptions' => [7]], 'dapr.subscriptions must be a list'];
+        yield 'topic as a list' => [['subscriptions' => [['pubsub_name' => 'bus', 'topic' => ['a']]]], 'dapr.subscriptions[0].topic must be a string'];
+        $subscription = static fn(array $more): array => ['subscriptions' => [['pubsub_name' => 'bus', 'topic' => 'a', ...$more]]];
+        yield 'metadata as text' => [$subscription(['metadata' => 'x']), 'dapr.subscriptions[0].metadata must be an array'];
+        yield 'metadata with a list' => [$subscription(['metadata' => ['x' => [1]]]), 'dapr.subscriptions[0].metadata.x'];
+        yield 'bulk as text' => [$subscription(['bulk' => 'yes']), 'dapr.subscriptions[0].bulk must be'];
+        yield 'bulk count as text' => [$subscription(['bulk' => ['max_messages_count' => 'ten']]), 'dapr.subscriptions[0].bulk.max_messages_count must be an integer'];
+        yield 'bindings as a map' => [['bindings' => ['cron' => []]], 'dapr.bindings must be a list'];
+        yield 'binding as text' => [['bindings' => ['cron']], 'dapr.bindings must be a list'];
+        yield 'invocation with an empty HTTP method' => [
+            ['invocations' => [['method' => 'x', 'handler' => 'x', 'http_methods' => ['']]]],
+            'dapr.invocations[0].http_methods',
+        ];
         yield 'two classes for one actor type' => [
             ['actors' => [['class' => Counter::class, 'type' => 'Foo'], ['class' => Cart::class, 'type' => 'Foo']]],
             'dapr.actors: type "Foo"',
@@ -155,9 +183,11 @@ class LaravelProviderTest extends TestCase
         yield 'subscription without a topic' => [['subscriptions' => [['pubsub_name' => 'bus']]], 'dapr.subscriptions[0].topic'];
         yield 'binding without a handler' => [['bindings' => [['name' => 'cron']]], 'dapr.bindings[0].handler'];
         yield 'job without a name' => [['jobs' => [['handler' => 'x']]], 'dapr.jobs[0].name'];
-        yield 'bulk limit of zero' => [
-            ['subscriptions' => [['pubsub_name' => 'bus', 'topic' => 't', 'bulk' => ['max_messages_count' => 0]]]],
-            'maxMessagesCount',
+        yield 'invocation without a method' => [['invocations' => [['handler' => 'x']]], 'dapr.invocations[0].method'];
+        yield 'invocation without a handler' => [['invocations' => [['method' => 'x']]], 'dapr.invocations[0].handler'];
+        yield 'invocation without HTTP methods' => [
+            ['invocations' => [['method' => 'x', 'handler' => 'x', 'http_methods' => []]]],
+            'dapr.invocations[0].http_methods',
         ];
     }
 
@@ -186,6 +216,8 @@ class LaravelProviderTest extends TestCase
                 ],
                 ['pubsub_name' => 'orders-bus', 'topic' => 'returns'],
                 ['pubsub_name' => 'orders-bus', 'topic' => 'audit', 'bulk' => ['enabled' => false]],
+                ['pubsub_name' => 'orders-bus', 'topic' => 'many', 'bulk' => ['max_messages_count' => 5]],
+                ['pubsub_name' => 'orders-bus', 'topic' => 'more', 'bulk' => true],
             ],
         ]);
 
@@ -201,6 +233,13 @@ class LaravelProviderTest extends TestCase
                 ],
                 ['pubsubname' => 'orders-bus', 'topic' => 'returns', 'route' => '/dapr/pubsub/orders-bus/returns'],
                 ['pubsubname' => 'orders-bus', 'topic' => 'audit', 'route' => '/dapr/pubsub/orders-bus/audit'],
+                [
+                    'pubsubname' => 'orders-bus',
+                    'topic' => 'many',
+                    'route' => '/dapr/pubsub/orders-bus/many',
+                    'bulkSubscribe' => ['enabled' => true, 'maxMessagesCount' => 5],
+                ],
+                ['pubsubname' => 'orders-bus', 'topic' => 'more', 'route' => '/dapr/pubsub/orders-bus/more', 'bulkSubscribe' => ['enabled' => true]],
             ],
             $subscriptions,
         );
@@ -227,7 +266,6 @@ class LaravelProviderTest extends TestCase
     {
         $app = new Application(['dapr' => $dapr]);
         new DaprServiceProvider($app)->register();
-        $app->instance(LoggerInterface::class, new NullLogger());
 
         return $app;
     }

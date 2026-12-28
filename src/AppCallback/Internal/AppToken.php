@@ -47,7 +47,7 @@ final class AppToken
         if ($request->hasHeader('dapr-api-token')) {
             $logger->error(
                 'A callback has a token in dapr-api-token, but the app finds no APP_API_TOKEN to compare it with, so it '
-                . 'accepts every call. See https://github.com/jochenmanz/php-sdk/blob/main/docs/deployment.md#tokens',
+                . 'accepts every call. See https://github.com/jochenmanz/php-sdk/blob/main/docs/integration.md#tokens',
             );
         }
     }

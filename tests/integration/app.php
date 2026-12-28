@@ -33,6 +33,8 @@ interface ISimpleActor
 {
     public function increment(int $amount = 1): void;
 
+    public function incrementSlowly(): void;
+
     public function getCount(): int;
 
     public function setObject(SimpleObject $object): void;
@@ -82,6 +84,14 @@ class SimpleActor extends Actor implements ISimpleActor
     public function increment(int $amount = 1): void
     {
         $this->state(SimpleActorState::class)->count += $amount;
+    }
+
+    public function incrementSlowly(): void
+    {
+        $state = $this->state(SimpleActorState::class);
+        $count = $state->count;
+        usleep(1_500_000);
+        $state->count = $count + 1;
     }
 
     public function getCount(): int
@@ -210,6 +220,29 @@ $routes = [
         $tests[] = assert_test('setObject/getObject', $getObject->foo === 'bar', 'Object not set correctly');
 
         return report($tests);
+    },
+    // Dapr lets the next call in as soon as the caller of the running one has gone.
+    'GET /test/actors/abandoned' => static function () use ($actorProxy): array {
+        $id = 'test-actor-' . uniqid('', true);
+        $impatient = new ActorProxy(\Dapr\Client\DaprClient::create(timeout: 0.5)->actor);
+        $failures = [];
+        foreach ([$impatient, $actorProxy] as $proxies) {
+            try {
+                $proxies->get(ISimpleActor::class, $id, 'SimpleActor')->incrementSlowly();
+            } catch (\Dapr\Exceptions\DaprException $failure) {
+                $failures[] = $failure->getMessage();
+            }
+        }
+        sleep(2);
+        $proxy = $actorProxy->get(ISimpleActor::class, $id, 'SimpleActor');
+        $count = $proxy->getCount();
+        $proxy->increment();
+
+        return report([
+            assert_test('overlapping call', str_contains($failures[1] ?? '', 'ERR_ACTOR_BUSY'), 'It was not refused: ' . json_encode($failures)),
+            assert_test('abandoned call', $count === 1, "Expected 1, got {$count}"),
+            assert_test('next call', $proxy->getCount() === 2, 'It was not let in'),
+        ]);
     },
     'GET /test/actors/callbacks' => static function () use ($actorProxy): array {
         $tests = [];

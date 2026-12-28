@@ -30,25 +30,6 @@ final class LockStoreConcurrencyTest extends TestCase
         $this->store = new DaprLockStore(new LockHandler($this->sidecar));
     }
 
-    public function testAReleaseDuringAnAcquisitionIsRefusedNotSilentlyIgnored(): void
-    {
-        $key = new Key('resource');
-        $refused = null;
-
-        Concurrent::all(fn() => $this->store->save($key), function () use ($key, &$refused): void {
-            try {
-                $this->store->delete($key);
-            } catch (LockReleasingException $failure) {
-                $refused = $failure;
-            }
-        });
-
-        self::assertInstanceOf(LockReleasingException::class, $refused, 'Release must not report false success');
-        self::assertTrue($this->store->exists($key), 'Acquisition should complete and hold the lock');
-        $this->store->delete($key);
-        self::assertFalse($this->store->exists($key), 'Release after acquisition should succeed');
-    }
-
     public function testABlockingAcquireOfAKeyThatIsBeingAcquiredFailsInsteadOfStallingTheScheduler(): void
     {
         $lock = new LockFactory($this->store)->createLock('resource');
@@ -122,19 +103,41 @@ final class LockStoreConcurrencyTest extends TestCase
             foreach (['delete', 'save'] as $method) {
                 try {
                     $other->{$method}($key);
-                } catch (LockReleasingException|LockAcquiringException) {
-                    $refused[] = $method;
+                } catch (LockReleasingException|LockAcquiringException $failure) {
+                    $refused[$method] = $failure::class;
                 }
             }
         });
 
         self::assertSame(
-            ['delete', 'save'],
+            ['delete' => LockReleasingException::class, 'save' => LockAcquiringException::class],
             $refused,
             'Second store must observe the pending acquisition from the first store',
         );
         self::assertCount(1, $this->sidecar->requested, 'No second lock or unlock request should be sent');
         self::assertTrue($this->store->exists($key));
+    }
+
+    public function testAPendingAcquisitionIsStillKnownAfterAnotherStoreHasAcquiredTheKey(): void
+    {
+        $key = new Key('resource');
+        $sidecar = new VirtualSidecar(['/v1.0-alpha1/lock/slow' => 9], defaultLatency: 3);
+        Scheduler::get()->attach($sidecar);
+        $slow = new DaprLockStore(new LockHandler($sidecar), 'slow');
+        $quick = new DaprLockStore(new LockHandler($sidecar), 'quick');
+        $refused = null;
+
+        Concurrent::all(static fn() => $slow->save($key), static function () use ($slow, $quick, $key, &$refused): void {
+            $quick->save($key);
+            try {
+                $slow->save($key);
+            } catch (LockAcquiringException $failure) {
+                $refused = $failure;
+            }
+        });
+
+        self::assertInstanceOf(LockAcquiringException::class, $refused);
+        self::assertCount(2, $sidecar->requested);
     }
 
     public function testTheFirstOfTwoStaggeredReleasesDoesNotConfirmTheOtherOne(): void

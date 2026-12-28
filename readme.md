@@ -66,12 +66,12 @@ $id = $client->workflow->schedule('Checkout', input: ['order' => 1]);
 | Set timeouts and retries, use my own classes, handle errors | [The Dapr client](docs/client.md) |
 | Use state, service calls, secrets, bindings, configuration, locks, jobs, encryption, language models, files, search | [Building blocks](docs/building-blocks.md) |
 | Publish and receive events | [Pub/sub](docs/pubsub.md) |
-| Connect Dapr to Symfony, Laravel or plain PHP | [Hosting the app callbacks](docs/hosting.md) |
+| Connect Dapr to Symfony, Laravel or plain PHP | [Integration](docs/integration.md) |
 | Write a process with several steps | [Workflows](docs/workflows.md) |
 | Give many small objects their own state | [Actors](docs/actors.md) |
 | Make several calls at the same time, also with Amp, ReactPHP or Swoole | [Concurrency](docs/concurrency.md) |
 | Test my code | [Testing](docs/testing.md) |
-| Run it on my machine, on a server or on Kubernetes | [Running and deploying](docs/deployment.md) |
+| Run workflows, or receive events and actor calls, in a process of its own | [Workers](docs/workers.md) |
 | See what is supported and what is not | [What the SDK supports](docs/features.md) |
 | Look up a word | [Glossary](GLOSSARY.md) |
 | Upgrade from version 1 | [Upgrade guide](UPGRADE-2.0.md), [changelog](CHANGELOG.md) |
@@ -93,7 +93,7 @@ Optional packages and extensions:
 
 - **`ext-pcntl`** to stop workers cleanly.
 - **Symfony** 8.1 or later, **Laravel** 13.
-- **`open-telemetry/api`** to continue your own traces; with its SDK, the calls and callbacks are [recorded](docs/hosting.md#tracing) as well.
+- **`open-telemetry/api`** to continue your own traces; with its SDK, the calls and callbacks are [recorded](docs/integration.md#tracing) as well.
 - **`amphp/amp`**, **`react/async`** or **`ext-swoole`** for their event loops, and **`php-di/php-di`** or any PSR-11 container.
 
 ## Community

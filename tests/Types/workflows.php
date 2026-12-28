@@ -31,7 +31,6 @@ function workflows(Registry $registry, WorkflowTester $tester): void
             $ctx->callActivity('Load', as: Order::class)->await(),
         );
         assertType('string|null', $ctx->callChildWorkflow('Ship', as: 'string')->await());
-        assertType('mixed', $ctx->callActivity('Load')->await());
         assertType('null', $ctx->createTimer(5)->await());
 
         $event = $ctx->waitForExternalEvent('approved', as: Order::class);

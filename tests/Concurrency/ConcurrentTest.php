@@ -105,13 +105,22 @@ final class ConcurrentTest extends TestCase
     {
         [$get, $sidecar] = $this->sidecar(['slow' => 9]);
 
+        $hasBegun = false;
+
         try {
-            Concurrent::all($get('slow'), static fn(): never => throw new \DomainException('immediately'));
+            Concurrent::all(
+                $get('slow'),
+                static fn(): never => throw new \DomainException('immediately'),
+                static function () use (&$hasBegun): void {
+                    $hasBegun = true;
+                },
+            );
             self::fail('Expected failure to be rethrown');
         } catch (\DomainException) {
         }
 
         self::assertSame([1, 0], [$sidecar->cancelled, $sidecar->now]);
+        self::assertFalse($hasBegun);
     }
 
     public function testACallTheSchedulerCannotPollIsNotHeldUpByOtherClientsTraffic(): void

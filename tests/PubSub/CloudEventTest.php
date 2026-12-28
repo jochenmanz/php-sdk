@@ -10,6 +10,7 @@ use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 class CloudEventTest extends TestCase
@@ -55,13 +56,55 @@ class CloudEventTest extends TestCase
             'topic' => 'orders',
             'pubsubname' => 'pubsub',
             'traceid' => '00-4bf9-00f0-01',
+            'dataschema' => 'https://example.com/note.xsd',
             'expiration' => '2026-11-11T10:00:00Z', // an extension of Dapr
+            'tenantid' => 'acme',
         ], JSON_THROW_ON_ERROR));
 
         self::assertEquals(
-            new CloudEvent('a', 's', 't', '<note>hi</note>', 'text/xml', 'order/42', null, '00-4bf9-00f0-01', 'orders', 'pubsub'),
+            new CloudEvent(
+                'a',
+                's',
+                't',
+                '<note>hi</note>',
+                'text/xml',
+                'order/42',
+                null,
+                '00-4bf9-00f0-01',
+                'orders',
+                'pubsub',
+                'https://example.com/note.xsd',
+                ['expiration' => '2026-11-11T10:00:00Z', 'tenantid' => 'acme'],
+            ),
             $event,
         );
+    }
+
+    public function testExtensionsAreSentNextToTheOtherAttributes(): void
+    {
+        $extensions = ['tenantid' => 'acme', 'priority' => 3, 'isreplay' => false, 'nothing' => null];
+        $event = new CloudEvent('a', 's', 't', dataSchema: 'https://example.com/order.json', extensions: $extensions);
+        $sent = [
+            ...self::MINIMAL,
+            'dataschema' => 'https://example.com/order.json',
+            'tenantid' => 'acme',
+            'priority' => 3,
+            'isreplay' => false,
+        ];
+
+        self::assertEquals($sent, $event->jsonSerialize());
+        self::assertEquals($sent, CloudEvent::fromArray($sent)->jsonSerialize(), 'a received event can be published again');
+    }
+
+    #[TestWith(['id'])]
+    #[TestWith(['data_base64'])]
+    #[TestWith(['topic'])]
+    public function testAnExtensionCannotReplaceAnAttribute(string $name): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("'{$name}'");
+
+        new CloudEvent('a', 's', 't', extensions: [$name => 'x']);
     }
 
     /** @return iterable<string, array{string, string}> */
@@ -132,12 +175,49 @@ class CloudEventTest extends TestCase
         CloudEvent::fromArray($raw);
     }
 
-    public function testAnEmptySubjectIsReceivedButNotSent(): void
+    public function testAnEmptyAttributeCannotBeSent(): void
     {
-        $event = CloudEvent::fromArray(['subject' => ''] + self::MINIMAL);
-
-        self::assertSame('', $event->subject);
         $this->expectException(LogicException::class);
-        $event->jsonSerialize();
+
+        new CloudEvent('a', 's', 't', dataSchema: '')->jsonSerialize();
+    }
+
+    public function testAnEventNeedsAnId(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("'id'");
+
+        new CloudEvent('', 's', 't');
+    }
+
+    public function testAnEventIsAnObject(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must decode to an array');
+
+        CloudEvent::parse('"text"');
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, array<string, mixed>}> */
+    public static function eventsToForward(): iterable
+    {
+        $empty = ['subject' => '', 'datacontenttype' => '', 'dataschema' => ''];
+        yield 'empty attributes count as missing' => [$empty + self::MINIMAL, self::MINIMAL];
+        $false = ['subject' => false, 'datacontenttype' => false, 'dataschema' => false, 'traceid' => false];
+        yield 'false counts as missing where text belongs' => [$false + self::MINIMAL, self::MINIMAL];
+        $binary = ['data_base64' => base64_encode("\xFF\x00"), 'datacontenttype' => 'image/png'] + self::MINIMAL;
+        yield 'binary data' => [$binary, $binary];
+        $unusual = ['x_y' => ['nested' => [1.5]], 'UPPER' => 'z', 'traceparent' => ''] + self::MINIMAL;
+        yield 'attributes that the specification does not allow' => [$unusual, $unusual];
+    }
+
+    /**
+     * @param array<string, mixed> $received
+     * @param array<string, mixed> $sent
+     */
+    #[DataProvider('eventsToForward')]
+    public function testAReceivedEventCanBePublishedAgain(array $received, array $sent): void
+    {
+        self::assertEquals($sent, json_decode(json_encode(CloudEvent::fromArray($received), JSON_THROW_ON_ERROR), true));
     }
 }

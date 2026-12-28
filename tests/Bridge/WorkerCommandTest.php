@@ -19,9 +19,13 @@ use Dapr\PubSub\Subscription;
 use Dapr\Tests\Fixtures\Symfony\SymfonyFrameworkKernel;
 use Dapr\Tests\Mocks\GrpcListener;
 use Dapr\Tests\Mocks\GrpcServer;
+use Dapr\Tests\Mocks\WebServer;
 use Dapr\Workflow\ActivityContext;
+use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use Orchestra\Testbench\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
@@ -39,6 +43,9 @@ final class Customer
     /** What a leak has left behind. */
     public static string $leaked = '';
 
+    /** @var array<string, mixed>|null what each piece of work found in the context of the log */
+    public static ?array $logContexts = null;
+
     public ?string $name = null;
 
     public function serve(string $name): void
@@ -47,6 +54,10 @@ final class Customer
             self::$leaked = str_repeat('x', 32 * 1024 * 1024);
         }
         self::$found[] = $this->name;
+        if (self::$logContexts !== null) {
+            self::$logContexts[] = Log::sharedContext();
+            Log::shareContext(['customer' => $name]);
+        }
         $this->name = $name;
         Concurrent::delay($name === 'slow' ? 0.05 : 0.0);
         self::$kept[] = "{$name}: {$this->name}";
@@ -127,6 +138,17 @@ final class WorkerCommandTest extends TestCase
         'dapr:actors' => RunActors::class,
     ];
 
+    /** Compiling its container takes a second, so the tests share it. */
+    private static ?SymfonyFrameworkKernel $kernel = null;
+
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        self::$kernel?->cleanUp();
+        self::$kernel = null;
+        parent::tearDownAfterClass();
+    }
+
     #[\Override]
     protected function setUp(): void
     {
@@ -134,6 +156,7 @@ final class WorkerCommandTest extends TestCase
         Customer::$found = [];
         Customer::$kept = [];
         Customer::$leaked = '';
+        Customer::$logContexts = null;
     }
 
     /** @return iterable<string, array{string}> */
@@ -156,10 +179,12 @@ final class WorkerCommandTest extends TestCase
     public function testLaravelForgetsScopedServicesAfterEachPieceOfWork(string $command): void
     {
         $this->app->scoped(Customer::class);
+        Customer::$logContexts = [];
         $laravel = $this->app->make(\Illuminate\Contracts\Console\Kernel::class);
         $this->serve($command, ['a', 'b', 'c'], static fn(): int => $laravel->call($command, ['--concurrency' => '1']));
 
         self::assertSame([null, null, null], Customer::$found);
+        self::assertSame([[], [], []], Customer::$logContexts);
     }
 
     public function testWorkInProgressKeepsItsServices(): void
@@ -169,59 +194,145 @@ final class WorkerCommandTest extends TestCase
         self::assertContains('slow: fast', Customer::$kept, 'Both share the service, and nothing resets it below the slow one');
     }
 
-    public function testAWorkerThatReachesItsMemoryLimitReportsItsWorkAndTakesNoMore(): void
+    /** @return iterable<string, array{string, bool}> */
+    public static function commandsOfBothFrameworks(): iterable
     {
-        $limit = (string) (memory_get_usage(true) + (24 * 1024 * 1024));
-        $answers = $this->serveUntilTheWorkerEnds(['leak', 'b', 'c'], fn(\Closure $serve) => $this->inSymfony(
-            'dapr:workflows',
-            static fn(CommandTester $tester) => $serve(static fn(): int => $tester->execute(['--memory-limit' => $limit])),
-        ));
+        foreach (array_keys(self::COMMANDS) as $command) {
+            yield "{$command} of Symfony" => [$command, true];
+            yield "{$command} of Laravel" => [$command, false];
+        }
+    }
 
-        self::assertSame(['leak: leak'], Customer::$kept);
-        self::assertSame(1, $answers);
+    #[DataProvider('commandsOfBothFrameworks')]
+    public function testADispatchingCommandLeavesTheWorkToTheWebServer(string $command, bool $isSymfony): void
+    {
+        $seen = (string) tempnam(sys_get_temp_dir(), 'worker');
+        $server = WebServer::start(__DIR__ . '/../Fixtures/worker-app.php', ['APP_API_TOKEN' => 'secret', 'SEEN' => $seen]);
+        putenv('APP_API_TOKEN=secret');
+        try {
+            $this->withCommand($command, $isSymfony, fn(\Closure $run) => $this->serve($command, ['a', 'b'], static fn(): int => $run([
+                '--dispatch' => $server->url,
+                '--concurrency' => '1',
+            ])));
+            self::assertSame("a\nb\n", file_get_contents($seen));
+        } finally {
+            $server->stop();
+            unlink($seen);
+        }
+
+        self::assertSame([], Customer::$found, 'Nothing of it ran in the process of the worker');
+    }
+
+    #[TestWith(['dapr:topics', 2])]
+    #[TestWith(['dapr:actors', 1])]
+    public function testOnlyAnEventIsRepeatedWhenTheWebServerGoesAway(string $command, int $times): void
+    {
+        $seen = (string) tempnam(sys_get_temp_dir(), 'worker');
+        $server = WebServer::start(__DIR__ . '/../Fixtures/worker-app.php', ['SEEN' => $seen]);
+        try {
+            $this->withCommand($command, false, fn(\Closure $run) => $this->serve($command, ['restart'], static fn(): int => $run([
+                '--dispatch' => $server->url,
+            ])));
+            self::assertSame($times, substr_count((string) file_get_contents($seen), 'restart'), 'An actor may have changed something already');
+        } finally {
+            $server->stop();
+            unlink($seen);
+        }
+    }
+
+    /** @return iterable<string, array{string, bool, array<string, string>, string}> the options, and what the worker objects to */
+    public static function invalidOptions(): iterable
+    {
+        foreach (self::commandsOfBothFrameworks() as $name => [$command, $isSymfony]) {
+            [$time, $memory] = $isSymfony ? ['--time-limit', '--memory-limit'] : ['--max-time', '--memory'];
+            $url = ['--dispatch' => 'http://127.0.0.1:1'];
+            yield "{$name}, no concurrency" => [$command, $isSymfony, ['--concurrency' => '0'], 'must be at least 1'];
+            yield "{$name}, no concurrency on the web server" => [$command, $isSymfony, ['--concurrency' => '0', ...$url], 'must be at least 1'];
+            yield "{$name}, time" => [$command, $isSymfony, [$time => 'long'], 'The time limit must be a number'];
+            yield "{$name}, memory" => [$command, $isSymfony, [$memory => 'much'], 'The memory limit must be a number'];
+        }
+        yield 'negative time' => ['dapr:topics', true, ['--time-limit' => '-1'], 'The time limit must be a number'];
+        yield 'negative memory' => ['dapr:topics', false, ['--memory' => '-1'], 'The memory limit must be a number'];
+        yield 'memory in a unit that PHP does not know' => ['dapr:topics', true, ['--memory-limit' => '64X'], 'The memory limit must be a number'];
+        yield 'memory with a unit where megabytes are meant' => ['dapr:topics', false, ['--memory' => '64M'], 'without a unit'];
+        yield 'small letter as the unit' => ['dapr:topics', true, ['--memory-limit' => '1m'], 'memory limit of 1m'];
+        yield 'concurrency that is not a number' => ['dapr:workflows', true, ['--concurrency' => 'many'], 'must be a number'];
+        yield 'workflows on a web server without a token' => ['dapr:workflows', true, $url, 'Set APP_API_TOKEN'];
+        // The worker would end before it has done anything, again and again.
+        yield 'memory that the app uses already' => ['dapr:topics', false, ['--memory' => '1'], 'memory limit of 1M'];
+    }
+
+    /** @param array<string, string> $options */
+    #[DataProvider('invalidOptions')]
+    public function testACommandRefusesAnOptionThatCannotWork(string $command, bool $isSymfony, array $options, string $message): void
+    {
+        putenv(str_contains($message, 'APP_API_TOKEN') ? 'APP_API_TOKEN' : 'APP_API_TOKEN=secret');
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        $this->withCommand($command, $isSymfony, static fn(\Closure $run) => $run($options));
+    }
+
+    #[DataProvider('commandsOfBothFrameworks')]
+    public function testAWorkerThatReachesItsMemoryLimitReportsItsWorkAndTakesNoMore(string $command, bool $isSymfony): void
+    {
+        $this->withCommand($command, $isSymfony, function (\Closure $run) use ($command, $isSymfony): void {
+            $answers = $this->serveUntilTheWorkerEnds($command, ['leak', 'b', 'c'], static function () use ($run, $isSymfony): int {
+                $limit = memory_get_usage(true) + (24 * 1024 * 1024);
+
+                return $run([
+                    '--concurrency' => '1',
+                    ...$isSymfony ? ['--memory-limit' => (string) $limit] : ['--memory' => (string) intdiv($limit, 1024 * 1024)],
+                ]);
+            });
+
+            self::assertSame(['leak: leak'], Customer::$kept);
+            self::assertSame(1, $answers);
+        });
     }
 
     public function testAWorkerEndsAtItsTimeLimit(): void
     {
-        $laravel = $this->app->make(\Illuminate\Contracts\Console\Kernel::class);
-
-        $answers = $this->serveUntilTheWorkerEnds(['a'], static fn(\Closure $serve) => $serve(
-            static fn(): int => $laravel->call('dapr:workflows', ['--max-time' => '1']),
-        ));
-
-        self::assertSame(1, $answers);
-    }
-
-    /** The worker would end before it has done anything, again and again. */
-    public function testAMemoryLimitThatTheAppHasReachedAlreadyIsRefused(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('memory limit of 1M');
-
-        $this->app->make(\Illuminate\Contracts\Console\Kernel::class)->call('dapr:topics', ['--memory' => 1]);
+        $this->withCommand('dapr:workflows', false, function (\Closure $run): void {
+            self::assertSame(1, $this->serveUntilTheWorkerEnds('dapr:workflows', ['a'], static fn(): int => $run(['--max-time' => '1'])));
+        });
     }
 
     /**
-     * @param list<string> $names of the activities that wait for the worker
-     * @param \Closure(\Closure(\Closure(): int): void): void $run
+     * @param list<string> $names of the work that waits for the worker
+     * @param \Closure(): int $run
      *
      * @return int how many of them the worker has reported
      */
-    private function serveUntilTheWorkerEnds(array $names, \Closure $run): int
+    private function serveUntilTheWorkerEnds(string $command, array $names, \Closure $run): int
     {
         $answers = 0;
-        $sidecar = new GrpcListener(onMessage: static function (GrpcServer $server, int $stream, string $path) use ($names, &$answers): void {
-            if (str_ends_with($path, '/GetWorkItems')) {
-                $server->respond($stream, ...self::messages('dapr:workflows', $names));
+        $work = null;
+        $sidecar = new GrpcListener(onMessage: static function (GrpcServer $server, int $stream, string $path) use (
+            $command,
+            $names,
+            &$answers,
+            &$work,
+        ): void {
+            if ($work === null && !str_ends_with($path, '/Hello')) {
+                $work = $stream;
+                $server->respond($stream, ...self::messages($command, $names));
 
                 return;
             }
-            $answers += str_ends_with($path, '/CompleteActivityTask') ? 1 : 0;
-            $server->respond($stream, '');
-            $server->end($stream);
+            $answers += str_ends_with($path, '/Hello') ? 0 : 1;
+            if ($stream !== $work) {
+                $server->respond($stream, '');
+                $server->end($stream);
+            }
+        }, onFinish: static function (GrpcServer $server, int $stream) use ($command, &$work): void {
+            // A workflow worker sends nothing on this stream, so it has finished its side from the start.
+            if ($stream === $work && $command !== 'dapr:workflows') {
+                $server->end($stream, 2, 'EOF');
+            }
         });
         putenv("DAPR_GRPC_ENDPOINT=127.0.0.1:{$sidecar->port}");
-        $run(static fn(\Closure $command) => self::assertSame(0, $command()));
+        self::assertSame(0, $run());
 
         return $answers;
     }
@@ -231,17 +342,35 @@ final class WorkerCommandTest extends TestCase
      */
     private function runInSymfony(string $command, array $names, int $concurrency = 1): void
     {
-        $this->inSymfony($command, fn(CommandTester $tester) => $this->serve(
+        $this->withCommand($command, true, fn(\Closure $run) => $this->serve(
             $command,
             $names,
-            static fn(): int => $tester->execute(['--concurrency' => (string) $concurrency]),
+            static fn(): int => $run(['--concurrency' => (string) $concurrency]),
         ));
     }
 
-    /** @param \Closure(CommandTester): mixed $run */
-    private function inSymfony(string $command, \Closure $run): void
+    /** @param \Closure(\Closure(array<string, string>): int): mixed $test gets what runs the command with some options */
+    private function withCommand(string $command, bool $isSymfony, \Closure $test): void
     {
-        $kernel = new SymfonyFrameworkKernel([...self::config(), 'transports' => ['cache' => true]], static function (ContainerBuilder $container) use ($command): void {
+        if (!$isSymfony) {
+            $laravel = $this->app->make(\Illuminate\Contracts\Console\Kernel::class);
+            $test(static fn(array $options): int => $laravel->call($command, $options));
+
+            return;
+        }
+        $kernel = self::$kernel ??= self::kernel();
+        try {
+            $kernel->boot();
+            $tester = new CommandTester($kernel->getContainer()->get("test.{$command}"));
+            $test($tester->execute(...));
+        } finally {
+            $kernel->shutdown(); // the next boot loads the same container again, with new services
+        }
+    }
+
+    private static function kernel(): SymfonyFrameworkKernel
+    {
+        return new SymfonyFrameworkKernel([...self::config(), 'transports' => ['cache' => true]], static function (ContainerBuilder $container): void {
             $container->register(Customer::class, Customer::class);
             // Nothing of the app refers to the registry, as in an app that only injects the entity manager.
             $container->register('doctrine', CustomerRegistry::class)->setPublic(true)->setArguments([new Reference(Customer::class)])->addTag(
@@ -251,14 +380,10 @@ final class WorkerCommandTest extends TestCase
             foreach ([CustomerTopicHandler::class, CustomerActivity::class] as $handler) {
                 $container->register($handler, $handler)->setAutowired(true)->setAutoconfigured(true);
             }
-            $container->setAlias('test.command', self::COMMANDS[$command])->setPublic(true);
+            foreach (self::COMMANDS as $command => $class) {
+                $container->setAlias("test.{$command}", $class)->setPublic(true);
+            }
         });
-        try {
-            $kernel->boot();
-            $run(new CommandTester($kernel->getContainer()->get('test.command')));
-        } finally {
-            $kernel->cleanUp();
-        }
     }
 
     /**

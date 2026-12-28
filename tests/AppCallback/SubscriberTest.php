@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
-use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\DeliveryStatus;
@@ -22,8 +21,6 @@ use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 #[Subscription('bus', 'orders', deadLetterTopic: 'dead', rules: [new RoutingRule('event.type == "paid"', '/orders/paid')])]
@@ -162,7 +159,6 @@ class SubscriberTest extends TestCase
             ['pubsub_name' => 'bus', 'topic' => 'orders', 'route' => '/a', 'handler' => DeclaredTopicsHandler::class],
         ]]]);
         new DaprServiceProvider($laravel)->register();
-        $laravel->instance(LoggerInterface::class, new NullLogger());
         $_ENV['SUBSCRIBER_TEST_BUS'] = 'bus';
         $kernel = new SymfonyBridgeKernel(
             ['subscriptions' => [
@@ -211,7 +207,6 @@ class SubscriberTest extends TestCase
         $laravel = new Application(['dapr' => ['invocations' => $invocations]]);
         new DaprServiceProvider($laravel)->register();
         $laravel->instance('app.invoked', new InvokedOrders());
-        $laravel->instance(LoggerInterface::class, new NullLogger());
         $kernel = new SymfonyBridgeKernel(['invocations' => $invocations], static function (ContainerBuilder $container): void {
             $container->register('app.invoked', InvokedOrders::class);
             $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
@@ -234,24 +229,5 @@ class SubscriberTest extends TestCase
             putenv('APP_API_TOKEN');
             $kernel->cleanUp();
         }
-    }
-
-    #[DataProvider('invalidInvocations')]
-    public function testLaravelRefusesAnInvalidInvocation(array $invocation, string $key): void
-    {
-        $app = new Application(['dapr' => ['invocations' => [$invocation]]]);
-        new DaprServiceProvider($app)->register();
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("dapr.invocations[0].{$key}");
-        $app->make(AppCallbacks::class);
-    }
-
-    /** @return iterable<string, array{array<string, mixed>, string}> */
-    public static function invalidInvocations(): iterable
-    {
-        yield 'missing method' => [['handler' => 'x'], 'method'];
-        yield 'missing handler' => [['method' => 'x'], 'handler'];
-        yield 'empty HTTP methods' => [['method' => 'x', 'handler' => 'x', 'http_methods' => []], 'http_methods'];
     }
 }

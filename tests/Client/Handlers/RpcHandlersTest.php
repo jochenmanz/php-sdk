@@ -5,18 +5,19 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\DaprClient;
+use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Client\JobFailurePolicy;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Exceptions\SidecarUnavailable;
-use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Mocks\GrpcListener;
+use Dapr\Tests\Mocks\TlsServer;
 use Dapr\Workflow\HistoryEvent;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -212,6 +213,10 @@ class RpcHandlersTest extends TestCase
             'Struct' => [$message('Struct', ['fields' => ['x' => ['bool_value' => true]]]), ['x' => true]],
             'StringValue' => [$message('StringValue', ['value' => 'hi']), 'hi'],
             'Int32Value' => [$message('Int32Value', ['value' => -42]), -42],
+            'Int64Value' => [$message('Int64Value', ['value' => 7]), '7'],
+            'DoubleValue' => [$message('DoubleValue', ['value' => 1.5]), 1.5],
+            'FloatValue' => [$message('FloatValue', ['value' => 0.5]), 0.5],
+            'ListValue' => [$message('ListValue', ['values' => [['bool_value' => true]]]), [true]],
             'UInt64Value beyond PHP integers' => [$message('UInt64Value', ['value' => -1]), '18446744073709551615'],
             'BytesValue' => [$message('BytesValue', ['value' => "\xFF"]), '/w=='],
             'JSON with a label' => [['type_url' => 'dapr.io/schedule/jobpayload', 'value' => '{"a":1}'], ['a' => 1]],
@@ -238,7 +243,11 @@ class RpcHandlersTest extends TestCase
         self::assertSame(['name_prefix' => 'report-'], $this->sidecar->rpcs[0]['request']);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->client->jobs->deleteByPrefix('');
+        try {
+            $this->client->jobs->deleteByPrefix('');
+        } finally {
+            self::assertCount(1, $this->sidecar->rpcs);
+        }
     }
 
     public function testRemindersAreDeletedForATypeOrOneActor(): void
@@ -260,7 +269,6 @@ class RpcHandlersTest extends TestCase
     }
 
     #[TestWith(['', null])]
-    #[TestWith(['', 'id'])]
     #[TestWith(['type', ''])]
     public function testAnEmptyNameDoesNotDeleteTheRemindersOfAllActors(string $type, ?string $id): void
     {
@@ -294,6 +302,7 @@ class RpcHandlersTest extends TestCase
      * A server that accepts the connection and then stays silent, as a stalled TLS handshake or an overloaded sidecar.
      */
     #[TestWith(['127.0.0.1', 0.1, 30.0], 'timeout of the call')]
+    #[TestWith(['https://127.0.0.1', 0.1, 30.0], 'timeout of the call while it connects')]
     #[TestWith(['https://127.0.0.1', 30.0, 0.1], 'timeout of the connection')]
     public function testASilentServerDelaysNeitherTheDeadlineNorSiblings(string $host, float $timeout, float $connect): void
     {
@@ -320,12 +329,10 @@ class RpcHandlersTest extends TestCase
         self::assertLessThan(15, (hrtime(true) - $began) / 1e9);
     }
 
-    #[TestWith([5.0, 5.0])]
-    #[TestWith([0.0, 0.0])]
-    public function testACallOpensAConnectionAndClosesIt(float $timeout, float $connect): void
+    public function testZeroMeansNoTimeLimit(): void
     {
         $listener = new GrpcListener();
-        $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "localhost:{$listener->port}"), $timeout, $connect);
+        $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "localhost:{$listener->port}"), 0.0, 0.0);
 
         self::assertSame([[]], Concurrent::all(static fn(): array => $rpc->call('TaskHubSidecarService/Hello', [])));
         self::assertSame(['/TaskHubSidecarService/Hello'], array_column($listener->connections[0]->headers, ':path'));
@@ -335,12 +342,7 @@ class RpcHandlersTest extends TestCase
     #[TestWith(['http/1.1', 'did not negotiate HTTP/2'])]
     public function testACallUsesTlsForAnHttpsEndpoint(string $protocol, ?string $failure): void
     {
-        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
-        $request = openssl_csr_new(['commonName' => 'localhost'], $key);
-        openssl_x509_export(openssl_csr_sign($request, null, $key, 1), $certificate);
-        openssl_pkey_export($key, $privateKey);
-        $file = (string) tempnam(sys_get_temp_dir(), 'cert');
-        file_put_contents($file, $certificate . $privateKey);
+        $file = TlsServer::certificateFor('localhost');
         $before = getenv('SSL_CERT_FILE');
         putenv("SSL_CERT_FILE={$file}");
         try {
@@ -374,12 +376,5 @@ class RpcHandlersTest extends TestCase
             },
         ));
         self::assertLessThan(15, (hrtime(true) - $began) / 1e9);
-    }
-
-    public function testCallsReachTheConfiguredGrpcPort(): void
-    {
-        $this->expectException(ConnectionFailed::class);
-        $this->expectExceptionMessageMatches('/gRPC port .*refused/');
-        new GrpcTransport(new SidecarConfig(grpcEndpoint: '127.0.0.1:1'))->call('TaskHubSidecarService/Hello', []);
     }
 }

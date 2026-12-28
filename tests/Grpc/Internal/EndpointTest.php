@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Tests\Grpc\Internal;
 
 use Dapr\Grpc\Internal\Endpoint;
-use Dapr\Tests\Grpc\Internal\Http2\ConnectionTestCase;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
 
-final class EndpointTest extends ConnectionTestCase
+final class EndpointTest extends TestCase
 {
     #[DataProvider('endpoints')]
     public function testEndpointsHaveTheFormsOfEveryDaprSdk(string $endpoint, string $host, int $port, bool $tls): void
@@ -25,6 +25,7 @@ final class EndpointTest extends ConnectionTestCase
         yield ['http://dapr.example.com', 'dapr.example.com', 443, false];
         yield ['grpcs://sidecar:50001', 'sidecar', 50001, true];
         yield ['https://dapr.example.com:8443', 'dapr.example.com', 8443, true];
+        yield ['HTTPS://dapr.example.com:8443', 'dapr.example.com', 8443, true];
         yield ['dns:sidecar:50001', 'sidecar', 50001, false];
         yield ['dns://1.1.1.1/sidecar:50001', 'sidecar', 50001, false];
         yield ['sidecar:443?tls=true', 'sidecar', 443, true];

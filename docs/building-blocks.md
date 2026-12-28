@@ -38,7 +38,7 @@ $response = $client->invoke->invokeMethod(
 ```
 
 Serve methods for other apps with `DaprAppBuilder::invocation()`, or with `invocations` in the configuration of
-[Symfony](hosting.md#symfony) and [Laravel](hosting.md#laravel). The handler returns a value to send as JSON, `null` for an
+[Symfony](integration.md#symfony) and [Laravel](integration.md#laravel). The handler returns a value to send as JSON, `null` for an
 empty `200`, or a PSR-7 response:
 
 ```php
@@ -264,7 +264,7 @@ $response->data; // what the component answered, decoded
 
 The operation, here `create`, and the metadata depend on the
 [component](https://docs.dapr.io/reference/components-reference/supported-bindings/). An input binding works the other way
-round: the sidecar calls your handler when something happens outside, see [Handlers](hosting.md#handlers).
+round: the sidecar calls your handler when something happens outside, see [Handlers](integration.md#handlers).
 
 ## Configuration
 
@@ -291,7 +291,7 @@ $worker->run(); // until SIGTERM or SIGINT, or stop()
 The callback first receives the current values and then every change. It runs in the worker process, so the values reach only
 that process. To follow the configuration inside another worker, run both:
 `Concurrent::all($topicWorker->run(...), $worker->run(...))`. The worker uses the gRPC port and the HTTP port of the sidecar
-and needs no PHP extension. For how to run it in production, see [Workers](deployment.md#workers).
+and needs no PHP extension. For how to run it in production, see [Workers](workers.md).
 
 - **Missed changes:** Dapr does not report every change, for example while the worker reconnects or after the component was
   reloaded. The worker therefore compares the store with the values your callback has applied, right after connecting and then
@@ -303,7 +303,7 @@ and needs no PHP extension. For how to run it in production, see [Workers](deplo
   comparison.
 - **Postgres:** pass the channel of your trigger as `metadata: ['pgNotifyChannel' => 'config']`.
 
-An app with a web server can receive changes as [callbacks](hosting.md#configuration-updates) instead.
+An app with a web server can receive changes as [callbacks](integration.md#configuration-updates) instead.
 
 ## Distributed lock
 
@@ -322,11 +322,11 @@ if ($client->lock->lock(storeName: 'lockstore', resourceId: 'report', lockOwner:
 process. A lock cannot be extended, and it ends after `expiryInSeconds` even while you work, so choose a time that is long
 enough. If the answer to `lock()` is lost, the lock may be held until then. This is an alpha API of Dapr.
 
-[`DaprLockStore`](hosting.md#symfony-integrations) connects Symfony Lock to it.
+[`DaprLockStore`](integration.md#symfony-integrations) connects Symfony Lock to it.
 
 ## Jobs
 
-Dapr stores a job and calls your [job handler](hosting.md#handlers) with the same name when it is due:
+Dapr stores a job and calls your [job handler](integration.md#handlers) with the same name when it is due:
 
 ```php
 use Dapr\Client\JobFailurePolicy;

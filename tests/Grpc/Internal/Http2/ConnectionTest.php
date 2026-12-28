@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Grpc\Internal\Http2;
 
+use Dapr\Tests\Mocks\GrpcListener;
 use Closure;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
@@ -172,6 +173,7 @@ final class ConnectionTest extends ConnectionTestCase
                 self::fail('The call must fail');
             } catch (GrpcException $failure) {
                 self::assertSame($status, $failure->status);
+                self::assertStringContainsString("HTTP status {$http}", $failure->getMessage());
             }
         }
     }
@@ -181,8 +183,12 @@ final class ConnectionTest extends ConnectionTestCase
     {
         yield '400 bad request' => ['400', GrpcStatus::INTERNAL];
         yield '401 missing token' => ['401', GrpcStatus::UNAUTHENTICATED];
+        yield '403 not for this app' => ['403', GrpcStatus::PERMISSION_DENIED];
         yield '404 unknown path' => ['404', GrpcStatus::UNIMPLEMENTED];
+        yield '429 too many requests' => ['429', GrpcStatus::UNAVAILABLE];
+        yield '502 bad gateway' => ['502', GrpcStatus::UNAVAILABLE];
         yield '503 unavailable' => ['503', GrpcStatus::UNAVAILABLE];
+        yield '504 gateway timeout' => ['504', GrpcStatus::UNAVAILABLE];
     }
 
     public function testACallThatTakesTooLongIsGivenUp(): void
@@ -216,10 +222,6 @@ final class ConnectionTest extends ConnectionTestCase
     /** @return iterable<string, array{Closure(GrpcServer): void, string}> */
     public static function brokenAnswers(): iterable
     {
-        yield 'HTTP 404 response' => [
-            static fn(GrpcServer $server) => $server->write(Frame::HEADERS, 5, 1, GrpcServer::block([':status' => '404'])),
-            'HTTP status 404',
-        ];
         yield 'end of stream without gRPC status' => [
             static fn(GrpcServer $server) => $server->write(Frame::DATA, Frame::END_STREAM, 1, ''),
             'without a status',
@@ -287,6 +289,38 @@ final class ConnectionTest extends ConnectionTestCase
         self::assertStringEndsWith('confirmed', (string) stream_get_contents($peer));
     }
 
+    /** The relay of a worker writes its own frames between those of the worker. */
+    public function testALargeMessageAndTheAnswersToPingsDoNotMixInTheRelay(): void
+    {
+        $message = random_bytes(600_000);
+        $listener = new GrpcListener(onMessage: static function (GrpcServer $server, int $stream, string $path, string $bytes): void {
+            $server->respond($stream, $bytes);
+            $server->end($stream);
+        });
+        $connection = Connection::openRelayed(new Endpoint('127.0.0.1', $listener->port), 5.0);
+
+        [$answer] = Concurrent::all(
+            static fn(): string => new Channel($connection)->send('/Service/Echo', $message),
+            static function () use ($listener): void {
+                while ($listener->connections === []) {
+                    Concurrent::delay(0.001);
+                }
+                $listener->connections[0]->write(Frame::SETTINGS, 0, 0, pack('nN', 4, 8 << 20));
+                $listener->connections[0]->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', 8 << 20));
+                for ($ping = 0; $ping < 50; $ping++) {
+                    $listener->connections[0]->write(Frame::PING, 0, 0, sprintf('%08d', $ping));
+                    Concurrent::delay(0.001);
+                }
+            },
+        );
+        $this->settle();
+
+        self::assertTrue($answer === $message);
+        $answers = array_filter($listener->connections[0]->control, static fn(Frame $frame): bool => $frame->type === Frame::PING);
+        self::assertSame(array_map(static fn(int $ping): string => sprintf('%08d', $ping), range(0, 49)), array_column($answers, 'payload'));
+        $connection->close();
+    }
+
     #[TestWith([false], 'direct')]
     #[TestWith([true], 'through the relay of a worker')]
     public function testAnUnreachablePortIsAFailedConnection(bool $isRelayed): void
@@ -297,7 +331,7 @@ final class ConnectionTest extends ConnectionTestCase
         fclose($socket);
 
         $this->expectException(ConnectionFailed::class);
-        $this->expectExceptionMessage('could not be reached');
+        $this->expectExceptionMessageMatches('/gRPC port could not be reached: .*refused/');
         $isRelayed ? Connection::openRelayed($endpoint, 1.0) : Connection::open($endpoint, 1.0);
     }
 

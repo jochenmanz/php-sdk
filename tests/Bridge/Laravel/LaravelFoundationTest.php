@@ -5,18 +5,18 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\Laravel;
 
 use Dapr\Bridge\Laravel\DaprServiceProvider;
-use Dapr\Tests\Bridge\WorkflowBridgeTest;
 use Dapr\Tests\Fixtures\Laravel\AppFormController;
 use Dapr\Tests\Fixtures\Laravel\AppPageController;
 use Dapr\Tests\Fixtures\Laravel\Counter;
-use Dapr\Tests\Fixtures\Laravel\RecordingAnyJobHandler;
+use Dapr\State\StateManager;
+use Dapr\Tests\Fixtures\AppCallback\EchoInvocationHandler;
 use Dapr\Tests\Fixtures\AppCallback\RecordingBindingHandler;
+use PHPUnit\Framework\Attributes\TestWith;
 use Dapr\Tests\Fixtures\AppCallback\RecordingJobHandler;
 use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Support\ServiceProvider;
 use Orchestra\Testbench\TestCase;
-use PHPUnit\Framework\Attributes\DataProviderExternal;
 
 /**
  * The provider inside a real Laravel application: registered as an app's `bootstrap/providers.php` does, with the app's
@@ -28,6 +28,8 @@ use PHPUnit\Framework\Attributes\DataProviderExternal;
  */
 class LaravelFoundationTest extends TestCase
 {
+    use \Dapr\Tests\Mocks\CleanDaprEnvironment;
+
     private const string EVENT = '{"specversion":"1.0","id":"e1","source":"test","type":"t","datacontenttype":"application/json","data":{"sku":"a-1"}}';
 
     /**
@@ -61,15 +63,23 @@ class LaravelFoundationTest extends TestCase
             'subscriptions' => [
                 ['pubsub_name' => 'bus', 'topic' => 'orders', 'handler' => RecordingTopicHandler::class],
             ],
-            'bindings' => [['name' => 'cron', 'handler' => RecordingBindingHandler::class]],
+            'bindings' => [
+                ['name' => 'cron', 'handler' => RecordingBindingHandler::class],
+                ['name' => 'ledger', 'handler' => RecordingBindingHandler::class, 'route' => '/books'],
+            ],
+            'invocations' => [
+                ['method' => 'greet', 'handler' => EchoInvocationHandler::class],
+                ['method' => 'orders/{id}/a%3Ab', 'handler' => EchoInvocationHandler::class, 'http_methods' => ['GET']],
+            ],
             'jobs' => [
                 ['name' => 'nightly', 'handler' => RecordingJobHandler::class],
-                ['name' => '*', 'handler' => RecordingAnyJobHandler::class],
+                ['name' => '*', 'handler' => 'app.any_job_handler'],
             ],
         ]);
         $app->singleton(RecordingTopicHandler::class);
+        $app->singleton(RecordingBindingHandler::class);
         $app->singleton(RecordingJobHandler::class);
-        $app->singleton(RecordingAnyJobHandler::class);
+        $app->singleton('app.any_job_handler', RecordingJobHandler::class);
     }
 
     /**
@@ -80,6 +90,22 @@ class LaravelFoundationTest extends TestCase
     {
         $router->post('/app/form', AppFormController::class);
         $router->get('/{page}', AppPageController::class);
+    }
+
+    public function testBindingEventsReachTheConfiguredHandlers(): void
+    {
+        foreach (['/cron', '/books'] as $path) {
+            self::assertSame(200, $this->sidecarPost($path, '{}', 'application/json')->getStatusCode());
+        }
+
+        self::assertSame(['cron', 'ledger'], array_column($this->app->make(RecordingBindingHandler::class)->events, 'name'));
+    }
+
+    public function testAnotherAppCanInvokeTheConfiguredMethods(): void
+    {
+        self::assertSame('["PUT","greet",[]]', $this->call('PUT', '/greet')->getContent());
+        self::assertSame('["GET","orders\/{id}\/a%3Ab",{"id":"7"}]', $this->call('GET', '/orders/7/a%3Ab')->getContent());
+        self::assertSame(405, $this->call('POST', '/orders/7/a%3Ab')->getStatusCode(), 'Only the listed HTTP methods are served');
     }
 
     /** Sentry and other error trackers learn of an exception only there. */
@@ -94,10 +120,13 @@ class LaravelFoundationTest extends TestCase
         });
         $this->app->bind(RecordingJobHandler::class, static fn(): never => throw new \DomainException('no such report'));
 
+        $this->app->bind(Counter::class, static fn(): never => throw new \DomainException('no such counter'));
+
         $response = $this->sidecarPost('/job/nightly', '{}', 'application/json');
+        $this->call('PUT', '/actors/Foo/a/method/run');
 
         self::assertSame(500, $response->getStatusCode());
-        self::assertSame(['no such report'], $reported);
+        self::assertSame(['no such report', 'no such counter'], $reported);
     }
 
     public function testABrokenExceptionHandlerDoesNotChangeTheAnswer(): void
@@ -105,7 +134,10 @@ class LaravelFoundationTest extends TestCase
         $this->app->make(ExceptionHandler::class)->reportable(static fn(\DomainException $_): never => throw new \RuntimeException('tracker is down'));
         $this->app->bind(RecordingJobHandler::class, static fn(): never => throw new \DomainException('no such report'));
 
-        self::assertSame(500, $this->sidecarPost('/job/nightly', '{}', 'application/json')->getStatusCode());
+        $answer = $this->sidecarPost('/job/nightly', '{}', 'application/json');
+
+        self::assertSame(500, $answer->getStatusCode());
+        self::assertStringContainsString('ERR_CALLBACK_FAILED', (string) $answer->getContent(), 'Laravel itself also answers 500');
     }
 
     public function testASidecarPostWithoutATokenReachesTheHandlerWhileTheWebRouteIsRefused(): void
@@ -121,20 +153,8 @@ class LaravelFoundationTest extends TestCase
         self::assertCount(1, $this->app->make(RecordingTopicHandler::class)->events);
         self::assertSame(
             ['x'],
-            array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->events),
+            array_map(static fn($job) => $job->name, $this->app->make('app.any_job_handler')->events),
         );
-    }
-
-    /**
-     * @param array<string, string> $options
-     */
-    #[DataProviderExternal(WorkflowBridgeTest::class, 'commandOptions')]
-    public function testTheCommandsPassTheirOptionsToTheWorker(string $name, array $options, string $message): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage($message);
-
-        $this->withoutMockingConsoleOutput()->artisan($name, $options);
     }
 
     public function testTheCatchAllDoesNotShadowTheDaprRoutes(): void
@@ -165,13 +185,32 @@ class LaravelFoundationTest extends TestCase
         self::assertSame(200, $job->getStatusCode());
         self::assertSame(
             ['a/b'],
-            array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->events),
+            array_map(static fn($job) => $job->name, $this->app->make('app.any_job_handler')->events),
         );
     }
 
     private function sidecarPost(string $uri, string $body, string $contentType): \Illuminate\Testing\TestResponse
     {
         return $this->call('POST', $uri, [], [], [], ['CONTENT_TYPE' => $contentType], $body);
+    }
+
+    public function testServicesThatRememberSomethingAreShared(): void
+    {
+        self::assertSame($this->app->make(StateManager::class), $this->app->make(StateManager::class), 'It knows the ETags of what it has loaded');
+    }
+
+    public function testTheOptimizeCommandOfLaravelGeneratesTheProxies(): void
+    {
+        self::assertContains('dapr:proxies', ServiceProvider::$optimizeCommands);
+    }
+
+    #[TestWith([['No\Such\Interface']])]
+    #[TestWith(['no list'])]
+    public function testTheProxyCommandFailsForWhatIsNoInterface(mixed $interfaces): void
+    {
+        $this->app['config']->set('dapr.actor_proxies', $interfaces);
+
+        $this->artisan('dapr:proxies')->expectsOutputToContain('must list existing actor interfaces')->assertFailed();
     }
 
     public function testTheConfigurationFileCanBePublished(): void

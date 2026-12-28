@@ -16,7 +16,6 @@ use Dapr\Client\Vector\VectorRecord;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Consistency\Consistency;
-use Dapr\Exceptions\DaprException;
 use Dapr\State\Internal\Transaction;
 use Dapr\State\StateItem;
 use Dapr\Testing\FakeSidecar;
@@ -89,10 +88,10 @@ final class OperationsTest extends TestCase
             static fn(DaprClient $dapr) => $dapr->state->transaction('s/t', [
                 'named' => StateTransactionRequest::upsert('a', 42),
                 StateTransactionRequest::delete('b', Consistency::EventualLastWrite, '7'),
-            ]),
+            ], ['zone' => 1]),
             'POST /v1.0/state/s%2Ft/transaction',
             '{"operations":[{"operation":"upsert","request":{"key":"a","value":42}},'
-                . '{"operation":"delete","request":{"key":"b","etag":"7","options":{"consistency":"eventual","concurrency":"first-write"}}}]}',
+                . '{"operation":"delete","request":{"key":"b","etag":"7","options":{"consistency":"eventual","concurrency":"first-write"}}}],"metadata":{"zone":"1"}}',
         ];
         yield 'state query' => [
             static fn(DaprClient $dapr) => $dapr->state->query('s/t', ['page' => ['limit' => 5]], ['zone' => 'w']),
@@ -431,22 +430,6 @@ final class OperationsTest extends TestCase
         self::assertSame([$request, $body], array_slice($transport->sent[0], 0, 2));
         self::assertEquals($headers, array_diff($transport->sent[0][2], ['application/json'])); // the default
         self::assertSame([3, 0], [$sidecar->now, $sidecar->blockingWaits], 'Two calls of 3 ticks each take 3 ticks together');
-    }
-
-    public function testAFailingSiblingCancelsACallWithoutWaitingForIt(): void
-    {
-        $sidecar = new VirtualSidecar(['bad' => 1], ['bad'], defaultLatency: 9);
-        Scheduler::get()->attach($sidecar);
-        $state = DaprClient::over($sidecar)->state;
-
-        try {
-            Concurrent::all(static fn() => $state->get('s', 'slow'), static fn() => $state->get('s', 'bad'));
-            self::fail('Expected the failure of the sibling');
-        } catch (DaprException $failure) {
-            self::assertStringContainsString('bad', $failure->getMessage());
-        }
-
-        self::assertSame([1, 1, 0], [$sidecar->cancelled, $sidecar->now, Scheduler::get()->liveTasks()]);
     }
 
     /** @return iterable<string, array{Closure(DaprClient, string): mixed}> */

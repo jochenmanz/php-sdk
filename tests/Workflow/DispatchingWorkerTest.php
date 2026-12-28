@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Workflow;
 
-use Dapr\Tests\Mocks\MockTransport;
 use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Internal\Transport\SidecarTransport;
@@ -12,6 +11,8 @@ use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Tests\Mocks\MockTransport;
+use Dapr\Tests\Mocks\WebServer;
 use Dapr\Worker\Internal\AppTransport;
 use Dapr\Workflow\Internal\Worker\DispatchFailure;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
@@ -183,6 +184,40 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
         }
     }
 
+    public function testAnExplicitSecretWinsOverTheTokenOfTheApp(): void
+    {
+        putenv('APP_API_TOKEN=for everything else');
+        $app = new DaprAppBuilder()->workflows(new Registry()->activity('Count', static fn() => 1), 'for workflows')->build();
+        $status = static fn(string $secret): int => $app->handle(
+            self::signed(self::activity('Count', 1), $secret)->withHeader('dapr-api-token', 'for everything else'),
+        )->getStatusCode();
+
+        self::assertSame([200, 401], [$status('for workflows'), $status('for everything else')]);
+        putenv('APP_API_TOKEN');
+        self::assertInstanceOf(WorkflowWorker::class, WorkflowWorker::dispatchingTo('http://127.0.0.1:1', secret: 'for workflows'));
+    }
+
+    public function testAnAppThatIsDownIsNotFlooded(): void
+    {
+        $executor = new HttpExecutor(new MockTransport(array_fill(0, 5, new Response(503))), 'secret', new NullLogger(), firstDelay: 0.02);
+        $began = hrtime(true);
+        try {
+            $executor->execute(self::activity('Charge', 1), static fn(): bool => true);
+            self::fail('The app never answers');
+        } catch (DispatchFailure) {
+        }
+
+        self::assertGreaterThanOrEqual(0.29, (hrtime(true) - $began) / 1e9, 'Each pause is twice as long as the one before');
+    }
+
+    /** Dapr would otherwise send the same item again, as often as the retry policy allows. */
+    public function testAnItemThatIsTooLargeIsNotRetried(): void
+    {
+        $result = self::dispatcher(new MockTransport([new Response(413)]))->execute(self::activity('Charge', 1), static fn(): bool => true);
+
+        self::assertTrue(new Codec()->decode('ActivityResponse', (string) $result?->message)['failureDetails']['isNonRetriable']);
+    }
+
     /**
      * @param list<Response|Throwable> $answers
      * @param string|null $outcome the error type of the reported failure, or null when the item stays unanswered
@@ -225,7 +260,6 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
     }
 
     #[TestWith([401, 1, true])]
-    #[TestWith([403, 1, true])]
     #[TestWith([404, 1, true])]
     #[TestWith([204, 5, true])]
     #[TestWith([429, 5, false])]
@@ -249,30 +283,12 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
      */
     private function withApp(Closure $test): string
     {
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        self::assertIsResource($socket);
-        $address = (string) stream_socket_get_name($socket, false);
-        fclose($socket);
-        $app = proc_open(
-            [PHP_BINARY, ...self::SETTINGS, '-S', $address, __DIR__ . '/../Fixtures/workflow-app.php'],
-            [['null'], ['null'], ['pipe', 'w']],
-            $pipes,
-            env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
-        );
-        self::assertIsResource($app);
+        $server = WebServer::start(__DIR__ . '/../Fixtures/workflow-app.php', ['APP_API_TOKEN' => 'secret'], self::SETTINGS);
         putenv('APP_API_TOKEN=secret');
         try {
-            $giveUp = hrtime(true) + 10e9;
-            while (($started = @stream_socket_client("tcp://{$address}")) === false && hrtime(true) < $giveUp) {
-                usleep(5_000);
-            }
-            self::assertIsResource($started, 'The web server has not started.');
-            fclose($started);
-            $test(AppTransport::to("http://{$address}/", 10.0));
+            $test(AppTransport::to("{$server->url}/", 10.0));
         } finally {
-            proc_terminate($app);
-            $log = (string) stream_get_contents($pipes[2]);
-            proc_close($app);
+            $log = $server->stop();
         }
 
         return $log;

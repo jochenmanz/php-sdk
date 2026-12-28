@@ -176,7 +176,13 @@ try {
 ```
 
 `Coroutine\run()` switches Swoole's hooks on if you do not switch them off as above, and `all()` and `race()` throw a
-`LogicException` while one is on. [Hosting](hosting.md#in-a-swoole-server) says why, and shows a server that receives callbacks.
+`LogicException` while one is on. The hooks turn `sleep()`, database queries and file access into coroutine functions, which the SDK does
+not see and which can crash PHP. Without them, these calls stop the process until they are done.
+
+If a Swoole server receives callbacks, set its option `hook_flags` to `0`, create the adapter and the app handler in `workerStart`, and
+pass each request on inside `all()`: `[$response] = Concurrent::all(static fn() => $handler->handle($request))`. A direct call would stop
+the whole worker while a handler waits for the sidecar, and
+[an actor that calls itself through others](actors.md#an-actor-that-calls-itself-through-others) could wait for itself.
 
 ### Another event loop
 

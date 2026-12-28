@@ -22,15 +22,11 @@ final class MockTransport implements SidecarTransport, \Countable
     public array $history = [];
 
     /**
-     * @param list<array{request: Request, options: array<string, mixed>}> $history also receives the requests
      * @param list<ResponseInterface|\Throwable|Closure(Request, array<string, mixed>): (ResponseInterface|\Throwable|PromiseInterface<ResponseInterface>)> $answers
      */
     public function __construct(
         private array $answers = [],
-        array &$history = [],
-    ) {
-        $this->history = &$history;
-    }
+    ) {}
 
     public function append(ResponseInterface|\Throwable|Closure ...$answers): void
     {

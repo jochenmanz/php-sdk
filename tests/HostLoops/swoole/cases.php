@@ -400,7 +400,7 @@ function tokensContext(string $base): array
 }
 
 /**
- * One worker serves two requests at the same time, as docs/hosting.md shows. The calls of each go on with its own
+ * One worker serves two requests at the same time, as docs/concurrency.md shows. The calls of each go on with its own
  * reentrancy token.
  *
  * @return array<string, mixed>

@@ -467,10 +467,10 @@ These files come with the package, under `vendor/dapr/php-sdk/`. Read the one yo
 | `docs/client.md` | client options, retries, exceptions, typed values |
 | `docs/building-blocks.md` | every client call by building block |
 | `docs/pubsub.md` | publishing, bulk, dead letters, raw payloads, routing rules |
-| `docs/hosting.md` | callbacks in plain PHP, all Symfony and Laravel options, Messenger, Lock and Cache adapters |
+| `docs/integration.md` | callbacks in plain PHP, tokens, all Symfony and Laravel options, Messenger, Lock and Cache adapters |
 | `docs/actors.md` | timers, reminders, lifecycle, reentrancy, proxies |
 | `docs/concurrency.md` | `Concurrent`, cancellation, Amp, ReactPHP and Swoole |
 | `docs/workflows.md` | workflows, activities, workers, retries, versions, managing instances |
 | `docs/testing.md` | `FakeSidecar`, `WorkflowTester`, tests of handlers and actors |
-| `docs/deployment.md` | web servers, `dapr.yaml`, Kubernetes, tokens, health |
+| `docs/workers.md` | long-running workers for workflows, events, actors and configuration |
 | `UPGRADE-2.0.md` | moving from 1.x |

@@ -13,14 +13,17 @@ use Dapr\Bridge\Symfony\DaprBundle;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Testing\FakeSidecar;
 use Psr\Log\NullLogger;
+use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Kernel;
 
 final class SymfonyFrameworkKernel extends Kernel
 {
-    use \Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+    use MicroKernelTrait, TemporaryKernel {
+        TemporaryKernel::getCacheDir insteadof MicroKernelTrait;
+        TemporaryKernel::getLogDir insteadof MicroKernelTrait;
+    }
 
     private static int $instances = 0;
 
@@ -75,32 +78,5 @@ final class SymfonyFrameworkKernel extends Kernel
     {
         $routes->add('app_page', '/{page}')->controller(SymfonyAppPageController::class);
         $routes->import('.', 'dapr');
-    }
-
-    #[\Override]
-    public function getProjectDir(): string
-    {
-        return dirname(__DIR__, 3);
-    }
-
-    #[\Override]
-    public function getCacheDir(): string
-    {
-        $temporary = realpath(sys_get_temp_dir()) ?: throw new \RuntimeException('Cannot resolve the test temp directory.');
-        return $temporary . '/dapr-framework-kernel-' . getmypid() . '/' . $this->environment;
-    }
-
-    #[\Override]
-    public function getLogDir(): string
-    {
-        return $this->getCacheDir();
-    }
-
-    public function cleanUp(): void
-    {
-        $this->shutdown();
-        new Filesystem()->remove($this->getCacheDir());
-        // Remove the parent directory only if empty; another kernel in this run may still use it.
-        @rmdir(dirname($this->getCacheDir()));
     }
 }

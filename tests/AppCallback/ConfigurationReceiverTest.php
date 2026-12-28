@@ -6,7 +6,6 @@ namespace Dapr\Tests\AppCallback;
 
 use Dapr\AppCallback\ConfigurationReceiver;
 use Dapr\AppCallback\ConfigurationUpdate;
-use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\ConfigurationItem;
 use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
 use GuzzleHttp\Psr7\Response;
@@ -133,6 +132,7 @@ class ConfigurationReceiverTest extends TestCase
         yield 'other store' => ['/configuration/other/a'];
         yield 'store name prefix mismatch' => ['/configuration/configstore2/a'];
         yield 'missing key segment' => ['/configuration/configstore'];
+        yield 'no configuration at all' => ['/configurations/configstore/a'];
     }
 
     #[DataProvider('otherPaths')]
@@ -152,6 +152,12 @@ class ConfigurationReceiverTest extends TestCase
         self::assertSame([], $this->updates);
     }
 
+    public function testAReceiverNeedsAStore(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new ConfigurationReceiver('', static fn(): null => null);
+    }
+
     public function testAnotherMethodIsNotAllowed(): void
     {
         $response = $this->receiver()->handle(self::sidecarPost('/configuration/configstore/a', '', 'GET'));
@@ -159,26 +165,5 @@ class ConfigurationReceiverTest extends TestCase
         self::assertSame(405, $response->getStatusCode());
         self::assertSame('POST', $response->getHeaderLine('Allow'));
         self::assertSame([], $this->updates);
-    }
-
-    public function testMountedAsTheAppHandlersFallbackItIsBehindTheAppToken(): void
-    {
-        $previous = getenv('APP_API_TOKEN');
-        putenv('APP_API_TOKEN=synthetic-token');
-        try {
-            $app = new DaprAppBuilder()->fallback($this->receiver())->build();
-            $body = '{"id":"sub-1","items":{"a":{"value":"v","version":"1"}}}';
-
-            $rejected = $app->handle(self::sidecarPost('/configuration/configstore/a', $body));
-            $accepted = $app->handle(
-                self::sidecarPost('/configuration/configstore/a', $body)->withHeader('dapr-api-token', 'synthetic-token'),
-            );
-        } finally {
-            putenv($previous === false ? 'APP_API_TOKEN' : 'APP_API_TOKEN=' . $previous);
-        }
-
-        self::assertSame(401, $rejected->getStatusCode());
-        self::assertSame(200, $accepted->getStatusCode());
-        self::assertCount(1, $this->updates);
     }
 }

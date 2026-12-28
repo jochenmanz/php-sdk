@@ -54,11 +54,12 @@ class HttpFoundationPsr7ConverterTest extends TestCase
 
     public function testAResponseKeepsItsStatusHeadersAndRawBody(): void
     {
-        $response = new Response(409, ['X-Multi' => ['one', 'two'], 'Content-Type' => 'text/plain'], "body \x00");
+        $response = new Response(409, ['X-Multi' => ['one', 'two'], 'Content-Type' => 'text/plain'], "body \x00", '1.1', 'Not today');
 
         $back = $this->converter->toHttpFoundationResponse($response);
 
         self::assertSame(409, $back->getStatusCode());
+        self::assertStringStartsWith('HTTP/1.1 409 Not today', (string) $back);
         self::assertSame("body \x00", $back->getContent());
         self::assertSame(['one', 'two'], $back->headers->all('x-multi'));
         self::assertSame('text/plain', $back->headers->get('Content-Type'));

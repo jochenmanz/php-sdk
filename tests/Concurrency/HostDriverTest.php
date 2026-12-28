@@ -59,6 +59,19 @@ final class HostDriverTest extends TestCase
         self::assertSame([2, 2], [$suspended, $woken], 'The host waits for the outer groups only, and is woken once for each');
     }
 
+    public function testTheTimerIsNeededWhileACallOutsideOfAllTasksIsInFlight(): void
+    {
+        [, $sidecar] = $this->sidecar(['a' => 2]);
+        $answer = $sidecar->request('GET', '/v1.0/state/s/a');
+
+        self::assertFalse(HostDriver::isIdle());
+        for ($i = 0; $i < 5; $i++) {
+            HostDriver::pump();
+        }
+        self::assertTrue(HostDriver::isIdle());
+        self::assertSame('fulfilled', $answer->getState());
+    }
+
     public function testTheHostIsWokenOnceTheCleanupOfAFailedGroupIsDone(): void
     {
         [$state] = $this->sidecar(['bad' => 1, 'deep' => 9, 'cleanup' => 2], failing: ['bad']);

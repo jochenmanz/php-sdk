@@ -168,7 +168,7 @@ ticket up in any way leaves the key usable: vacant, or open to the remaining Tur
 | Activating | instance bound | | Activating | an instance held elsewhere is refused |
 | Activating | succeed | bound | Active, one Turn | |
 | Activating | fail | | vacant | |
-| Active | `admitTurn()` | idle, the same Reentrancy token, or not a call from the Sidecar (deactivations included) | Active, one Turn more | |
+| Active | `admitTurn()` | idle, the same Reentrancy token while Reentrancy is on, or not a call from the Sidecar (deactivations included) | Active, one Turn more | |
 | Active | deactivate its instance | | Active, one Turn more, at least Drop | |
 | Active | a Turn returns that may not know of a failed Nested turn | not a deactivation | as if it had thrown | that turn fails |
 | Active | a Nested turn returns | | Active | the turn fails if Poison |
@@ -197,6 +197,29 @@ fails itself counts as having told it. So does an open call that fails, if one t
 In between: everything that a ticket covers suspends. The Sidecar may call again after it has given up on a Turn, so a
 Turn nests only with the token of the outermost one. A Turn whose commit got no answer counts as failed: the
 Activation is forgotten, and the next one reads what the store has.
+
+### Turn lock
+
+`Actors\Internal\TurnLock` keeps the Turns of different processes apart, with one file per Actor that runs any. A process enters it
+before it asks the Key ledger, and leaves it after the last Turn has ended.
+
+States, one per Actor and machine: free (no file, or one that nobody has locked), or held by one or more processes for one call chain,
+whose Reentrancy token (as a hash) is in the file.
+
+Invariants: only one call chain holds it; a Turn that belongs to none shares it with no other process; a process that dies holds nothing.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| free | a process enters | | held | writes the token |
+| held | the same process enters | | held | the Key ledger decides |
+| held | another process enters | the same token, not empty | held | |
+| held | another process enters | otherwise | held | `ActorBusy` |
+| held | a process leaves or dies | others are left | held | |
+| held | a process leaves | the last one | free | deletes the file |
+| held | a process dies | the last one | free | the next one uses the file again, or it is deleted after a minute by a call at the same gate |
+
+In between: every step happens while the process holds one of 64 gate files, so no other one sees it half done. It never suspends.
+Known deviation: with Reentrancy, a call that the Sidecar repeats after a timeout has the same token as the one that still runs, and enters.
 
 ### Actor state
 

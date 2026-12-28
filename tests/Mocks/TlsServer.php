@@ -32,7 +32,10 @@ final class TlsServer
         public readonly int $port,
     ) {}
 
-    public static function start(string $host = 'localhost'): self
+    /**
+     * @return string a file with a certificate for the host and its key
+     */
+    public static function certificateFor(string $host): string
     {
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
         $request = openssl_csr_new(['commonName' => $host], $key);
@@ -40,6 +43,13 @@ final class TlsServer
         openssl_pkey_export($key, $private);
         $file = (string) tempnam(sys_get_temp_dir(), 'dapr-tls-');
         file_put_contents($file, $certificate . $private);
+
+        return $file;
+    }
+
+    public static function start(string $host = 'localhost'): self
+    {
+        $file = self::certificateFor($host);
         $process = proc_open([PHP_BINARY, '-r', self::SCRIPT, $file], [['null'], ['pipe', 'w'], ['null']], $pipes);
         Assert::assertIsResource($process);
 

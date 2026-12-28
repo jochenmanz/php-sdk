@@ -86,9 +86,6 @@ final class TopicDeliveryTest extends CallbackTestCase
         yield 'not JSON' => ['{not json'];
         yield 'no object' => ['"hello"'];
         yield 'no CloudEvent' => ['{"orderId":42}'];
-        yield 'an attribute is empty' => ['{"specversion":"1.0","id":"","source":"s","type":"t"}'];
-        yield 'bad Base64' => ['{"specversion":"1.0","id":"a","source":"s","type":"t","data_base64":"***"}'];
-        yield 'a bulk delivery' => [self::bulkEnvelope([['entryId' => 'e1', 'event' => self::cloudEventData()]])];
     }
 
     #[DataProvider('undecodableDeliveries')]

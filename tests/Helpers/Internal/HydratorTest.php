@@ -57,6 +57,13 @@ class HydratorTest extends TestCase
         self::assertSame([4, 8], [$read->amount, $read->double]);
     }
 
+    public function testWhatTheConstructorMakesOfItsArgumentsStays(): void
+    {
+        $read = self::reread(['code' => 'ab', 'length' => 99, 'label' => 'x'], WithNormalizedCode::class);
+
+        self::assertSame(['AB', 2, 'x'], [$read->code, $read->length, $read->label]);
+    }
+
     public function testDatesAndIntervalsOfOtherAppsAreRead(): void
     {
         $date = '2026-11-09 10:00:00.123456 Europe/Berlin';
@@ -73,6 +80,11 @@ class HydratorTest extends TestCase
     #[TestWith(['float', 10, 10.0])]
     #[TestWith(['bool', 1, true])]
     #[TestWith(['array', null, null])]
+    #[TestWith(['integer', '2', 2])]
+    #[TestWith(['double', 10, 10.0])]
+    #[TestWith(['boolean', 1, true])]
+    #[TestWith(['object', ['a' => 1], ['a' => 1]])]
+    #[TestWith(['\\' . WorkflowStatus::class, 'RUNNING', WorkflowStatus::Running])]
     #[TestWith([WorkflowStatus::class, null, null])]
     public function testARawValueIsConvertedLikeAConstructorParameter(string $as, mixed $value, mixed $expected): void
     {
@@ -85,6 +97,10 @@ class HydratorTest extends TestCase
     #[TestWith(['array', 'text'])]
     #[TestWith([WorkflowStatus::class, 'unknown'])]
     #[TestWith([DateTimeImmutable::class, 'nope'])]
+    #[TestWith([DateTimeImmutable::class, ['day' => 1]], 'a list for a date')]
+    #[TestWith([AbstractDate::class, '2026-11-09'], 'an abstract date')]
+    #[TestWith([\Countable::class, []], 'an interface')]
+    #[TestWith([OrderLine::class, true], 'a switch for an object')]
     #[TestWith([DateInterval::class, 'one hour'])]
     #[TestWith([OrderLine::class, []], 'a constructor parameter is missing')]
     #[TestWith([OrderLine::class, ['name' => []]], 'a constructor parameter of another type')]
@@ -126,6 +142,13 @@ class HydratorTest extends TestCase
 
             return $value;
         }];
+        yield 'JsonSerializable' => [static fn(): object => new class implements \JsonSerializable {
+            #[\Override]
+            public function jsonSerialize(): array
+            {
+                return ['again' => $this];
+            }
+        }];
         yield 'array' => [static function (): array {
             $value = [];
             $value['self'] = &$value;
@@ -142,6 +165,22 @@ class HydratorTest extends TestCase
         self::reread($value(), 'mixed');
     }
 
+    public function testAnIntervalThatHasNoIsoFormIsRejected(): void
+    {
+        $mixed = new DateInterval('PT1H');
+        $mixed->i = -5;
+        foreach ([$mixed, DateInterval::createFromDateString('last day of next month')] as $interval) {
+            try {
+                self::reread($interval, 'mixed');
+                self::fail('It would be read as another interval');
+            } catch (\JsonException $refused) {
+                self::assertStringContainsString('DateInterval', $refused->getMessage());
+            }
+        }
+        $years = self::reread(new DateInterval('P2Y'), DateInterval::class);
+        self::assertSame([2, 0], [$years->y, $years->invert]);
+    }
+
     private static function reread(mixed $value, string $as): mixed
     {
         $state = new FakeSidecar()->client()->state;
@@ -152,6 +191,21 @@ class HydratorTest extends TestCase
 }
 
 class AppDate extends DateTimeImmutable {}
+
+abstract class AbstractDate extends DateTimeImmutable {}
+
+final class WithNormalizedCode
+{
+    public string $label = '';
+    public readonly int $length;
+
+    public function __construct(
+        public string $code,
+    ) {
+        $this->code = strtoupper($code);
+        $this->length = strlen($code);
+    }
+}
 
 class OrderLine
 {

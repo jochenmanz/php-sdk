@@ -90,6 +90,11 @@ final readonly class CurlTransport implements PollableTransport
         return (int) ($seconds * 1000);
     }
 
+    public function address(): string
+    {
+        return $this->sidecar->httpEndpoint;
+    }
+
     #[\Override]
     public function isPolled(): bool
     {

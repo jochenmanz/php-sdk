@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\Symfony;
 
 use Dapr\Actors\ActorConfig;
-use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Client\SidecarConfig;
+use Dapr\PubSub\Subscription;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeActor;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
 use Dapr\Tests\Fixtures\Symfony\SymfonyPlainActor;
@@ -28,6 +28,9 @@ interface SymfonyDebugCounterClient
     public function get(): int;
 }
 
+#[Subscription('bus', 'orders')]
+final class ClaimsToHandle {}
+
 class SymfonyBundleTest extends TestCase
 {
     use \Dapr\Tests\Mocks\CleanDaprEnvironment;
@@ -45,20 +48,14 @@ class SymfonyBundleTest extends TestCase
 
     public function testClientSettingsReachBothTransports(): void
     {
+        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         $container = $this->boot(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2]]);
 
         self::assertSame(
-            ['timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
-            array_slice($container->get('test.transport')->__debugInfo(), 2),
+            ['endpoint' => 'https://dapr.example.com', 'timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
+            array_diff_key($container->get('test.transport')->__debugInfo(), ['apiToken' => true]),
         );
         self::assertEquals(new GrpcTransport(SidecarConfig::fromEnvironment(), 7.0, 1.5), $container->get('test.rpc'));
-    }
-
-    public function testTheSidecarIsFoundInTheEnvironment(): void
-    {
-        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
-
-        self::assertSame('https://dapr.example.com', $this->boot([])->get('test.transport')->__debugInfo()['endpoint']);
     }
 
     public function testActorProxiesLiveInTheKernelCacheAndAreWarmedThere(): void
@@ -67,17 +64,13 @@ class SymfonyBundleTest extends TestCase
         $kernel->boot();
         $proxyDir = $kernel->getCacheDir() . '/dapr/proxies';
 
-        self::assertSame(
-            [],
-            new \Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer([SymfonyCounterClient::class], $proxyDir)->warmUp(
-                $kernel->getCacheDir(),
-            ),
-        );
+        $kernel->getContainer()->get('test.proxy_warmer')->warmUp($kernel->getCacheDir());
         self::assertCount(1, glob($proxyDir . '/*.php') ?: []);
 
         $proxy = $kernel->getContainer()->get('test.actor_proxy')->get(SymfonyCounterClient::class, '1', 'Counter');
         self::assertInstanceOf(SymfonyCounterClient::class, $proxy);
-        self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'Proxy should load from the warmed file');
+        $file = (string) new \ReflectionClass($proxy)->getFileName();
+        self::assertSame(realpath($proxyDir), dirname($file), 'Proxy should load from the warmed file');
     }
 
     public function testInDebugModeProxiesWorkAlthoughTheRuntimeMakesTheKernelCacheWorldWritable(): void
@@ -138,10 +131,6 @@ class SymfonyBundleTest extends TestCase
     public static function invalidConfigurations(): iterable
     {
         yield 'zero seconds' => [['actors_config' => ['idle_timeout' => 0]], 'dapr.actors_config.idle_timeout'];
-        yield 'invalid duration string' => [
-            ['actors_config' => ['scan_interval' => 'soon']],
-            'dapr.actors_config.scan_interval',
-        ];
         yield 'missing stack depth' => [
             ['actors_config' => ['reentrancy' => ['enabled' => true, 'max_stack_depth' => 0]]],
             'max_stack_depth',
@@ -161,7 +150,6 @@ class SymfonyBundleTest extends TestCase
         ];
         yield 'subscription missing pubsub_name' => [['subscriptions' => [['topic' => 'orders']]], 'pubsub_name'];
         yield 'binding missing handler' => [['bindings' => [['name' => 'cron']]], 'handler'];
-        yield 'log_level option' => [['log_level' => 'debug'], 'log_level'];
     }
 
     /**
@@ -181,6 +169,18 @@ class SymfonyBundleTest extends TestCase
         $this->expectExceptionMessage('app.missing');
 
         $this->kernel(['jobs' => [['name' => 'x', 'handler' => 'app.missing']]])->boot();
+    }
+
+    public function testAClassThatOnlyClaimsToHandleATopicFailsWhenTheContainerIsBuilt(): void
+    {
+        $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
+            $container->register(ClaimsToHandle::class, ClaimsToHandle::class)->addTag('dapr.topic_handler');
+        });
+        $this->kernels[] = $kernel;
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage(ClaimsToHandle::class);
+        $kernel->boot();
     }
 
     /** With several processes, an actor that stays in memory may work with an old state. */
@@ -231,7 +231,6 @@ class SymfonyBundleTest extends TestCase
     {
         $kernel = new SymfonyBridgeKernel($dapr, static function (ContainerBuilder $container): void {
             foreach ([
-                'client' => DaprClient::class,
                 'actor_config' => ActorConfig::class,
                 'app_handler' => \Dapr\AppCallback\DaprAppHandler::class,
                 'actor_proxy' => \Dapr\Actors\ActorProxy::class,

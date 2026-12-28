@@ -202,7 +202,11 @@ final class CurlTransportTest extends TestCase
 
         $first = $body->read(100);
         self::assertLessThan(8, strlen($first), 'What has arrived is not held back');
+        self::assertSame(strlen($first), $body->tell());
+        self::assertFalse($body->eof());
         self::assertSame('abababab', $first . $body->getContents());
+        self::assertSame([8, true, ''], [$body->tell(), $body->eof(), $body->read(1)]);
+        self::assertSame([true, false, false, null], [$body->isReadable(), $body->isSeekable(), $body->isWritable(), $body->getSize()]);
     }
 
     public function testAStreamedCallHasTakenTheWholeBodyBeforeItReturns(): void
@@ -389,6 +393,12 @@ final class CurlTransportTest extends TestCase
             'invocation by Basic Auth' => ['GET', '/charge', false, 'busy-then-ok', [
                 'Authorization' => 'Basic ' . base64_encode('dapr-app-id:orders'),
             ]],
+            'invocation by Basic Auth in another spelling' => ['GET', '/charge', false, 'busy-then-ok', [
+                'Authorization' => 'basic  ' . base64_encode('Dapr-App-ID:orders'),
+            ]],
+            'read through a proxy with its own Basic Auth' => ['GET', $state, true, 'busy-then-ok', [
+                'Authorization' => 'Basic ' . base64_encode('user:password'),
+            ]],
             'binding' => ['PUT', '/v1.0/bindings/orders', false],
             'actor' => ['GET', '/v1.0/actors/Cart/one/method/charge', false],
         ];
@@ -414,6 +424,34 @@ final class CurlTransportTest extends TestCase
         );
 
         self::assertSame(array_map(static fn(array $case): bool => $case[2], self::repeats()), $repeated);
+    }
+
+    public function testTheAddressOfAnEndpointMayInvokeAnAppToo(): void
+    {
+        $sidecar = new SidecarConfig('http://Dapr-App-Id%3Aorders@127.0.0.1:' . self::$server?->port . '/');
+        $transport = new CurlTransport($sidecar, retries: 1);
+
+        $this->expectException(DaprException::class);
+        $transport->request('GET', '/' . uniqid() . '/busy-then-ok')->wait();
+    }
+
+    /** The first attempt may have done its work, so the failure of the second one must not say that nothing was sent. */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testAFailureAfterARetryRemembersTheFirstAttempt(bool $isStreamed): void
+    {
+        $once = '$s = stream_socket_server("tcp://127.0.0.1:0"); echo stream_socket_get_name($s, false), "\n"; $c = stream_socket_accept($s); fread($c, 9);';
+        $sidecar = proc_open([PHP_BINARY, '-r', $once], [['null'], ['pipe', 'w']], $pipes);
+        self::assertIsResource($sidecar);
+        $transport = new CurlTransport(new SidecarConfig('http://' . trim((string) fgets($pipes[1]))), retries: 1);
+        try {
+            $transport->request('GET', '/v1.0/state/s/k', ['stream' => $isStreamed])->wait();
+            self::fail('Nobody answers');
+        } catch (SidecarUnavailable $failure) {
+            self::assertNotInstanceOf(ConnectionFailed::class, $failure);
+        } finally {
+            proc_close($sidecar);
+        }
     }
 
     public function testARetryWaitsForItsBackoffAndTheLogCoversAllAttempts(): void
@@ -505,17 +543,17 @@ final class CurlTransportTest extends TestCase
     public function testAnAnswerKeepsNoMemoryAfterItsCall(): void
     {
         $state = new StateHandler($this->transport());
-        $calls = function () use ($state): void {
-            for ($i = 0; $i < 30; ++$i) {
+        $calls = function (int $rounds) use ($state): void {
+            for ($i = 0; $i < $rounds; ++$i) {
                 $state->get('s', 'ok');
                 $this->transport()->request('GET', '/v1.0/ok', ['stream' => true])->wait()->getBody()->read(2);
             }
         };
-        $calls(); // loads the classes and fills the buffers that stay
+        $calls(5); // loads the classes and fills the buffers that stay
         gc_collect_cycles();
         gc_disable();
         $before = memory_get_usage();
-        $calls();
+        $calls(30);
         $after = memory_get_usage();
         gc_enable();
 
@@ -528,7 +566,7 @@ final class CurlTransportTest extends TestCase
         ?AbstractLogger $log = null,
         float $timeout = 5.0,
     ): CurlTransport {
-        $sidecar = new SidecarConfig('http://127.0.0.1:' . self::$server?->port, $token);
+        $sidecar = new SidecarConfig('http://127.0.0.1:' . self::$server?->port . '/', $token);
 
         return new CurlTransport($sidecar, timeout: $timeout, logger: $log, retries: $retries);
     }

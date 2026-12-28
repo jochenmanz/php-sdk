@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * The app of tests/Fixtures/workflow-app.php in a Swoole server, as docs/hosting.md shows. With only one worker process,
+ * The app of tests/Fixtures/workflow-app.php in a Swoole server, as docs/concurrency.md shows. With only one worker process,
  * Swoole would start none to replace it.
  *
  *   APP_API_TOKEN=secret php tests/HostLoops/swoole/server.php <port>

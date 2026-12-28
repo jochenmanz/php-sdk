@@ -36,22 +36,24 @@ final class ContextTest extends TestCase
     {
         $tokens = new ReentrancyTokenContext();
         $tokens->setToken(['captured']);
+        $others = new ReentrancyTokenContext(); // stands for the other things that a task inherits, such as the trace
         $seen = [];
         $work = Concurrent::bind(static function () use ($tokens, &$seen): never {
             $seen[] = $tokens->getToken();
             throw new \RuntimeException('boom');
         });
 
-        new Fiber(static function () use ($tokens, $work, &$seen): void {
+        new Fiber(static function () use ($tokens, $others, $work, &$seen): void {
             $seen[] = $tokens->getToken();
             $tokens->setToken(['mine']);
+            $others->setToken(['also mine']);
             try {
                 $work();
             } catch (\RuntimeException) {
             }
-            $seen[] = $tokens->getToken();
+            array_push($seen, $tokens->getToken(), $others->getToken());
         })->start();
 
-        self::assertSame([[], ['captured'], ['mine']], $seen);
+        self::assertSame([[], ['captured'], ['mine'], ['also mine']], $seen);
     }
 }

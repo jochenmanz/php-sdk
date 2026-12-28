@@ -10,6 +10,7 @@ use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class InvokeHandlerTest extends TestCase
@@ -37,8 +38,19 @@ final class InvokeHandlerTest extends TestCase
         self::assertSame([$body, [$sentType]], [(string) $request?->getBody(), $request?->getHeader('Content-Type')]);
     }
 
+    #[TestWith([null])]
+    #[TestWith(['text/csv'])]
+    public function testEveryHeaderReachesTheApp(?string $type): void
+    {
+        $transport = new MockTransport([new Response(200)]);
+        DaprClient::over($transport)->invoke->invokeMethod('files', 'upload', 'a', headers: ['X-Tenant' => 'acme', 'X-Region' => 'west'], contentType: $type);
+
+        self::assertSame(['acme', 'west'], [$transport->lastRequest()?->getHeaderLine('X-Tenant'), $transport->lastRequest()?->getHeaderLine('X-Region')]);
+    }
+
     public function testAnAnswerIsDecodedOnlyWhenItIsJson(): void
     {
+        self::assertSame(['id' => 7], DaprClient::over(new MockTransport([new Response(200, ['Content-Type' => 'Application/JSON'], '{"id":7}')]))->invoke->invoke('orders', 'get'));
         $page = new Response(200, ['Content-Type' => 'text/html; charset=utf-8'], '<h1>Sign in</h1>');
         $invoke = DaprClient::over(new MockTransport([new Response(200, [], '{"id":7}'), $page, new Response(204), $page]))->invoke;
 

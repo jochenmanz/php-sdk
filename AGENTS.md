@@ -70,7 +70,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
    remembers their ETags
 2. **Actors** (`src/Actors/`): the base class `Actor`, ActorProxy, ActorConfig.
    Behind `Internal\ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
-   does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits and rolls back.
+   does no I/O. `Internal\TurnLock` keeps the turns of different PHP processes apart. `Internal\Activation` creates actors, `Internal\Settlement` commits and rolls back.
    `Actor::state()` hands out plain objects. `Internal\ActorStates` loads and saves those of one activation, and finds changes by
    comparing the JSON of each property (`Internal\TrackedProperty`) with what was saved last.
    Whoever holds a ticket finishes it, and unwinds it in a `finally` block.
@@ -140,10 +140,11 @@ parameters through `Helpers\Internal\MetadataQuery::from()`.
 changes meaning. `docs/adr/` records decisions that are hard to reverse.
 
 `readme.md` is the landing page. The guides are in `docs/`: `getting-started.md` (a first app, for readers who do not know
-Dapr), `client.md` (what all client calls share), `building-blocks.md`, `pubsub.md`, `hosting.md` (including Symfony and Laravel),
+Dapr), `client.md` (what all client calls share), `building-blocks.md`, `pubsub.md`, `integration.md` (app handler, tokens, Symfony and Laravel),
 `actors.md`, `workflows.md`, `concurrency.md`, `testing.md`,
-`deployment.md` (including all workers) and `features.md` (everything that is supported, and what is not). Update the guide when a
-public method changes. A guide starts with what the reader can do, then shows the simplest example, then the details. Say each
+`workers.md` and `features.md` (everything that is supported, and what is not). Update the guide when a
+public method changes. The guides describe the SDK, not how to run a web server or Dapr: link to their
+docs. A guide starts with what the reader can do, then shows the simplest example, then the details. Say each
 thing once and link to it, explain a term before you use it, and leave out internals and history.
 
 `resources/boost/skills/dapr-php-sdk/SKILL.md` teaches coding agents to build apps with the SDK. It ships in the package;
@@ -183,8 +184,8 @@ A test that fails under Infection for another reason than the mutant raises the 
 - `tests/` mirrors the folders of `src/`: the tests of `Dapr\Actors` are in `tests/Actors/`, in the namespace
   `Dapr\Tests\Actors`. Tests of the client handlers are in `tests/Client/Handlers/`. A class does not need a test file of its
   own: classes behind a seam are tested through it, as `KeyLedger` through actor callbacks in `TurnScheduleTest`.
-- `DaprTests.php`: Base test class that offers HTTP mocking helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
-- Tests queue HTTP answers in a `Mocks\MockTransport`, which also keeps the requests
+- Tests queue HTTP answers in a `Mocks\MockTransport`, which also keeps the requests. `Mocks\WebServer` runs a fixture on PHP's
+  web server.
 - A long test class is split by topic (`RetryTest`, `ExternalEventTest`, ...); what several of them need is in an abstract
   `...TestCase` next to them. Classes that only one test file uses may stay in that file, above the test class.
 - Shared fixtures are in `tests/Fixtures/`, stand-ins and harnesses in `tests/Mocks/`, one class per file (PSR-4).

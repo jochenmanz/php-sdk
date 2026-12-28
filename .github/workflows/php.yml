@@ -131,5 +131,5 @@ jobs:
         run: composer install --prefer-dist --no-progress
 
       - name: Run the examples as their readmes describe
-        timeout-minutes: 8
+        timeout-minutes: 11 # one compiles a Rust app
         run: examples/run.sh

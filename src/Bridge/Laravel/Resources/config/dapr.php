@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// Published configuration reference: https://github.com/jochenmanz/php-sdk/blob/main/docs/hosting.md#laravel
+// Published configuration reference: https://github.com/jochenmanz/php-sdk/blob/main/docs/integration.md#laravel
 return [
     // Outbound client settings: `timeout` in seconds (null for no limit), `retries` for idempotent calls on missing
     // response or 503, and `log_calls` for debug request logging.

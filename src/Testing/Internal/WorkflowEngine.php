@@ -28,6 +28,8 @@ final class WorkflowEngine
         private readonly TestedWorkflows $workflows,
         private readonly WorkflowActions $actions,
         private readonly TestClock $clock,
+        private readonly int $mostTurns = self::MOST_TURNS,
+        private readonly int $mostTurnsAtOnce = self::MOST_TURNS_AT_ONCE,
     ) {}
 
     /**
@@ -48,7 +50,7 @@ final class WorkflowEngine
 
     private function runAll(): void
     {
-        for ($turns = 0; $turns < self::MOST_TURNS_AT_ONCE; $turns++) {
+        for ($turns = 0; $turns < $this->mostTurnsAtOnce; $turns++) {
             $ready = array_find(
                 $this->workflows->all,
                 static fn(TestedWorkflow $workflow): bool => $workflow->isReady(),
@@ -71,10 +73,10 @@ final class WorkflowEngine
         $time = ['timestamp' => $this->clock->timestamp()];
         $events = array_map(static fn(array $event): array => $event + $time, $workflow->inbox);
         $workflow->inbox = [];
-        if (++$workflow->turns > self::MOST_TURNS) {
+        if (++$workflow->turns > $this->mostTurns) {
             throw new LogicException(
                 "Workflow '{$workflow->name}' took "
-                . self::MOST_TURNS
+                . $this->mostTurns
                 . ' turns. Is it an endless loop? A long-running '
                 . 'workflow has to call continueAsNew() from time to time.',
             );

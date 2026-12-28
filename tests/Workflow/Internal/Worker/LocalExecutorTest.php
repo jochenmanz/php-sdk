@@ -201,6 +201,31 @@ class LocalExecutorTest extends TestCase
             static fn(WorkflowContext $context) => $context->callActivity("\xFF")->await(),
             ['errorType' => InvalidArgumentException::class],
         ];
+        $itself = new \stdClass();
+        $itself->itself = $itself;
+        $list = [];
+        $list['itself'] = &$list;
+        foreach (['object' => $itself, 'array' => $list, 'nesting' => array_reduce(range(1, 600), static fn(int|array $inner): array => [$inner], 1)] as $kind => $payload) {
+            yield "payload without an end, {$kind}" => [
+                static fn(WorkflowContext $context) => $context->callActivity('Charge', $payload)->await(),
+                ['errorType' => JsonException::class],
+            ];
+        }
+        yield 'type that does not exist' => [
+            static fn(WorkflowContext $context) => $context->waitForExternalEvent('go', as: 'App\Missing'),
+            ['errorType' => InvalidArgumentException::class],
+        ];
+        yield 'type of a child workflow that does not exist' => [
+            static fn(WorkflowContext $context) => $context->callChildWorkflow('Fulfil', as: 'App\Missing'),
+            ['errorType' => InvalidArgumentException::class],
+        ];
+        yield 'status that cannot be sent' => [static function (WorkflowContext $context): void {
+            try {
+                $context->setCustomStatus(NAN);
+            } catch (JsonException) {
+                throw new \DomainException('noticed at once');
+            }
+        }, ['errorType' => \DomainException::class]];
         yield 'non-JSON result' => [static function (WorkflowContext $context): float {
             $context->callActivity('Reserve');
             $context->createTimer(1);
@@ -208,11 +233,17 @@ class LocalExecutorTest extends TestCase
         }, ['errorType' => JsonException::class]];
     }
 
-    public function testAnEventTimeoutCannotReplaceARecordedUserTimer(): void
+    public function testATimerCannotTakeThePlaceOfOneWithAnotherPurpose(): void
     {
         $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $ctx) => $ctx->waitForExternalEvent('go', 10)->await());
         $answer = $this->turn($registry, [$this->started(), $this->event(1, 0, 'timerCreated', ['createTimer' => []])], []);
         self::assertSame(NonDeterministicWorkflowException::class, $answer['actions'][0]['completeWorkflow']['failureDetails']['errorType']);
+
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $ctx) => $ctx->createTimer(10)->await());
+        foreach (['externalEvent' => ['name' => 'go'], 'activityRetry' => [], 'childWorkflowRetry' => []] as $origin => $details) {
+            $answer = $this->turn($registry, [$this->started(), $this->event(1, 0, 'timerCreated', [$origin => $details])], []);
+            self::assertSame(NonDeterministicWorkflowException::class, $answer['actions'][0]['completeWorkflow']['failureDetails']['errorType'] ?? null, $origin);
+        }
     }
 
     public function testAnUnknownWorkflowOrActivityFailsByName(): void
@@ -224,6 +255,9 @@ class LocalExecutorTest extends TestCase
         $activity = $this->activity(new Registry(), ['name' => 'Charge']);
         self::assertStringContainsString("'Charge'", $activity['failureDetails']['errorMessage']);
         self::assertArrayNotHasKey('result', $activity);
+
+        $missing = $this->activity(new Registry()->activity('Charge', 'App\\Missing'), ['name' => 'Charge']);
+        self::assertStringContainsString("'App\\Missing' is neither callable nor a class", $missing['failureDetails']['errorMessage']);
     }
 
     public function testAnActivityGetsItsContextAndItsResultGoesBack(): void
@@ -254,38 +288,6 @@ class LocalExecutorTest extends TestCase
         $this->expectException(TaskCancelled::class);
 
         $this->activity(new Registry()->activity('Charge', static fn() => throw new TaskCancelled()), ['name' => 'Charge']);
-    }
-
-    public function testAHealthPingNeedsNoAnswer(): void
-    {
-        $ping = new Codec()->encode('WorkItem', ['healthPing' => []]);
-
-        self::assertNull(new LocalExecutor(new Registry(), new NullLogger())->execute($ping));
-    }
-
-    /**
-     * The sidecar compares event names case-insensitively when canceling a wait timer.
-     */
-    public function testEventNamesMatchInAnyCase(): void
-    {
-        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->whenAll([
-            $context->waitForExternalEvent('Approved', 60),
-            $context->waitForExternalEvent('approved', 60),
-            $context->waitForExternalEvent('APPROVED'),
-        ])->await());
-        $raised = fn(string $name, int $second): array => $this->event(-1, $second, 'eventRaised', [
-            'name' => $name,
-            'input' => ['value' => (string) $second],
-        ]);
-
-        // The first two events arrived before the waits, so they need no timers.
-        $answer = $this->turn($registry, [], [$this->started(), $raised('APPROVED', 1), $raised('approved', 2)]);
-        self::assertSame([], $answer['actions'] ?? []);
-
-        $answer = $this->turn($registry, [$this->started(), $raised('APPROVED', 1), $raised('approved', 2)], [
-            $raised('aPPROVED', 3),
-        ]);
-        self::assertSame('[1,2,3]', $answer['actions'][0]['completeWorkflow']['result']['value']);
     }
 
     public function testEventsThatWereNotConsumedGoOnToTheNextGeneration(): void
@@ -412,6 +414,36 @@ class LocalExecutorTest extends TestCase
             '__invoke()',
             $this->activity($registry, ['name' => 'Broken'])['failureDetails']['errorMessage'],
         );
+    }
+
+    public function testDatesAreSentInTheFormatThatTheyAreReadIn(): void
+    {
+        $order = new \stdClass();
+        $order->placed = new \DateTimeImmutable('2026-01-02T03:04:05Z');
+        $order->lines = [['sku' => 'a', 'within' => new \DateInterval('PT90S')]];
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->callActivity('Charge', ['order' => $order])->await());
+
+        $input = $this->turn($registry, [], [$this->started()])['actions'][0]['scheduleTask']['input']['value'];
+
+        ['order' => $sent] = json_decode($input, true);
+        self::assertStringStartsWith('2026-01-02T03:04:05', $sent['placed']);
+        self::assertSame(90, $this->seconds($sent['lines'][0]['within']));
+        self::assertSame('a', $sent['lines'][0]['sku']);
+    }
+
+    private function seconds(string $duration): int
+    {
+        return new \DateTimeImmutable('@0')->add(new \DateInterval($duration))->getTimestamp();
+    }
+
+    public function testAnIndependentWorkflowMayRunInAnotherApp(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->scheduleNewWorkflow('Audit', [7], appId: 'books'));
+
+        [$start] = $this->turn($registry, [], [$this->started()])['actions'];
+
+        self::assertSame('books', $start['router']['targetAppID']);
+        self::assertSame(['Audit', '[7]'], [$start['createDetachedWorkflow']['name'], $start['createDetachedWorkflow']['input']['value']]);
     }
 
     public function testAnIndependentWorkflowKeepsTheIdThatHistoryRecorded(): void

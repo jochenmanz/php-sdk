@@ -13,7 +13,6 @@ use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
@@ -22,15 +21,6 @@ use Dapr\Tests\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
-final class PingActor extends Actor
-{
-    #[\Override]
-    public function getType(): string
-    {
-        return 'Ping';
-    }
-}
-
 final class StoredValueState
 {
     public string $value = 'initial';
@@ -38,12 +28,6 @@ final class StoredValueState
 
 final class StatefulActor extends Actor
 {
-    #[\Override]
-    public function getType(): string
-    {
-        return 'Stateful';
-    }
-
     public function write(string $value): string
     {
         $previous = $this->state(StoredValueState::class)->value;
@@ -63,12 +47,6 @@ final class ActivatingActor extends Actor
     }
 
     #[\Override]
-    public function getType(): string
-    {
-        return 'Activating';
-    }
-
-    #[\Override]
     public function onActivation(): void
     {
         $this->handler->invoke(new ActorReference('other', 'Ping'), 'ping');
@@ -78,26 +56,8 @@ final class ActivatingActor extends Actor
 final class ActorHandlerConcurrencyTest extends TestCase
 {
     private VirtualSidecar $sidecar;
-    private ReentrancyTokenContext $tokens;
     private ActorHandler $handler;
     private ActorRuntime $runtime;
-
-    public function testEachTaskSendsTheReentrancyTokenItInherited(): void
-    {
-        $this->build(['ping' => 2]);
-        $this->tokens->setToken(['request-1']);
-        $other = new ActorReference('other', 'Ping');
-
-        Concurrent::all(
-            fn() => $this->handler->invoke($other, 'ping'),
-            fn() => Concurrent::all(fn() => $this->handler->invoke($other, 'ping')),
-        );
-
-        self::assertCount(2, $this->sidecar->headers);
-        foreach ($this->sidecar->headers as $headers) {
-            self::assertSame(['request-1'], $headers['Dapr-Reentrancy-Id']);
-        }
-    }
 
     public function testCancellationDuringActivationIsNotReportedAsNotFound(): void
     {
@@ -125,7 +85,8 @@ final class ActorHandlerConcurrencyTest extends TestCase
         self::assertInstanceOf(TaskCancelled::class, $thrown, 'Cancellation must propagate to the turn unchanged');
         $this->sidecar->requested = [];
         $later = $this->runtime->resolveActor($reference, static fn(Actor $actor): string => $actor->getId());
-        self::assertSame('a', $later, 'Actor should reactivate on the next turn');
+        self::assertSame('a', $later);
+        self::assertSame(['ping'], $this->sidecar->requested, 'Actor should reactivate on the next turn');
     }
 
     public function testATurnCancelledDuringItsCommitLeavesStateThatALaterTurnCanReadAndCommit(): void
@@ -186,11 +147,9 @@ final class ActorHandlerConcurrencyTest extends TestCase
     {
         $this->sidecar = new VirtualSidecar($latency, $failing, answers: $answers);
         Scheduler::get()->attach($this->sidecar);
-        $this->tokens = new ReentrancyTokenContext();
-        $this->handler = DaprClient::over($this->sidecar, reentrancy: $this->tokens)->actor;
+        $this->handler = DaprClient::over($this->sidecar)->actor;
         $logger = new NullLogger();
         $config = new ActorConfig([
-            'Ping' => PingActor::class,
             'Activating' => ActivatingActor::class,
             'Stateful' => StatefulActor::class,
         ]);

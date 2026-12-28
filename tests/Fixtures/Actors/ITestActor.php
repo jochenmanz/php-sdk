@@ -8,6 +8,4 @@ namespace Dapr\Tests\Fixtures\Actors;
 interface ITestActor
 {
     public function aFunction($value): array;
-
-    public function emptyFunc();
 }

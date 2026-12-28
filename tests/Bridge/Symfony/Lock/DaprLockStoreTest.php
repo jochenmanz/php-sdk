@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony\Lock;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Exceptions\ConnectionFailed;
@@ -157,6 +158,43 @@ class DaprLockStoreTest extends TestCase
         self::assertSame('test-resource', $request['resourceId']);
         self::assertStringStartsWith('test-owner:', $request['lockOwner']);
         self::assertSame(300, $request['expiryInSeconds']);
+    }
+
+    /** `Lock::getRemainingLifetime()` and `isExpired()` go by it. */
+    public function testTheKeyKnowsWhenItsLeaseEnds(): void
+    {
+        $store = new DaprLockStore($this->sidecar->handler, leaseSeconds: 60);
+        $key = new Key('resource');
+        foreach (['acquired', 'acquired again'] as $step) {
+            $key->resetLifetime();
+            $store->save($key);
+            self::assertEqualsWithDelta(60, $key->getRemainingLifetime(), 10, $step);
+        }
+        self::assertCount(1, $this->sidecar->requests('lock'));
+    }
+
+    #[TestWith([0])]
+    #[TestWith([2_147_483_648])]
+    public function testALeaseThatDaprCannotKeepIsRefused(int $seconds): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new DaprLockStore($this->sidecar->handler, leaseSeconds: $seconds);
+    }
+
+    public function testALockThatCannotBeGivenBackIsNotAcquiredAgain(): void
+    {
+        $this->sidecar->loseNextAnswer('lock');
+        $store = new DaprLockStore($this->sidecar->handler);
+        $key = new Key('resource');
+        try {
+            $store->save($key);
+            self::fail('The answer got lost');
+        } catch (SidecarUnavailable) {
+        }
+        $this->sidecar->next('unlock', ['status' => 3]);
+
+        $this->expectException(LockAcquiringException::class);
+        $store->save($key);
     }
 
     public function testDeleteThrowsOnUnlockFailure(): void

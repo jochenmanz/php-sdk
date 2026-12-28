@@ -1,16 +1,18 @@
-# Hosting the app callbacks
+# Integration
 
 The sidecar calls your app to deliver events, jobs, input bindings, actor calls and the calls of other apps. One object
 answers all of them, the **app handler** (`Dapr\AppCallback\DaprAppHandler`). In plain PHP you build it in your front
 controller; the Symfony bundle and the Laravel provider do this for you.
 
-- [Plain PHP](#plain-php), also [in a Swoole server](#in-a-swoole-server), [Symfony](#symfony), [Laravel](#laravel)
+- [Plain PHP](#plain-php), [Symfony](#symfony), [Laravel](#laravel)
 - [Handlers](#handlers): your code for each kind of callback
+- [Several PHP workers](#several-php-workers), which every app with callbacks needs
+- [Tokens](#tokens), which protect your app and its sidecar
 - [Configuration updates](#configuration-updates) as callbacks
 - [Tracing](#tracing) across apps
 - [Reference](#reference): routes and how requests are matched
 
-You can also receive events and host actors without a web server, see [Workers](deployment.md#workers).
+You can also receive events and host actors without a web server, see [Workers](workers.md).
 
 ## Plain PHP
 
@@ -42,59 +44,6 @@ server, build it once per process.
 | `logger($psr3Logger)` | Receives failures. Without it, they go to PHP's error log. |
 | `objectFactory($factory)` | Builds actors and handlers with a [container](actors.md#dependencies). |
 | `healthCheck($check)` | Decides what `GET /healthz` answers. |
-
-### In a Swoole server
-
-Build the handler once per worker process, and run it inside `Concurrent::all()`. The worker then answers other requests while a
-handler waits for the sidecar:
-
-```php
-// server.php
-require __DIR__ . '/vendor/autoload.php';
-
-use Dapr\AppCallback\DaprAppBuilder;
-use Dapr\Bridge\Swoole\HostLoop;
-use Dapr\Concurrency\Concurrent;
-use GuzzleHttp\Psr7\ServerRequest;
-use Swoole\Http\Request;
-use Swoole\Http\Response;
-
-$handler = null;
-$server = new Swoole\Http\Server('127.0.0.1', 8080);
-$server->set([
-    'worker_num' => 4,
-    'hook_flags' => 0,
-    'package_max_length' => 5 * 1024 * 1024, // more than the sidecar's --max-body-size, by default 4 MiB
-]);
-$server->on('workerStart', static function () use (&$handler): void {
-    new HostLoop()->install();
-    $handler = new DaprAppBuilder()->subscriber(OrderHandler::class)->build();
-});
-$server->on('request', static function (Request $in, Response $out) use (&$handler): void {
-    $request = new ServerRequest($in->server['request_method'], $in->server['request_uri'], $in->header, $in->getContent())
-        ->withQueryParams($in->get ?? []);
-    [$response] = Concurrent::all(static fn() => $handler->handle($request));
-
-    $out->status($response->getStatusCode());
-    foreach ($response->getHeaders() as $name => $values) {
-        $out->header($name, $values);
-    }
-    $out->end((string) $response->getBody());
-});
-$server->start();
-```
-
-```bash
-dapr run --app-id shop --app-port 8080 -- php server.php
-```
-
-- **Do not call the handler directly.** Each call to the sidecar would then stop the whole worker, and
-  [an actor that calls itself through others](actors.md#an-actor-that-calls-itself-through-others) could wait for itself.
-- **Wait only with the SDK** in your handlers and routes, for example with `Concurrent::delay()`. Swoole's own coroutine functions,
-  channels and clients crash the process as soon as requests overlap.
-- **Keep Swoole's hooks off**, as `hook_flags` does here, because they turn `sleep()`, database queries and file access into such
-  functions, which could crash PHP. While one is on, the SDK throws a `LogicException` where it would start a task or a workflow.
-  Without hooks, these calls stop the worker until they are done, so start enough workers.
 
 ## Handlers
 
@@ -143,8 +92,8 @@ logged, and Dapr treats the callback as failed. If the payload of an invoked met
 `400`.
 
 A subscription without a handler, `topic($subscription)`, is only announced to Dapr. Your fallback or framework then serves its
-path. A fallback is behind the [app token](deployment.md#tokens) like every callback, but a route of Symfony or Laravel is not.
-[Check the token there](deployment.md#routes-of-your-own) yourself.
+path. A fallback is behind the [app token](#tokens) like every callback, but a route of Symfony or Laravel is not.
+[Check the token there](#routes-of-your-own) yourself.
 
 ## Symfony
 
@@ -170,15 +119,11 @@ path. A fallback is behind the [app token](deployment.md#tokens) like every call
 3. Write a [handler with `#[Subscription]`](pubsub.md#subscribing) anywhere in `src/`. It is found by itself. Inject
    `Dapr\Client\DaprClient` and `Dapr\Actors\ActorProxy` wherever you need them.
 
-```bash
-PHP_CLI_SERVER_WORKERS=8 dapr run --app-id shop --app-port 8080 -- php -S 127.0.0.1:8080 -t public public/index.php
-```
-
 `php bin/console debug:router` lists the routes of the callbacks, whose names start with `dapr_`. The
 [Symfony example](https://github.com/jochenmanz/php-sdk/tree/main/examples/symfony) is a small app with an actor and an event
 handler.
 
-In production, keep these routes out of your firewall and set [`APP_API_TOKEN`](deployment.md#tokens), so that they accept only
+In production, keep these routes out of your firewall and set [`APP_API_TOKEN`](#tokens), so that they accept only
 calls that come through the sidecar.
 
 Everything else goes into the configuration, where every key is optional:
@@ -196,7 +141,7 @@ dapr:
     scan_interval: PT30S
     drain_timeout: PT1M
     drain_enabled: true
-    keep_active: false           # true only for one long-running process, see deployment.md
+    keep_active: false           # true only for one long-running process, see actors.md
     reminders_storage_partitions: 3
     reentrancy: { enabled: true, max_stack_depth: 8 }
   subscriptions:
@@ -254,12 +199,11 @@ dapr:
    `subscriptions`: `'subscriptions' => [App\Dapr\OrderHandler::class]`. Type-hint `Dapr\Client\DaprClient` and
    `Dapr\Actors\ActorProxy` wherever you need them.
 
-```bash
-PHP_CLI_SERVER_WORKERS=8 dapr run --app-id shop --app-port 8080 -- php artisan serve --port=8080 --no-reload
-```
+The [Laravel example](https://github.com/jochenmanz/php-sdk/tree/main/examples/laravel-rust) is a small app whose actor is called by an
+app in Rust.
 
 `php artisan route:list --name=dapr` lists the routes of the callbacks. They are outside the `web` group, so CSRF protection
-does not reject the sidecar. In production, set [`APP_API_TOKEN`](deployment.md#tokens), so that they accept only calls that
+does not reject the sidecar. In production, set [`APP_API_TOKEN`](#tokens), so that they accept only calls that
 come through the sidecar.
 
 `php artisan config:cache` stores the tokens and `DAPR_*` variables that it finds, in the `.env` file or in the environment.
@@ -288,7 +232,7 @@ return [
         'scan_interval' => 'PT30S',
         'drain_timeout' => 'PT1M',
         'drain_enabled' => true,
-        'keep_active' => false,                          // true only for one long-running process, see deployment.md
+        'keep_active' => false,                          // true only for one long-running process, see actors.md
         'reminders_storage_partitions' => 3,
         'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
     ],
@@ -398,6 +342,63 @@ framework:
 - Inside `Concurrent::all()`, a `Key` that one task is still acquiring cannot be used by another: `save()` throws a
   `LockAcquiringException`, and `delete()` a `LockReleasingException`.
 
+## Several PHP workers
+
+While your app waits for the sidecar, the sidecar may call your app, for example when you call an actor that the same app hosts. If every
+PHP worker of the server waits like this, none is left to answer, and all requests time out. So have more workers than requests and
+callbacks that can wait at the same time.
+
+Dapr's `--app-max-concurrency` limits how many callbacks it sends at once. Callbacks that wait for others count too, so a low limit can
+block the app for good. Stay well above the number of nested calls, or leave it unlimited, which is the default.
+
+## Tokens
+
+Two tokens protect the way between the app and its sidecar. Set both in production, with the same values for the sidecar
+([Dapr's guide](https://docs.dapr.io/operations/security/app-api-token/)).
+
+| Variable | Protects | Set it for |
+| --- | --- | --- |
+| `APP_API_TOKEN` | your app: a callback without this token gets a `401`. Without the variable, **anybody who reaches the port can call your handlers**. | the app and the sidecar |
+| `DAPR_API_TOKEN` | the sidecar: it only accepts calls with this token, which the client sends for you. | the app and the sidecar |
+
+Only `GET /healthz` works without a token, because health probes send none.
+
+If a callback arrives with a token but the app has none, the SDK logs an error. Some servers do not pass the variables of their
+environment on to PHP, so set it in their configuration.
+
+The sidecar adds the app token to everything that it passes on, also to calls from other apps through service invocation. If not
+every app in the namespace may call yours, restrict them with
+[Dapr's access control](https://docs.dapr.io/operations/configuration/invoke-allowlist/).
+
+### Routes of your own
+
+The SDK checks the token for the callbacks that it serves, and for the fallback of the app handler. If Dapr calls an ordinary route
+of your Symfony or Laravel app, for example for a subscription without a handler, check it there:
+
+```php
+use Symfony\Component\HttpFoundation\Request; // Laravel's request extends it
+
+final readonly class AppTokenCheck
+{
+    public function __construct(
+        #[\SensitiveParameter]
+        private string $token,
+    ) {
+        if ($token === '') {
+            throw new \LogicException('APP_API_TOKEN is not set.');
+        }
+    }
+
+    public function accepts(Request $request): bool
+    {
+        return hash_equals($this->token, (string) $request->headers->get('dapr-api-token'));
+    }
+}
+```
+
+In Symfony, pass it `'%env(APP_API_TOKEN)%'`, and in Laravel `getenv('APP_API_TOKEN') ?: config('dapr.environment.APP_API_TOKEN', '')`.
+Answer with a `401` if it returns `false`. A [handler](#handlers) needs none of this.
+
 ## Configuration updates
 
 An app with a web server can receive changes of the [configuration](building-blocks.md#configuration) as callbacks. In most
@@ -416,7 +417,7 @@ $client->configuration->unsubscribe($subscription->storeName, $subscription->id)
 The sidecar then sends each change to `POST /configuration/{store}/{key}`, which needs an `--app-port`. A
 `Dapr\AppCallback\ConfigurationReceiver` answers this request.
 
-It checks the [token](deployment.md#tokens) itself. In plain PHP, make it the fallback of the app handler:
+It checks the [token](#tokens) itself. In plain PHP, make it the fallback of the app handler:
 
 ```php
 use Dapr\AppCallback\ConfigurationReceiver;
@@ -505,7 +506,7 @@ Dapr can record how a request travels through your apps
 ([its guide](https://docs.dapr.io/operations/observability/tracing/) shows how to turn this on). The SDK needs no setting: what a
 callback or an activity calls through the client belongs to the same trace as the request, event or workflow that started it.
 Services, topics and stores then appear in one picture. The same goes for your other controllers on servers that fill `$_SERVER`
-for every request, such as php-fpm and FrankenPHP.
+for every request.
 
 ### See where your app spends the time
 

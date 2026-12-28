@@ -10,6 +10,8 @@ use Symfony\Component\Process\Process;
 
 class LaravelRouteCacheTest extends TestCase
 {
+    use \Dapr\Tests\Mocks\CleanDaprEnvironment;
+
     private const string EVENT = '{"specversion":"1.0","id":"e1","source":"test","type":"t","datacontenttype":"application/json","data":{"sku":"a-1"}}';
 
     private static string $app;
@@ -60,21 +62,21 @@ class LaravelRouteCacheTest extends TestCase
             'file' => ['method' => 'GET', 'uri' => '/dapr/config', 'token' => 'from-file'],
             'environment' => ['method' => 'GET', 'uri' => '/dapr/config', 'token' => 'from-environment'],
         ]);
-        $statuses = fn(array $environment = []): array => array_column(
-            json_decode($this->php(['serve.php'], $requests, $environment), true, flags: JSON_THROW_ON_ERROR)['responses'],
-            'status',
-        );
-        try {
-            self::assertSame([401, 200, 401], $statuses());
-            $this->php(['artisan', 'config:cache']);
-            self::assertSame([401, 200, 401], $statuses());
-            self::assertSame([401, 401, 200], $statuses(['APP_API_TOKEN' => 'from-environment']));
+        $serve = function (array $environment = []) use ($requests): array {
+            $answer = json_decode($this->php(['serve.php'], $requests, $environment), true, flags: JSON_THROW_ON_ERROR);
 
-            $endpoint = fn(array $environment = []): string => json_decode($this->php(['serve.php'], '[]', $environment), true)['sidecar'];
-            self::assertSame('http://from-file:1', $endpoint());
-            self::assertSame('http://localhost:4321', $endpoint(['DAPR_HTTP_PORT' => '4321']));
+            return [array_column($answer['responses'], 'status'), $answer['sidecar']];
+        };
+        try {
+            self::assertSame([[401, 200, 401], 'http://from-file:1'], $serve());
+            $this->php(['artisan', 'config:cache']);
+            self::assertSame([[401, 200, 401], 'http://from-file:1'], $serve());
+            self::assertSame(
+                [[401, 401, 200], 'http://localhost:4321'],
+                $serve(['APP_API_TOKEN' => 'from-environment', 'DAPR_HTTP_PORT' => '4321']),
+            );
         } finally {
-            $this->php(['artisan', 'config:clear']);
+            @unlink(self::$app . '/bootstrap/cache/config.php');
             unlink($env);
         }
     }

@@ -68,22 +68,22 @@ See [Typed values](docs/client.md#typed-values).
 - The serializers and deserializers of 1.x, their configuration, `#[ArrayOf]`, `#[AsClass]`, `#[AlwaysObject]` and
   `Dapr\Formats`.
 
-### Hosting
+### Integration
 
-See [Hosting the app callbacks](docs/hosting.md) and [Deployment](docs/deployment.md).
+See [Integration](docs/integration.md) and [Workers](docs/workers.md).
 
 **New**
 
 - `DaprAppBuilder` builds a PSR-15 handler for all calls from the sidecar: actors, events, input bindings, jobs, invoked
   methods and health checks. It works in plain PHP and with every framework that supports PSR-7.
 - A Symfony bundle and a Laravel service provider that are configured in one file.
-- Both have commands that run the [workers](docs/deployment.md#workers), and end them at a time or memory limit if you set one.
+- Both have commands that run the [workers](docs/workers.md), and end them at a time or memory limit if you set one.
 - For Symfony, also a transport for Messenger, a store for Lock and a pool for Cache.
 - Adapters for php-di and any PSR-11 container.
 - `dataAs()` on events, jobs, bindings and invoked methods reads the payload into your class.
 - What an app calls through the client belongs to the trace of the request, event or workflow that started it, or to the active span
   of OpenTelemetry. In an app that has OpenTelemetry switched on, every callback, activity and call also gets a span of its own. See
-  [Tracing](docs/hosting.md#tracing).
+  [Tracing](docs/integration.md#tracing).
 - Static analysis reports closures and actor classes of the wrong type.
 
 **Changed**
@@ -132,7 +132,8 @@ See [Actors](docs/actors.md).
 - A reminder can say what Dapr does when it fails, with `failurePolicy`.
 - `ActorWorker` hosts actors in a process without a web server.
 - `ActorConfig(keepActive: true)` keeps actors in memory if one long-running process serves the app.
-- A busy actor answers `503` to a call that does not belong to the running one, so two calls cannot mix.
+- A busy actor answers `503` to a call that does not belong to the running one, so two calls cannot mix, whichever PHP process
+  they reach. This needs a [writable folder for temporary files](docs/actors.md#busy-actors).
 - If a nested call of an actor fails and undoes the changes of the outer one, the outer call reports an error unless it learned of
   the failure. See [An actor that calls itself through others](docs/actors.md#an-actor-that-calls-itself-through-others).
 
@@ -161,6 +162,7 @@ See [Pub/sub](docs/pubsub.md).
 **New**
 
 - `publishBulk()` sends several events in one call and reports which of them failed.
+- A `CloudEvent` can have attributes of your own, `extensions`, and a `dataSchema`.
 - Subscriptions support routing rules, dead-letter topics, bulk delivery and metadata.
 - `#[Subscription]` on a handler class declares its topics.
 - `TopicWorker` receives events in a process without a web server.

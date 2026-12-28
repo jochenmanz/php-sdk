@@ -17,4 +17,4 @@ curl -X POST localhost:3500/v1.0/actors/Counter/a/method/increment
 curl localhost:8080/ # a route of the app itself
 ```
 
-The first terminal prints the event and the job. See [Hosting the app callbacks](../../docs/hosting.md).
+The first terminal prints the event and the job. See [Integration](../../docs/integration.md).

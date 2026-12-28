@@ -162,17 +162,36 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
         self::assertSame(['b'], $this->read);
     }
 
+    public function testTheTextOfTheEventsCountsTowardsTheMemory(): void
+    {
+        $server = $this->historyServer();
+        $cache = new HistoryCache(new Channel($server->client), limit: 5_000);
+        $this->stored = ['a' => self::started()];
+        $large = [['eventId' => 1, 'taskScheduled' => ['name' => 'Report', 'taskExecutionId' => '', 'input' => ['value' => str_repeat('x', 10_000)]]]];
+        Concurrent::all(static function () use ($cache, $large): void {
+            $cache->complete(['instanceId' => 'a', 'pastEvents' => []]);
+            $cache->complete(['instanceId' => 'b', 'pastEvents' => $large]);
+            $cache->complete(['instanceId' => 'a', 'pastEvents' => [], 'cachedHistory' => ['eventCount' => 0]]);
+        });
+
+        self::assertSame(['a'], $this->read, 'There was no room for both');
+    }
+
     public function testAnIncompleteHistoryEndsTheConnection(): void
     {
         $this->stored = ['a' => self::started()];
         $server = $this->historyServer();
-        $this->expectException(DispatchFailure::class);
         $cache = new HistoryCache(new Channel($server->client));
-        Concurrent::all(static fn(): PastEvents => $cache->complete([
-            'instanceId' => 'a',
-            'pastEvents' => [],
-            'cachedHistory' => ['eventCount' => 3],
-        ]));
+        try {
+            Concurrent::all(static fn(): PastEvents => $cache->complete([
+                'instanceId' => 'a',
+                'pastEvents' => [],
+                'cachedHistory' => ['eventCount' => 3],
+            ]));
+            self::fail('The workflow would run with a part of its history');
+        } catch (DispatchFailure $failure) {
+            self::assertFalse($failure->permanent, 'The next connection may get it');
+        }
     }
 
     private function historyServer(): GrpcServer

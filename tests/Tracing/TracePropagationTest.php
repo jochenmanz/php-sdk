@@ -26,6 +26,7 @@ use OpenTelemetry\API\Trace\SpanContext;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\TraceFlags;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -179,6 +180,23 @@ class TracePropagationTest extends TestCase
     private static function span(string $byte): SpanInterface
     {
         return Span::wrap(SpanContext::create(str_repeat($byte, 16), str_repeat($byte, 8), TraceFlags::SAMPLED));
+    }
+
+    /** Anybody may have sent it, and it goes into the headers of our own calls. */
+    #[TestWith(["vendor=1\r\nx-role: admin"])]
+    #[TestWith(["x: y\r\nvendor=1"])]
+    #[TestWith(["vendor=1\n"])]
+    public function testAMalformedTraceStateIsLeftOut(string $state): void
+    {
+        $_SERVER['HTTP_TRACEPARENT'] = self::PARENT;
+        $_SERVER['HTTP_TRACESTATE'] = $state;
+        try {
+            $this->publish();
+        } finally {
+            unset($_SERVER['HTTP_TRACEPARENT'], $_SERVER['HTTP_TRACESTATE']);
+        }
+
+        self::assertSame([['traceparent' => self::PARENT]], $this->sentTraces());
     }
 
     public function testAMalformedTraceIsNotPassedOn(): void

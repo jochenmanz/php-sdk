@@ -109,6 +109,18 @@ final class StateManagerTest extends TestCase
         ], $this->saved());
     }
 
+    public function testAnEventualFirstWriteStaysOneWithAnEtag(): void
+    {
+        $this->sidecar->append($this->loaded('7'), new Response(204));
+        $cart = new StoredCart();
+        $this->manager->loadObject($cart);
+
+        $this->manager->saveObject($cart, consistency: Consistency::EventualFirstWrite);
+
+        self::assertSame(['consistency' => 'eventual', 'concurrency' => 'first-write'], $this->saved()[0]['options']);
+        self::assertSame('7', $this->saved()[0]['etag']);
+    }
+
     public function testAnObjectWithoutAStoreIsRefused(): void
     {
         $this->expectException(LogicException::class);

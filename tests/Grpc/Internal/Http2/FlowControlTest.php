@@ -81,6 +81,40 @@ final class FlowControlTest extends ConnectionTestCase
         self::assertArrayHasKey(1, $server->finished);
     }
 
+    public function testMessagesThatWaitForTheWindowArriveInOrderAndNoneTooEarly(): void
+    {
+        [$client, $socket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: self::fail();
+        stream_set_blocking($socket, false);
+        $connection = new Connection($client, new Endpoint('sidecar', 50001));
+        fwrite($socket, Frame::encode(Frame::SETTINGS, 0, 0, pack('nN', 4, 7)));
+        $connection->tick();
+        $call = $connection->call('/Service/Upload', []);
+        $call->send('first');
+        $call->send('second');
+        $call->finish();
+        $bytes = '';
+        $sent = [];
+        $read = static function () use ($connection, $socket, &$bytes, &$sent): void {
+            $connection->tick();
+            $bytes .= (string) stream_get_contents($socket);
+            $bytes = str_starts_with($bytes, 'PRI ') ? substr($bytes, 24) : $bytes;
+            $offset = 0;
+            while (($frame = Frame::read($bytes, $offset)) !== null) {
+                $frame->type === Frame::DATA && $sent[] = $frame->payload;
+            }
+            $bytes = substr($bytes, $offset);
+        };
+
+        $read();
+        self::assertSame(7, strlen(implode($sent)));
+        fwrite($socket, Frame::encode(Frame::WINDOW_UPDATE, 0, 1, pack('N', 3)));
+        $read();
+        self::assertSame(10, strlen(implode($sent)));
+        fwrite($socket, Frame::encode(Frame::WINDOW_UPDATE, 0, 1, pack('N', 100)));
+        $read();
+        self::assertSame("\x00\x00\x00\x00\x05first\x00\x00\x00\x00\x06second", implode($sent));
+    }
+
     public function testLargeMessagesThatNobodyReadsDoNotPileUpInMemory(): void
     {
         $server = new GrpcServer();

@@ -6,6 +6,7 @@ namespace Dapr\Tests\Grpc\Internal\Http2;
 
 use Closure;
 use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Grpc\Internal\Http2\Connection;
 use Dapr\Grpc\Internal\Http2\Frame;
 use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Dapr\Grpc\Internal\MalformedMessage;
@@ -14,6 +15,20 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 final class SettingsTest extends ConnectionTestCase
 {
+    public function testTheServerIsToldWhatTheClientAccepts(): void
+    {
+        $server = new GrpcServer();
+        $this->settle();
+
+        [$settings, $window] = $server->control;
+        $values = unpack('n1name/N1value/n1name2/N1value2/n1name3/N1value3', $settings->payload) ?: [];
+        self::assertSame(Frame::SETTINGS, $settings->type);
+        self::assertSame([1, 0], [$values['name'], $values['value']], 'no memory for compressed headers');
+        self::assertSame([2, 0], [$values['name2'], $values['value2']], 'no calls from the server');
+        self::assertSame([4, Connection::STREAM_WINDOW], [$values['name3'], $values['value3']]);
+        self::assertSame(Frame::WINDOW_UPDATE, $window->type, 'All calls together may bring more than the 64 KiB of the standard');
+    }
+
     public function testPingsAndSettingsAreAnswered(): void
     {
         $server = new GrpcServer();

@@ -79,6 +79,7 @@ class CodecTest extends TestCase
         yield 'repeated strings' => [['texts' => ['a', '']], '5a01615a00'];
         yield 'repeated nested messages' => [['children' => [[...self::EMPTY, 'number' => 1], self::EMPTY]], '620218016200'];
         yield 'string-keyed map' => [['names' => ['a' => 'b']], '6a060a0161120162'];
+        yield 'text that PHP turns into an integer as a key' => [['names' => ['7' => 'b']], '6a060a0137120162'];
     }
 
     public function testFieldsMayComeInAnyOrderAndUnknownOnesAreSkipped(): void
@@ -93,6 +94,7 @@ class CodecTest extends TestCase
         // A map entry may leave out its key and its value
         self::assertSame(['' => ''], $codec->decode('All', "\x6A\x00")['names']);
         self::assertEquals([0 => self::EMPTY], $codec->decode('All', "\x72\x00")['byNumber']);
+        self::assertSame(['a' => 'b'], $codec->decode('All', "\x6A\x08\x18\x01\x0A\x01a\x12\x01b")['names'], 'with an unknown field first');
     }
 
     #[DataProvider('malformed')]
@@ -114,6 +116,8 @@ class CodecTest extends TestCase
         yield 'unterminated varint' => ["\x18" . str_repeat("\xFF", 11)];
         yield 'overflowing length' => ["\x0A" . str_repeat("\xFF", 9) . "\x01"];
         yield 'nested message truncated inside a field' => ["\x4A\x02\x18\x80\x01"];
+        yield 'truncated fixed number' => ["\x39\x01"];
+        yield 'truncated packed list' => ["\x52\x01\x80\x01"];
         yield 'truncated map entry' => ["\x6A\x03\x0A\x05a"];
     }
 
@@ -121,6 +125,10 @@ class CodecTest extends TestCase
     public function testNestingIsLimited(): void
     {
         self::assertSame(str_repeat('[', 500) . '[]' . str_repeat(']', 500), json_encode(self::nestedLists(500), depth: 600));
+
+        $many = array_fill(0, 2_000, [...self::EMPTY, 'number' => 1]);
+        $codec = new Codec(self::MESSAGES);
+        self::assertCount(2_000, $codec->decode('All', $codec->encode('All', ['children' => $many]))['children'], 'Neighbours are not nested');
 
         $this->expectException(MalformedMessage::class);
         self::nestedLists(20_000);

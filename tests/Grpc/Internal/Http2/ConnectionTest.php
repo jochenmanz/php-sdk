@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Grpc\Internal\Http2;
 
+use Dapr\Tests\Mocks\GrpcListener;
 use Closure;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
@@ -182,8 +183,12 @@ final class ConnectionTest extends ConnectionTestCase
     {
         yield '400 bad request' => ['400', GrpcStatus::INTERNAL];
         yield '401 missing token' => ['401', GrpcStatus::UNAUTHENTICATED];
+        yield '403 not for this app' => ['403', GrpcStatus::PERMISSION_DENIED];
         yield '404 unknown path' => ['404', GrpcStatus::UNIMPLEMENTED];
+        yield '429 too many requests' => ['429', GrpcStatus::UNAVAILABLE];
+        yield '502 bad gateway' => ['502', GrpcStatus::UNAVAILABLE];
         yield '503 unavailable' => ['503', GrpcStatus::UNAVAILABLE];
+        yield '504 gateway timeout' => ['504', GrpcStatus::UNAVAILABLE];
     }
 
     public function testACallThatTakesTooLongIsGivenUp(): void
@@ -282,6 +287,38 @@ final class ConnectionTest extends ConnectionTestCase
         $peer = stream_socket_accept($socket, 1);
         self::assertIsResource($peer);
         self::assertStringEndsWith('confirmed', (string) stream_get_contents($peer));
+    }
+
+    /** The relay of a worker writes its own frames between those of the worker. */
+    public function testALargeMessageAndTheAnswersToPingsDoNotMixInTheRelay(): void
+    {
+        $message = random_bytes(600_000);
+        $listener = new GrpcListener(onMessage: static function (GrpcServer $server, int $stream, string $path, string $bytes): void {
+            $server->respond($stream, $bytes);
+            $server->end($stream);
+        });
+        $connection = Connection::openRelayed(new Endpoint('127.0.0.1', $listener->port), 5.0);
+
+        [$answer] = Concurrent::all(
+            static fn(): string => new Channel($connection)->send('/Service/Echo', $message),
+            static function () use ($listener): void {
+                while ($listener->connections === []) {
+                    Concurrent::delay(0.001);
+                }
+                $listener->connections[0]->write(Frame::SETTINGS, 0, 0, pack('nN', 4, 8 << 20));
+                $listener->connections[0]->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', 8 << 20));
+                for ($ping = 0; $ping < 50; $ping++) {
+                    $listener->connections[0]->write(Frame::PING, 0, 0, sprintf('%08d', $ping));
+                    Concurrent::delay(0.001);
+                }
+            },
+        );
+        $this->settle();
+
+        self::assertTrue($answer === $message);
+        $answers = array_filter($listener->connections[0]->control, static fn(Frame $frame): bool => $frame->type === Frame::PING);
+        self::assertSame(array_map(static fn(int $ping): string => sprintf('%08d', $ping), range(0, 49)), array_column($answers, 'payload'));
+        $connection->close();
     }
 
     #[TestWith([false], 'direct')]

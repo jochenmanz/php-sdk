@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the examples as their readmes describe and checks the results. Without arguments it runs all of them:
-#   examples/run.sh [quickstart] [frameworkless] [symfony] [pubsub] [actor] [workflow] [configuration] [secrets] [tracing]
-# Needs `dapr init`, `composer install`, and the ports 3500 to 3531, 5002, 8080 and 50001, and Zipkin on 9411, which `dapr init` starts.
+#   examples/run.sh [quickstart] [frameworkless] [symfony] [laravel-rust] [pubsub] [actor] [workflow] [configuration] [secrets] [tracing]
+# Needs `dapr init`, `composer install`, Rust for `laravel-rust`, and the ports 3500 to 3531, 5002, 8080 and 50001, and Zipkin on 9411, which `dapr init` starts.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -25,7 +25,7 @@ stop() {
     # shellcheck disable=SC2086 # an option and its value
     dapr stop $app > /dev/null 2>&1 || true
     wait || true
-    pkill -f 'php -S 127.0.0.1:(8080|5002)' || true
+    pkill -f 'php[0-9.]* -S 127.0.0.1:(8080|5002)' || true
     app=''
 }
 
@@ -82,6 +82,18 @@ symfony() {
     eventually answers '^\[\]$' localhost:8080/cart/ada
 }
 
+laravel-rust() {
+    composer install --no-interaction --no-progress --quiet --working-dir examples/laravel-rust/laravel
+    cargo build --quiet --locked --manifest-path examples/laravel-rust/gateway/Cargo.toml
+    cd examples/laravel-rust/laravel
+    start laravel --app-port 8080 -- php artisan serve --port=8080 --no-reload
+    cd ../../..
+    eventually answers '"readings":' localhost:8080/sensors/kitchen
+    dapr run "${second_ports[@]}" --app-id gateway -- \
+        cargo run --quiet --locked --manifest-path examples/laravel-rust/gateway/Cargo.toml
+    eventually answers '"highest":23' localhost:8080/sensors/kitchen
+}
+
 pubsub() {
     start subscriber --app-port 5002 -- php -S 127.0.0.1:5002 examples/pubsub/subscriber.php
     receives_orders
@@ -135,7 +147,7 @@ tracing() {
     eventually answers 'dapr/pubsub/pubsub/orders' 'localhost:9411/api/v2/traces?serviceName=shop-app&limit=100'
 }
 
-(( $# > 0 )) || set -- quickstart frameworkless symfony pubsub actor workflow configuration secrets tracing
+(( $# > 0 )) || set -- quickstart frameworkless symfony laravel-rust pubsub actor workflow configuration secrets tracing
 for example in "$@"; do
     echo "== $example"
     "$example"

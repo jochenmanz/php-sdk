@@ -199,6 +199,9 @@ dapr:
    `subscriptions`: `'subscriptions' => [App\Dapr\OrderHandler::class]`. Type-hint `Dapr\Client\DaprClient` and
    `Dapr\Actors\ActorProxy` wherever you need them.
 
+The [Laravel example](https://github.com/jochenmanz/php-sdk/tree/main/examples/laravel-rust) is a small app whose actor is called by an
+app in Rust.
+
 `php artisan route:list --name=dapr` lists the routes of the callbacks. They are outside the `web` group, so CSRF protection
 does not reject the sidecar. In production, set [`APP_API_TOKEN`](#tokens), so that they accept only calls that
 come through the sidecar.

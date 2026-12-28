@@ -12,6 +12,7 @@ use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\SidecarConfig;
 use Dapr\PubSub\Subscription;
 use Dapr\PubSub\TopicWorker;
+use Dapr\Tests\Mocks\HelperProcess;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowWorker;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -61,15 +62,14 @@ final class BlockingWorkTest extends TestCase
     /** Nobody could tell otherwise why Dapr repeats an activity without end. */
     public function testAWorkerThatMustNotBlockForLongSaysSoAndWorks(): void
     {
-        $worker = proc_open(
+        $worker = HelperProcess::start(
             [PHP_BINARY, '-d', 'disable_functions=proc_open', '-d', 'error_log=', '-d', 'log_errors=1', '-r', self::WITHOUT_SECOND_PROCESS, dirname(__DIR__, 2) . '/vendor/autoload.php'],
-            [['null'], ['pipe', 'w'], ['pipe', 'w']],
-            $pipes,
+            hasOutput: true,
+            hasErrors: true,
         );
-        self::assertIsResource($worker);
-        $output = stream_get_contents($pipes[1]);
-        $log = (string) stream_get_contents($pipes[2]);
-        proc_close($worker);
+        $output = stream_get_contents($worker->output);
+        $log = (string) stream_get_contents($worker->errors);
+        $worker->wait();
 
         self::assertSame('charged', $output, $log);
         self::assertStringContainsString('proc_open()', $log);
@@ -110,9 +110,8 @@ final class BlockingWorkTest extends TestCase
     #[DataProvider('workers')]
     public function testWorkThatBlocksForLongRunsOnceAndItsResultArrives(Closure $create, string $result): void
     {
-        $sidecar = proc_open([PHP_BINARY, __DIR__ . '/../Fixtures/pinging-sidecar.php'], [['null'], ['pipe', 'w']], $pipes);
-        self::assertIsResource($sidecar);
-        $port = (int) fgets($pipes[1]);
+        $sidecar = HelperProcess::start([PHP_BINARY, __DIR__ . '/../Fixtures/pinging-sidecar.php'], hasOutput: true);
+        $port = (int) fgets($sidecar->output);
         $charged = 0;
         $worker = null;
         $worker = $create(static function () use (&$charged, &$worker): string {
@@ -125,8 +124,8 @@ final class BlockingWorkTest extends TestCase
 
         $worker->run();
 
-        self::assertStringContainsString($result, (string) stream_get_contents($pipes[1]));
+        self::assertStringContainsString($result, (string) stream_get_contents($sidecar->output));
         self::assertSame(1, $charged);
-        proc_close($sidecar);
+        $sidecar->wait();
     }
 }

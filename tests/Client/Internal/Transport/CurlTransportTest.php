@@ -16,6 +16,7 @@ use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tests\Mocks\CleanDaprEnvironment;
 use Dapr\Tests\Mocks\FixtureServer;
+use Dapr\Tests\Mocks\HelperProcess;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\NoSeekStream;
@@ -441,16 +442,15 @@ final class CurlTransportTest extends TestCase
     public function testAFailureAfterARetryRemembersTheFirstAttempt(bool $isStreamed): void
     {
         $once = '$s = stream_socket_server("tcp://127.0.0.1:0"); echo stream_socket_get_name($s, false), "\n"; $c = stream_socket_accept($s); fread($c, 9);';
-        $sidecar = proc_open([PHP_BINARY, '-r', $once], [['null'], ['pipe', 'w']], $pipes);
-        self::assertIsResource($sidecar);
-        $transport = new CurlTransport(new SidecarConfig('http://' . trim((string) fgets($pipes[1]))), retries: 1);
+        $sidecar = HelperProcess::start([PHP_BINARY, '-r', $once], hasOutput: true);
+        $transport = new CurlTransport(new SidecarConfig('http://' . trim((string) fgets($sidecar->output))), retries: 1);
         try {
             $transport->request('GET', '/v1.0/state/s/k', ['stream' => $isStreamed])->wait();
             self::fail('Nobody answers');
         } catch (SidecarUnavailable $failure) {
             self::assertNotInstanceOf(ConnectionFailed::class, $failure);
         } finally {
-            proc_close($sidecar);
+            $sidecar->wait();
         }
     }
 

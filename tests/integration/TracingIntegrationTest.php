@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\DaprClient;
+use Dapr\Tests\Mocks\HelperProcess;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 
@@ -20,17 +21,15 @@ class TracingIntegrationTest extends TestCase
         $client->sidecar->awaitStarted(maxAttempts: 30);
         $topic = 'traced-' . bin2hex(random_bytes(4));
         $seen = (string) tempnam(sys_get_temp_dir(), 'traced');
-        $worker = proc_open(
+        $worker = HelperProcess::start(
             [PHP_BINARY, __DIR__ . '/topic-worker.php', $topic],
-            [1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']],
-            $pipes,
-            env_vars: ['SEEN' => $seen] + getenv(),
+            hasErrors: true,
+            environment: ['SEEN' => $seen],
         );
-        self::assertIsResource($worker);
         try {
             // The worker reports both of its subscriptions once the sidecar has accepted them
-            fgets($pipes[2]);
-            fgets($pipes[2]);
+            fgets($worker->errors);
+            fgets($worker->errors);
             $trace = bin2hex(random_bytes(16));
             $app = new DaprAppBuilder()
                 ->daprClient($client)
@@ -43,8 +42,7 @@ class TracingIntegrationTest extends TestCase
             }
             self::assertSame(["{$topic} {\"trace\":\"{$trace}\"}"], $lines);
         } finally {
-            proc_terminate($worker);
-            proc_close($worker);
+            $worker->stop();
             unlink($seen);
         }
     }

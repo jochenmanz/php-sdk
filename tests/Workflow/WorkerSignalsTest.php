@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Workflow;
 
+use Dapr\Tests\Mocks\HelperProcess;
 use Dapr\Workflow\Registry;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 
@@ -50,23 +51,15 @@ final class WorkerSignalsTest extends WorkflowWorkerTestCase
         // Each process waits for real signals, so they all run at once.
         $running = [];
         foreach (array_keys($cases) as $case) {
-            $process = proc_open(
-                ['timeout', '-s', 'KILL', '10', PHP_BINARY, __DIR__ . '/../Fixtures/signalled-worker.php', $case],
-                [1 => ['pipe', 'w']],
-                $pipes,
-            );
-            self::assertIsResource($process);
-            $running[$case] = [$process, $pipes[1]];
+            $running[$case] = HelperProcess::start([PHP_BINARY, __DIR__ . '/../Fixtures/signalled-worker.php', $case], hasOutput: true, limit: 10.0);
         }
 
         $ended = [];
-        foreach ($running as $case => [$process, $pipe]) {
-            $ended[$case] = [stream_get_contents($pipe), proc_close($process)];
+        foreach ($running as $case => $process) {
+            $ended[$case] = [stream_get_contents($process->output), $process->wait()];
         }
         foreach ($cases as $case => $output) {
-            self::assertSame($output, $ended[$case][0], $case);
-            // `timeout` ends the way its child did, which PHP reports as the plain signal number or as the shell's status
-            self::assertContains($ended[$case][1], [SIGTERM, 128 + SIGTERM], $case);
+            self::assertSame([$output, 128 + SIGTERM], $ended[$case], $case);
         }
     }
 }

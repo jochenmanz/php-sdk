@@ -15,6 +15,7 @@ use Dapr\Client\DaprClient;
 use Dapr\Client\SidecarConfig;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
+use Dapr\Tests\Mocks\HelperProcess;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
@@ -159,11 +160,11 @@ final class TurnLockTest extends TestCase
         $stuck = $this->start('hang');
         $app = $this->process(sidecar: 'http://127.0.0.1:9');
         try {
-            self::assertSame("running\n", fgets($stuck[1]));
+            self::assertSame("running\n", fgets($stuck->output));
             self::assertStringStartsWith('503 ', self::rest($app));
         } finally {
-            proc_terminate($stuck[0], 9);
-            proc_close($stuck[0]);
+            $stuck->signal(9);
+            $stuck->wait();
         }
 
         self::assertSame('200 null', self::rest($app));
@@ -192,11 +193,11 @@ final class TurnLockTest extends TestCase
 
     public function testManyProcessesNeverMeetInOneActor(): void
     {
-        $processes = array_map(fn(): array => $this->start('meet', '1.5'), range(1, 4));
+        $processes = array_map(fn(): HelperProcess => $this->start('meet', '1.5'), range(1, 4));
         $printed = [];
-        foreach ($processes as [$process, $output]) {
-            $printed = [...$printed, ...explode("\n", trim((string) stream_get_contents($output)))];
-            proc_close($process);
+        foreach ($processes as $process) {
+            $printed = [...$printed, ...explode("\n", trim((string) stream_get_contents($process->output)))];
+            $process->wait();
         }
         $counts = array_count_values($printed);
 
@@ -323,10 +324,10 @@ final class TurnLockTest extends TestCase
         $above = "{$this->temporary}/shared";
         mkdir($above);
         chmod($above, 0o777);
-        [$process, $output] = $this->start('meet', temporary: $above);
+        $process = $this->start('meet', temporary: $above);
 
-        self::assertSame("200\n", stream_get_contents($output));
-        proc_close($process);
+        self::assertSame("200\n", stream_get_contents($process->output));
+        $process->wait();
     }
 
     /** @return iterable<string, array{Closure(string): void}> */
@@ -362,22 +363,14 @@ final class TurnLockTest extends TestCase
         return (glob("{$this->temporary}/dapr-actor-locks-*") ?: [''])[0];
     }
 
-    /**
-     * Starts an app in a process of its own.
-     *
-     * @return array{resource, resource} the process and its output
-     */
-    private function start(string $method, string $seconds = '0', ?string $temporary = null): array
+    /** Starts an app in a process of its own. */
+    private function start(string $method, string $seconds = '0', ?string $temporary = null): HelperProcess
     {
-        $process = proc_open(
+        return HelperProcess::start(
             [PHP_BINARY, __DIR__ . '/../Fixtures/locked-actor.php', $method, $seconds],
-            [['null'], ['pipe', 'w'], ['null']],
-            $pipes,
-            env_vars: ['TMPDIR' => $temporary ?? $this->temporary] + getenv(),
+            hasOutput: true,
+            environment: ['TMPDIR' => $temporary ?? $this->temporary],
         );
-        self::assertIsResource($process);
-
-        return [$process, $pipes[1]];
     }
 
     private function process(bool $isReentrant = false, bool $keepActive = false, ?string $sidecar = null): DaprAppHandler

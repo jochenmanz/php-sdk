@@ -11,6 +11,7 @@ use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Tests\Mocks\HelperProcess;
 use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Tests\Mocks\WebServer;
 use Dapr\Worker\Internal\AppTransport;
@@ -122,12 +123,11 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
     public function testAnEndlessWorkflowEndsItsProcessWithAnExplanation(): void
     {
         // Both loops need a second of CPU time, so they run at once.
-        $worker = proc_open(
+        $worker = HelperProcess::start(
             [PHP_BINARY, ...self::SETTINGS, __DIR__ . '/../Fixtures/endless-workflow.php'],
-            [['null'], ['pipe', 'w'], ['pipe', 'w']],
-            $pipes,
+            hasOutput: true,
+            hasErrors: true,
         );
-        self::assertIsResource($worker);
         $log = $this->withApp(function (SidecarTransport $app): void {
             $executor = new HttpExecutor($app, 'secret', new NullLogger(), firstDelay: 0.001);
             $started = ['eventId' => -1, 'executionStarted' => ['name' => 'Endless']];
@@ -147,9 +147,9 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
         $explanation = 'Workflow order-1 waits in an endless loop';
         self::assertStringContainsString($explanation, $log);
 
-        self::assertSame('', stream_get_contents($pipes[1]), 'nothing else runs in the worker');
-        self::assertStringContainsString($explanation, (string) stream_get_contents($pipes[2]));
-        self::assertSame(1, proc_close($worker));
+        self::assertSame('', stream_get_contents($worker->output), 'nothing else runs in the worker');
+        self::assertStringContainsString($explanation, (string) stream_get_contents($worker->errors));
+        self::assertSame(1, $worker->wait());
     }
 
     /**

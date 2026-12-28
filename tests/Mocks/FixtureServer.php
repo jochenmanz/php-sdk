@@ -6,14 +6,11 @@ namespace Dapr\Tests\Mocks;
 
 use PHPUnit\Framework\Assert;
 
-final class FixtureServer
+final readonly class FixtureServer
 {
-    /**
-     * @param resource $process
-     */
     private function __construct(
-        private $process,
-        public readonly int $port,
+        private HelperProcess $process,
+        public int $port,
     ) {}
 
     public static function start(string $script): ?self
@@ -26,13 +23,7 @@ final class FixtureServer
         $port = (int) parse_url('tcp://' . stream_socket_get_name($socket, false), PHP_URL_PORT);
         fclose($socket);
 
-        // ['null'], because Infection replaces the file streams that ['file', '/dev/null', 'w'] needs
-        $process = proc_open(
-            ['python3', $script, (string) $port],
-            [['null'], ['null'], ['null']],
-            $pipes,
-        );
-        Assert::assertIsResource($process);
+        $process = HelperProcess::start(['python3', $script, (string) $port]);
         for ($attempt = 0; $attempt < 2000; ++$attempt) {
             $probe = @stream_socket_client('tcp://127.0.0.1:' . $port, $connectErrno, $connectError, 0.1);
             if ($probe !== false) {
@@ -42,14 +33,12 @@ final class FixtureServer
             }
             usleep(5_000);
         }
-        proc_terminate($process);
-        proc_close($process);
+        $process->stop();
         Assert::fail("Fixture server {$script} failed to start");
     }
 
     public function stop(): void
     {
-        proc_terminate($this->process);
-        proc_close($this->process);
+        $this->process->stop();
     }
 }

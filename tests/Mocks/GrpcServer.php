@@ -96,9 +96,18 @@ final class GrpcServer implements Ticker
 
     public function raw(string $bytes): void
     {
-        for ($sent = 0; $sent < strlen($bytes);) {
-            $sent += (int) fwrite($this->socket, substr($bytes, $sent));
+        while ($bytes !== '') {
+            $sent = @fwrite($this->socket, $bytes);
+            if ($sent === false) {
+                return; // the other side is gone
+            }
+            $bytes = substr($bytes, $sent);
             $this->client->tick();
+            if ($sent === 0) {
+                // A client in another process reads when it gets to it
+                [$none, $writable] = [null, [$this->socket]];
+                stream_select($none, $writable, $none, 0, 1_000);
+            }
         }
     }
 

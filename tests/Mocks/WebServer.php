@@ -9,16 +9,11 @@ use PHPUnit\Framework\Assert;
 /**
  * Runs a script on PHP's own web server, in another process.
  */
-final class WebServer
+final readonly class WebServer
 {
-    /**
-     * @param resource $process
-     * @param resource $log
-     */
     private function __construct(
-        private $process,
-        private $log,
-        public readonly string $url,
+        private HelperProcess $process,
+        public string $url,
     ) {}
 
     /**
@@ -31,14 +26,8 @@ final class WebServer
         Assert::assertIsResource($socket);
         $address = (string) stream_socket_get_name($socket, false);
         fclose($socket);
-        $process = proc_open(
-            [PHP_BINARY, ...$settings, '-S', $address, $script],
-            [['null'], ['null'], ['pipe', 'w']],
-            $pipes,
-            env_vars: $environment + getenv(),
-        );
-        Assert::assertIsResource($process);
-        $server = new self($process, $pipes[2], "http://{$address}");
+        $command = [PHP_BINARY, ...$settings, '-S', $address, $script];
+        $server = new self(HelperProcess::start($command, hasErrors: true, environment: $environment), "http://{$address}");
         for ($giveUp = hrtime(true) + 10e9; hrtime(true) < $giveUp; usleep(5_000)) {
             // Refused while the server is still starting
             $connection = @stream_socket_client("tcp://{$address}");
@@ -56,9 +45,9 @@ final class WebServer
      */
     public function stop(): string
     {
-        proc_terminate($this->process);
-        $log = (string) stream_get_contents($this->log);
-        proc_close($this->process);
+        $this->process->signal();
+        $log = (string) stream_get_contents($this->process->errors);
+        $this->process->stop();
 
         return $log;
     }

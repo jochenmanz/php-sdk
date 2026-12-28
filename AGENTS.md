@@ -176,8 +176,12 @@ composer test:coverage
 
 `composer mutation:changed` shows which changes to your lines no test would notice; "Mutation testing" in `CONTRIBUTING.md`
 explains the result and the baseline per area.
-A test that fails under Infection for another reason than the mutant raises the score falsely. Therefore start processes with
-`['null']` descriptors, not `['file', '/dev/null', 'w']`: Infection replaces PHP's file streams.
+A test that fails under Infection for another reason than the mutant raises the score falsely. Therefore open no processes with
+`['file', '/dev/null', 'w']`: Infection replaces PHP's file streams.
+
+Start every process that could go on alone, such as a server, with `Mocks\HelperProcess`. It ends with the test process, also when
+that one is killed, as Infection does after its timeout. `HelperProcessTest` fails for any other `proc_open()` in `tests/`. It needs a
+Unix system.
 
 ### Test Structure
 

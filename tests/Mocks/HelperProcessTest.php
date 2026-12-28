@@ -96,7 +96,8 @@ final class HelperProcessTest extends TestCase
     private static function descendants(int $parent, string $command): array
     {
         $processes = [];
-        foreach (explode("\n", trim((string) shell_exec('ps -A -o pid=,ppid=,args='))) as $line) {
+        // Symfony's console sets COLUMNS. Without `-ww`, `ps` would cut the commands off there.
+        foreach (explode("\n", trim((string) shell_exec('ps -ww -A -o pid=,ppid=,args='))) as $line) {
             [$id, $above, $arguments] = [...preg_split('/\s+/', trim($line), 3) ?: [], '', ''];
             $processes[(int) $above][(int) $id] = $arguments;
         }
@@ -121,7 +122,7 @@ final class HelperProcessTest extends TestCase
      */
     private static function running(array $ids): array
     {
-        $lines = explode("\n", trim((string) shell_exec('ps -o pid=,stat=,args= -p ' . implode(',', $ids))));
+        $lines = explode("\n", trim((string) shell_exec('ps -ww -o pid=,stat=,args= -p ' . implode(',', $ids))));
 
         return array_values(array_filter($lines, static fn(string $line): bool => preg_match('/^\s*\d+\s+[^Z\s]/', $line) === 1));
     }

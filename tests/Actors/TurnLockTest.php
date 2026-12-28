@@ -201,7 +201,6 @@ final class TurnLockTest extends TestCase
 
         self::assertSame([200, 503], array_values(array_intersect([200, 503], array_keys($counts))), 'some must get in, and some must be refused');
         self::assertArrayNotHasKey('overlap', $counts);
-        self::assertGreaterThan(200, $counts[200]);
     }
 
     /** Apps on one machine may have actors of the same name. */

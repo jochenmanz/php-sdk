@@ -159,7 +159,9 @@ final readonly class CloudEvent implements \JsonSerializable
         $value = $raw[$name] ?? null;
 
         // Some publishers send an attribute without a value as empty text, which the specification does not allow.
-        return is_scalar($value) && $value !== '' ? (string) $value : null;
+        $text = is_scalar($value) ? (string) $value : '';
+
+        return $text === '' ? null : $text;
     }
 
     /**

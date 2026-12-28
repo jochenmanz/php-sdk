@@ -285,7 +285,7 @@ give a reminder without a period a [`failurePolicy`](#timers-and-reminders), or 
   `/tmp/dapr-actor-locks-1000`. So they need the same folder and the same user, and must be able to write there. Otherwise actor calls
   fail with a message that names the folder. To use another one, set the environment variable `TMPDIR`, or `sys_temp_dir` in `php.ini`.
   Do not empty the folder while the app runs: calls that run at that moment could then overlap with the next ones.
-- A process that dies frees its actors. If a call has forked a child process, the actor stays busy until the child has ended too.
+- A process that dies frees its actors. If it had forked a child process during the call, the actor stays busy until the child has ended too.
 - If Dapr deactivates an actor whose call still runs in another process, `onDeactivation()` is not called.
 - When Dapr moves an actor to another machine, it waits for a running call only as long as `drainTimeout`. After that, calls could overlap.
 - With reentrancy, a call that Dapr repeats by a [resiliency policy](https://docs.dapr.io/operations/resiliency/) after a timeout looks like

@@ -187,6 +187,8 @@ class CloudEventTest extends TestCase
     {
         $empty = ['subject' => '', 'datacontenttype' => '', 'dataschema' => ''];
         yield 'empty attributes count as missing' => [$empty + self::MINIMAL, self::MINIMAL];
+        $false = ['subject' => false, 'datacontenttype' => false, 'dataschema' => false, 'traceid' => false];
+        yield 'false counts as missing where text belongs' => [$false + self::MINIMAL, self::MINIMAL];
         $binary = ['data_base64' => base64_encode("\xFF\x00"), 'datacontenttype' => 'image/png'] + self::MINIMAL;
         yield 'binary data' => [$binary, $binary];
         $unusual = ['x_y' => ['nested' => [1.5]], 'UPPER' => 'z', 'traceparent' => ''] + self::MINIMAL;

@@ -168,6 +168,27 @@ final class TurnLockTest extends TestCase
         self::assertSame('200 null', self::rest($app));
     }
 
+    public function testTheTokenOfADeadProcessLetsNobodyIn(): void
+    {
+        [$one, $other] = [$this->process(true), $this->process(true)];
+        $left = [];
+        SharedCounterActor::$meanwhile = [function () use (&$left): void {
+            foreach (glob($this->directory() . '/[0-9]*') ?: [] as $path) {
+                $left[$path] = (string) file_get_contents($path);
+            }
+        }];
+        self::call($one, chain: 'dead');
+        self::assertCount(1, $left);
+        file_put_contents(array_key_first($left), current($left)); // as if the process had died before it could delete the file
+
+        $meanwhile = '';
+        SharedCounterActor::$meanwhile = [static function () use ($other, &$meanwhile): void {
+            $meanwhile = self::call($other, chain: 'dead');
+        }];
+        self::assertSame('200 2', self::call($one));
+        self::assertStringStartsWith('503 ', $meanwhile);
+    }
+
     public function testManyProcessesNeverMeetInOneActor(): void
     {
         $processes = array_map(fn(): array => $this->start('meet', '1.5'), range(1, 4));

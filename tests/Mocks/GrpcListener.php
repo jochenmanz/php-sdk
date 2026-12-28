@@ -29,11 +29,13 @@ final class GrpcListener implements Ticker
     /**
      * @param ?string $certificate PEM file with a certificate and its key; plain text when omitted
      * @param Closure(GrpcServer, int, string, string): void|null $onMessage answers instead, as in {@see GrpcServer}
+     * @param Closure(GrpcServer, int): void|null $onFinish as in {@see GrpcServer}
      */
     public function __construct(
         private readonly ?string $certificate = null,
         string $protocol = 'h2',
         private readonly ?Closure $onMessage = null,
+        private readonly ?Closure $onFinish = null,
     ) {
         $context = stream_context_create(['ssl' => ['local_cert' => $certificate, 'alpn_protocols' => $protocol]]);
         $flags = STREAM_SERVER_BIND | STREAM_SERVER_LISTEN;
@@ -58,7 +60,7 @@ final class GrpcListener implements Ticker
             $this->connections[] = new GrpcServer($this->onMessage ?? static function (GrpcServer $server, int $stream): void {
                 $server->respond($stream, new Codec()->encode('CompleteTaskResponse', []));
                 $server->end($stream);
-            }, accepted: $this->pending);
+            }, onFinish: $this->onFinish, accepted: $this->pending);
         }
         if ($isReady !== 0) {
             $this->pending = null;

@@ -34,6 +34,9 @@ use Psr\Log\NullLogger;
 #[ActorInterface]
 interface StreamedActor
 {
+    /** Not for remote callers, unlike the methods below. */
+    public static function version(): string;
+
     public function double(int $number): int;
 
     public function nap(int $milliseconds): string;
@@ -41,7 +44,7 @@ interface StreamedActor
     public function ring(mixed $data = null): void;
 }
 
-final class StreamedActorHost extends Actor implements StreamedActor
+final class StreamedActorHost extends Actor implements \Countable, StreamedActor
 {
     /** @var list<string> */
     public static array $log = [];
@@ -51,6 +54,18 @@ final class StreamedActorHost extends Actor implements StreamedActor
     public static int $most = 0;
 
     public static ?Closure $onNap = null;
+
+    #[\Override]
+    public static function version(): string
+    {
+        return '1';
+    }
+
+    #[\Override]
+    public function count(): int
+    {
+        return 0;
+    }
 
     #[\Override]
     public function double(int $number): int
@@ -220,7 +235,7 @@ class ActorWorkerTest extends TestCase
         $this->serve(
             self::app(new ActorConfig(
                 ['Streamed' => StreamedActorHost::class],
-                idleTimeout: new DateInterval('P1DT2H3M4S'),
+                idleTimeout: DateInterval::createFromDateString('1 day 2 hours 3 minutes 4 seconds 500 milliseconds'),
                 drainTimeout: new DateInterval('PT30S'),
                 drainEnabled: true,
                 reentrantConfig: new ReentrantConfig(8),
@@ -230,7 +245,7 @@ class ActorWorkerTest extends TestCase
 
         self::assertEquals([
             'entities' => ['Streamed'],
-            'actor_idle_timeout' => ['seconds' => 93_784, 'nanos' => 0],
+            'actor_idle_timeout' => ['seconds' => 93_784, 'nanos' => 500_000_000],
             'drain_ongoing_call_timeout' => ['seconds' => 30, 'nanos' => 0],
             'drain_rebalanced_actors' => true,
             'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
@@ -263,6 +278,10 @@ class ActorWorkerTest extends TestCase
         yield 'other app' => [
             self::fake(static fn(): ResponseInterface => new Response(200, [], '<html>')),
             'HTTP 200',
+        ];
+        yield 'app that lists no actor types' => [
+            self::fake(static fn(): ResponseInterface => new Response(200, [], '{"entities":null}')),
+            'no list of entities',
         ];
         yield 'failing app' => [self::fake(static fn(): ResponseInterface => new Response(500)), 'HTTP 500'];
     }
@@ -357,18 +376,21 @@ class ActorWorkerTest extends TestCase
         self::assertSame('8', $this->answers['nested']['invoke_response']['data']);
     }
 
-    public function testADrainingSidecarStillGetsTheAnswer(): void
+    #[TestWith([1])]
+    #[TestWith([2])]
+    public function testADrainingSidecarStillGetsTheAnswer(int $concurrency): void
     {
         StreamedActorHost::$onNap = function (): void {
             $this->sidecars[0]->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', 1, 0));
         };
         $calls = [self::invoke('2', 'double', '4'), self::invoke('3', 'double', '4')]; // stops after two answers in total
         $this->serve(self::app(), $calls, before: [
-            $this->sidecar([self::invoke('1', 'nap', '20'), self::invoke('never', 'nap')]),
-        ]);
+            $this->sidecar([self::invoke('1', 'nap', '20'), ...$concurrency === 1 ? [self::invoke('never', 'nap')] : []], stops: false),
+        ], concurrency: $concurrency);
 
         self::assertSame('"rested"', $this->answers['1']['invoke_response']['data']);
         self::assertArrayNotHasKey('never', $this->answers);
+        self::assertSame([1], array_keys($this->sidecars[0]->finished), 'The sidecar waits for the end of the stream');
     }
 
     public function testActorsKeptInMemoryAreDeactivatedWithTheStream(): void
@@ -456,10 +478,11 @@ class ActorWorkerTest extends TestCase
     /**
      * @param list<array<string, array<string, mixed>>> $calls
      */
-    private function sidecar(array $calls): GrpcServer
+    private function sidecar(array $calls, bool $stops = true): GrpcServer
     {
         return new GrpcServer(function (GrpcServer $server, int $stream, string $path, string $bytes) use (
             $calls,
+            $stops,
         ): void {
             self::assertSame('/dapr.proto.runtime.v1.Dapr/SubscribeActorEventsAlpha1', $path);
             $codec = new Codec();
@@ -474,7 +497,7 @@ class ActorWorkerTest extends TestCase
                 return;
             }
             $this->answers[(string) current($message)['id']] = $message;
-            if (count($this->answers) === count($calls)) {
+            if ($stops && count($this->answers) === count($calls)) {
                 $this->worker?->stop();
             }
         }, onFinish: fn(GrpcServer $server, int $stream) => $this->endsStream ? $server->end($stream) : null);

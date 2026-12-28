@@ -59,12 +59,12 @@ final class StateManagerTest extends TestCase
     public function testAnObjectIsLoadedFromItsKeysAndSavedWithTheirEtags(): void
     {
         $this->sidecar->append(new Response(200, body: json_encode([
+            ['key' => 'my-shared', 'data' => 'remote'],
+            ['key' => 'my-greeting'],
             ['key' => 'my-count', 'data' => 42, 'etag' => 7],
             ['key' => 'my-note', 'data' => null, 'etag' => 'n'],
             ['key' => 'my-items', 'data' => [1, 'two'], 'etag' => 'i'],
             ['key' => 'my-wrapping', 'data' => ['foo' => 'bar'], 'etag' => 'w'],
-            ['key' => 'my-greeting'],
-            ['key' => 'my-shared', 'data' => 'remote'],
             ['key' => 'other', 'error' => 'nobody asked for it'],
         ])), new Response(204));
         $cart = new StoredGiftCart();

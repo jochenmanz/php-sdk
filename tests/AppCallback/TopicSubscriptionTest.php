@@ -59,6 +59,7 @@ final class TopicSubscriptionTest extends CallbackTestCase
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->topic(new Subscription('ps', 'orders', '/orders', rules: [
             new RoutingRule('event.type == "order.created"', '/orders/created'),
             new RoutingRule('event.type == "order.paid"', '/orders/paid'),
+            new RoutingRule('event.type == "order.sent"', '/orders'),
         ]), $topic));
 
         self::assertSame(
@@ -66,6 +67,7 @@ final class TopicSubscriptionTest extends CallbackTestCase
                 'rules' => [
                     ['match' => 'event.type == "order.created"', 'path' => '/orders/created'],
                     ['match' => 'event.type == "order.paid"', 'path' => '/orders/paid'],
+                    ['match' => 'event.type == "order.sent"', 'path' => '/orders'],
                 ],
                 'default' => '/orders',
             ],
@@ -79,8 +81,10 @@ final class TopicSubscriptionTest extends CallbackTestCase
 
     public function testTheAppItselfServesASubscriptionWithoutAHandler(): void
     {
+        $topic = new RecordingTopicHandler();
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
             ->topic(new Subscription('ps', 'declared', '/declared'))
+            ->topic(new Subscription('ps', 'root', '/'), $topic)
             ->fallback(new class implements RequestHandlerInterface {
                 #[\Override]
                 public function handle(ServerRequestInterface $request): ResponseInterface
@@ -90,12 +94,17 @@ final class TopicSubscriptionTest extends CallbackTestCase
             }));
 
         self::assertSame(
-            [['pubsubname' => 'ps', 'topic' => 'declared', 'route' => '/declared']],
+            [
+                ['pubsubname' => 'ps', 'topic' => 'declared', 'route' => '/declared'],
+                ['pubsubname' => 'ps', 'topic' => 'root', 'route' => '/'],
+            ],
             $this->json($handler->handle($this->request('GET', '/dapr/subscribe'))),
         );
         self::assertSame(
             'the app serves it',
             (string) $handler->handle($this->request('POST', '/declared', self::cloudEvent()))->getBody(),
         );
+        $handler->handle($this->request('POST', '/', self::cloudEvent()));
+        self::assertCount(1, $topic->events, 'The others still have their handlers');
     }
 }

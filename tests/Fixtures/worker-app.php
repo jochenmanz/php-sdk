@@ -20,7 +20,12 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 function served(string $name): void
 {
+    $isFirst = !str_contains((string) file_get_contents((string) getenv('SEEN')), $name);
     file_put_contents((string) getenv('SEEN'), "{$name}\n", FILE_APPEND);
+    if ($name === 'restart' && $isFirst) {
+        http_response_code(502); // as the proxy in front of an app that has just gone
+        exit();
+    }
 }
 
 #[ActorInterface]

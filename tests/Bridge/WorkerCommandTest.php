@@ -24,6 +24,7 @@ use Dapr\Workflow\ActivityContext;
 use InvalidArgumentException;
 use Orchestra\Testbench\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
@@ -211,6 +212,23 @@ final class WorkerCommandTest extends TestCase
         self::assertSame([], Customer::$found, 'Nothing of it ran in the process of the worker');
     }
 
+    #[TestWith(['dapr:topics', 2])]
+    #[TestWith(['dapr:actors', 1])]
+    public function testOnlyAnEventIsRepeatedWhenTheWebServerGoesAway(string $command, int $times): void
+    {
+        $seen = (string) tempnam(sys_get_temp_dir(), 'worker');
+        $server = WebServer::start(__DIR__ . '/../Fixtures/worker-app.php', ['SEEN' => $seen]);
+        try {
+            $this->withCommand($command, false, fn(\Closure $run) => $this->serve($command, ['restart'], static fn(): int => $run([
+                '--dispatch' => $server->url,
+            ])));
+            self::assertSame($times, substr_count((string) file_get_contents($seen), 'restart'), 'An actor may have changed something already');
+        } finally {
+            $server->stop();
+            unlink($seen);
+        }
+    }
+
     /** @return iterable<string, array{string, bool, array<string, string>, string}> the options, and what the worker objects to */
     public static function invalidOptions(): iterable
     {
@@ -222,6 +240,11 @@ final class WorkerCommandTest extends TestCase
             yield "{$name}, time" => [$command, $isSymfony, [$time => 'long'], 'The time limit must be a number'];
             yield "{$name}, memory" => [$command, $isSymfony, [$memory => 'much'], 'The memory limit must be a number'];
         }
+        yield 'negative time' => ['dapr:topics', true, ['--time-limit' => '-1'], 'The time limit must be a number'];
+        yield 'negative memory' => ['dapr:topics', false, ['--memory' => '-1'], 'The memory limit must be a number'];
+        yield 'memory in a unit that PHP does not know' => ['dapr:topics', true, ['--memory-limit' => '64X'], 'The memory limit must be a number'];
+        yield 'memory with a unit where megabytes are meant' => ['dapr:topics', false, ['--memory' => '64M'], 'without a unit'];
+        yield 'small letter as the unit' => ['dapr:topics', true, ['--memory-limit' => '1m'], 'memory limit of 1m'];
         yield 'concurrency that is not a number' => ['dapr:workflows', true, ['--concurrency' => 'many'], 'must be a number'];
         yield 'workflows on a web server without a token' => ['dapr:workflows', true, $url, 'Set APP_API_TOKEN'];
         // The worker would end before it has done anything, again and again.

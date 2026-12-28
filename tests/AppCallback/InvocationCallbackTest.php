@@ -13,8 +13,8 @@ final class InvocationCallbackTest extends CallbackTestCase
     public function testAnInvokedMethodReceivesTheCallAndAnswersJson(): void
     {
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->invocation(
-            'greet',
-            static fn(InvocationEvent $event): array => [$event->httpMethod, $event->data['name'], $event->query['page']],
+            '/greet',
+            static fn(InvocationEvent $event): array => [$event->httpMethod, $event->data['name'], $event->query['page'], $event->contentType],
         ));
 
         $response = $handler->handle(
@@ -23,7 +23,7 @@ final class InvocationCallbackTest extends CallbackTestCase
         );
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame(['POST', 'Ada', '2'], $this->json($response));
+        self::assertSame(['POST', 'Ada', '2', 'application/json'], $this->json($response));
     }
 
     public function testAMethodMayAnswerNothingOrItsOwnResponse(): void
@@ -32,7 +32,8 @@ final class InvocationCallbackTest extends CallbackTestCase
             ->invocation('ping', static fn(): null => null)
             ->invocation('orders', static fn(InvocationEvent $event): Response => new Response(201, ['X-Order' => '7'], $event->body)));
 
-        self::assertSame(200, $handler->handle($this->request('GET', '/ping'))->getStatusCode());
+        $empty = $handler->handle($this->request('GET', '/ping'));
+        self::assertSame([200, ''], [$empty->getStatusCode(), (string) $empty->getBody()]);
         $created = $handler->handle($this->request('PUT', '/orders', 'raw'));
         self::assertSame(201, $created->getStatusCode());
         self::assertSame('raw', (string) $created->getBody());

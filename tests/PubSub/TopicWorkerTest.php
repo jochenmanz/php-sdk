@@ -90,6 +90,7 @@ class TopicWorkerTest extends TestCase
             'time' => ['string_value' => '2026-12-23T10:00:00Z'],
             'traceid' => ['string_value' => ''],
             'traceparent' => ['string_value' => '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'],
+            'authorization' => ['string_value' => 'by the publisher'],
         ]];
         $this->receive($this->app(new Subscription('pubsub', 'orders')), ['orders' => [
             [...self::event('a'), 'data_content_type' => $type, 'data' => $data, 'extensions' => $extensions],
@@ -107,6 +108,8 @@ class TopicWorkerTest extends TestCase
             $event->event->traceId,
         ]);
         self::assertStringStartsWith('00-0af', $event->metadata['traceparent']);
+        self::assertArrayNotHasKey('authorization', $event->metadata, 'Only the trace of a publisher belongs into the headers');
+        self::assertSame('by the publisher', $event->event->extensions['authorization']);
     }
 
     /** @return iterable<string, array{string, string, mixed}> */
@@ -114,6 +117,7 @@ class TopicWorkerTest extends TestCase
     {
         yield 'JSON' => ['application/json', '{"id":7}', ['id' => 7]];
         yield 'JSON with a suffix and charset' => ['application/vnd.shop+json; charset=utf-8', '[1]', [1]];
+        yield 'JSON in another case' => ['Application/JSON', '{"id":7}', ['id' => 7]];
         yield 'JSON null, which Dapr leaves out' => ['application/json', '', null];
         yield 'JSON null with a charset' => ['application/json; charset=utf-8', '', null];
         yield 'invalid JSON' => ['application/json', '{', '{'];
@@ -197,6 +201,49 @@ class TopicWorkerTest extends TestCase
         $this->receive($app->build(), [], before: array_map(static fn(): GrpcServer => new GrpcServer(), range(1, 5)));
     }
 
+    /** @return iterable<string, array{int, string, ?string}> */
+    public static function declarations(): iterable
+    {
+        yield 'a route' => [200, '[{"pubsubname":"pubsub","topic":"orders","route":"/orders"}]', '/orders'];
+        yield 'a default route' => [200, '[{"pubsubname":"pubsub","topic":"orders","routes":{"default":"/fallback"}}]', '/fallback'];
+        yield 'no route' => [200, '[{"pubsubname":"pubsub","topic":"orders"}]', '/'];
+        yield 'an error in JSON' => [500, '[]', null];
+    }
+
+    /** The app behind a worker that passes its events on may be any other one. */
+    #[DataProvider('declarations')]
+    public function testTheAppMayDeclareItsSubscriptionsInEveryFormOfDapr(int $status, string $declared, ?string $route): void
+    {
+        $called = [];
+        $app = new class(static function (ServerRequestInterface $request) use (&$called, $status, $declared): Response {
+            if ($request->getMethod() === 'GET') {
+                return new Response($status, [], $declared);
+            }
+            $called[] = $request->getUri()->getPath();
+
+            return new Response(200);
+        }) implements RequestHandlerInterface {
+            public function __construct(
+                private readonly Closure $answer,
+            ) {}
+
+            #[\Override]
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                return ($this->answer)($request);
+            }
+        };
+        if ($route === null) {
+            $this->expectException(DaprException::class);
+            $this->expectExceptionMessage('HTTP 500 for /dapr/subscribe');
+        }
+        $this->receive($app, ['orders' => [self::event('a')]], stopAfter: 1, before: $route === null
+            ? array_map(static fn(): GrpcServer => new GrpcServer(), range(1, 5))
+            : []);
+
+        self::assertSame([$route], $called);
+    }
+
     /** @return iterable<string, array{int, string, int}> */
     public static function responses(): iterable
     {
@@ -204,6 +251,9 @@ class TopicWorkerTest extends TestCase
         yield 'any success' => [204, '', $success];
         yield 'a body that is no status' => [200, 'thanks', $success];
         yield 'a status' => [200, '{"status":"DROP"}', $drop];
+        yield 'a status after a blank line' => [200, "\n{\"status\":\"DROP\"}", $drop];
+        yield 'a status that is no text' => [200, '{"status":1}', $retry];
+        yield 'JSON that breaks off' => [200, '{"status":"DROP"', $success];
         yield 'an unknown status' => [200, '{"status":"LATER"}', $retry];
         yield 'names in another case, as Go reads them' => [200, '{"Statuses":[{"Status":"DROP"}]}', $drop];
         yield 'a warning of PHP behind the status' => [200, '{"status":"RETRY"}<br><b>Warning</b>: {x} in y.php', $retry];
@@ -253,10 +303,10 @@ class TopicWorkerTest extends TestCase
 
         $data = [];
         foreach ($this->events as $event) {
-            $data[$event->topic] = [$event->entryId, $event->event->data];
+            $data[$event->topic] = [$event->entryId, $event->event->data, $event->event->dataContentType];
         }
         ksort($data);
-        self::assertSame(['bulk' => ['b', ['n' => 1]], 'raw' => ['r', '{"x":1}']], $data);
+        self::assertSame(['bulk' => ['b', ['n' => 1], 'application/json'], 'raw' => ['r', '{"x":1}', 'application/octet-stream']], $data);
         self::assertEqualsCanonicalizing([['topic' => 'bulk', 'id' => 'b', 'status' => 0], ['topic' => 'raw', 'id' => 'r', 'status' => 0]], $this->confirmed);
     }
 

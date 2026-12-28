@@ -85,6 +85,11 @@ final class ProxyCacheTest extends TestCase
 
             return "{$directory}/file/proxies";
         }];
+        yield 'directory that this user cannot write' => [static function (string $directory): string {
+            mkdir("{$directory}/closed", 0o500);
+
+            return "{$directory}/closed";
+        }];
     }
 
     /** @param Closure(string): string $prepare */

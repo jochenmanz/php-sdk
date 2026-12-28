@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
+use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Exceptions\Internal\ActorBusy;
+use Dapr\Exceptions\Internal\MalformedRequest;
 use Dapr\Exceptions\Internal\NotFound;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\LoggerInterface;
 
@@ -97,6 +101,20 @@ final class ActorCallbackTest extends AppHandlerTestCase
         self::assertSame('0 00:00:00', $due?->format('%d %H:%I:%S'));
     }
 
+    public function testAReminderBringsItsNameAndSchedule(): void
+    {
+        $received = [];
+        CallbackActor::$onRemind = static function (Reminder $reminder) use (&$received): void {
+            $received[] = [$reminder->name, $reminder->period?->s, $reminder->repetitions];
+        };
+        foreach (['{"period":"0h0m5s0ms","repetitions":3}', '{"dueTime":null,"period":null,"repetitions":null}'] as $body) {
+            $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/r1/method/remind/wake', $body));
+            self::assertSame(200, $response->getStatusCode());
+        }
+
+        self::assertSame([['wake', 5, 3], ['wake', null, -1]], $received);
+    }
+
     /** @return iterable<string, array{string, string}> */
     public static function outsideTheRemoteInterface(): iterable
     {
@@ -150,6 +168,9 @@ final class ActorCallbackTest extends AppHandlerTestCase
         yield 'method' => ['echo', '{not json'];
         yield 'timer without a callback' => ['timer/x', '{"data":1}'];
         yield 'due time of a reminder' => ['remind/wake', '{"dueTime":"zzz"}'];
+        yield 'due time of a reminder is a number' => ['remind/wake', '{"dueTime":5}'];
+        yield 'period of a reminder is a number' => ['remind/wake', '{"period":5}'];
+        yield 'repetitions of a reminder are text' => ['remind/wake', '{"repetitions":"3"}'];
         yield 'period of a reminder' => ['remind/wake', '{"dueTime":"1s","period":"Pxx"}'];
     }
 
@@ -180,12 +201,15 @@ final class ActorCallbackTest extends AppHandlerTestCase
         self::assertSame('1', (string) $next->getBody());
     }
 
-    public function testAnExceptionOfTheActorAnswers500EvenIfItsTypeMeans404(): void
+    #[TestWith([new NotFound('from the app')])]
+    #[TestWith([new ActorBusy(new ActorReference('other', 'CallbackActor'))])]
+    #[TestWith([new MalformedRequest('from the app')])]
+    public function testAnExceptionOfTheActorAnswers500EvenIfItsTypeHasAnotherStatus(\Throwable $exception): void
     {
-        CallbackActor::$onRemind = static fn(): never => throw new NotFound('from the app');
+        CallbackActor::$onRemind = static fn(): never => throw $exception;
 
         $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a1/method/remind/wake', '{}'));
 
-        self::assertSame(500, $response->getStatusCode(), 'After a 404, Dapr would not try the reminder again');
+        self::assertSame(500, $response->getStatusCode(), 'The turn has begun, so nobody may take this for a call that was refused');
     }
 }

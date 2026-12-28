@@ -11,14 +11,17 @@ use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Concurrent;
+use Dapr\Configuration\ConfigurationWorker;
 use Dapr\Configuration\Internal\ConfigurationStream;
 use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Tests\Mocks\GrpcListener;
 use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Worker\Internal\StreamWorker;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use RuntimeException;
@@ -86,6 +89,54 @@ class ConfigurationWorkerTest extends TestCase
                 $update->items,
             ), $this->updates),
         );
+    }
+
+    public function testEachChangeIsReportedOnce(): void
+    {
+        $item = static fn(string $value): array => ['a' => ['value' => $value, 'version' => 'always the same']];
+        $changed = ['a' => ['value' => 'the store tells it']];
+        $this->receive(
+            [[$changed, ['never there' => []], ['a' => []], $changed]],
+            [$item('1'), $item('2'), [], [], $item('2')],
+            stopAfter: 4,
+        );
+
+        self::assertSame([[['a' => '1'], []], [['a' => '2'], []], [[], ['a']], [['a' => '2'], []]], array_map(
+            static fn(ConfigurationUpdate $update): array => [
+                array_map(static fn(ConfigurationItem $item): string => $item->value, $update->items),
+                $update->deletedKeys,
+            ],
+            $this->updates,
+        ));
+    }
+
+    public function testAWorkerSubscribesToTheKeysOfItsStoreUntilItIsStopped(): void
+    {
+        $worker = null;
+        $request = null;
+        $sidecar = new GrpcListener(onMessage: static function (GrpcServer $server, int $stream, string $path, string $bytes) use (&$worker, &$request): void {
+            if (str_ends_with($path, '/SubscribeConfiguration')) {
+                $request = new Codec()->decode('SubscribeConfigurationRequest', $bytes);
+                $worker?->stop();
+
+                return;
+            }
+            $server->respond($stream, '');
+            $server->end($stream);
+        });
+        $worker = new ConfigurationWorker('flags', static fn(): null => null, ['beta'], ['x' => 'y'], new SidecarConfig(grpcEndpoint: "127.0.0.1:{$sidecar->port}"));
+
+        $worker->run();
+
+        self::assertSame(['store_name' => 'flags', 'keys' => ['beta'], 'metadata' => ['x' => 'y']], $request);
+    }
+
+    #[TestWith(['', 60.0])]
+    #[TestWith(['flags', 0.0])]
+    public function testAWorkerNeedsAStoreAndTimeBetweenComparisons(string $store, float $compareEvery): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new ConfigurationWorker($store, static fn(): null => null, compareEvery: $compareEvery);
     }
 
     public function testASidecarThatDrainsWithoutAnAnswerEndsTheWorker(): void

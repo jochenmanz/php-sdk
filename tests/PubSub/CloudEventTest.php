@@ -179,7 +179,23 @@ class CloudEventTest extends TestCase
     {
         $this->expectException(LogicException::class);
 
-        new CloudEvent('a', 's', 't', subject: '')->jsonSerialize();
+        new CloudEvent('a', 's', 't', dataSchema: '')->jsonSerialize();
+    }
+
+    public function testAnEventNeedsAnId(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("'id'");
+
+        new CloudEvent('', 's', 't');
+    }
+
+    public function testAnEventIsAnObject(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must decode to an array');
+
+        CloudEvent::parse('"text"');
     }
 
     /** @return iterable<string, array{array<string, mixed>, array<string, mixed>}> */

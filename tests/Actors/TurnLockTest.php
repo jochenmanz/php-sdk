@@ -233,6 +233,19 @@ final class TurnLockTest extends TestCase
         self::assertSame('200 4', self::call($this->process()));
     }
 
+    public function testADeactivatedActorIsFreeForOtherProcesses(): void
+    {
+        $keeping = $this->process(keepActive: true);
+        self::call($keeping);
+        self::assertStringStartsWith('200', self::call($keeping, 'DELETE', ''));
+        self::assertSame(1, SharedCounterActor::$goodbyes);
+        self::assertSame('200 2', self::call($keeping));
+        $keeping->deactivateActors();
+        self::assertSame(2, SharedCounterActor::$goodbyes);
+
+        self::assertSame('200 3', self::call($this->process()));
+    }
+
     #[RequiresPhpExtension('pcntl')]
     #[RequiresPhpExtension('posix')]
     public function testAForkedChildNeitherFreesNorKeepsTheActorsOfItsParent(): void
@@ -322,6 +335,7 @@ final class TurnLockTest extends TestCase
         yield 'a file' => [static fn(string $path): bool => touch($path)];
         yield 'others can write' => [static fn(string $path): bool => mkdir($path) && chmod($path, 0o777)];
         yield 'a link' => [static fn(string $path): bool => symlink(__DIR__, $path)];
+        yield 'nobody can write' => [static fn(string $path): bool => mkdir($path, 0o500)];
     }
 
     /** @param Closure(string): void $create */

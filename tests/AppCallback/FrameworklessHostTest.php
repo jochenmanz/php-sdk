@@ -38,6 +38,25 @@ class FrameworklessHostTest extends TestCase
         self::assertStringStartsWith('application/json', $unknown->getHeaderLine('Content-Type'));
     }
 
+    public function testAResponseIsSentWholeOrNotAtAll(): void
+    {
+        $server = WebServer::start(__DIR__ . '/../Fixtures/emitter-app.php');
+        $http = new Client(['base_uri' => $server->url, 'http_errors' => false, 'timeout' => 10]);
+        try {
+            $whole = $http->get('/');
+            $refused = array_map(static fn(string $path): string => (string) $http->get($path)->getBody(), ['/buffered', '/sent']);
+        } finally {
+            $server->stop();
+        }
+
+        self::assertSame([202, 'Queued', 'body'], [$whole->getStatusCode(), $whole->getReasonPhrase(), (string) $whole->getBody()]);
+        self::assertSame(['session=s', 'a=1', 'b=2'], $whole->getHeader('Set-Cookie'));
+        self::assertSame(['one', 'two'], $whole->getHeader('X-Note'));
+        self::assertStringStartsWith('text/x-own', $whole->getHeaderLine('Content-Type'));
+        self::assertSame('a warning. Unable to emit response — output buffer has content.', $refused[0]);
+        self::assertStringStartsWith('a warning. Unable to emit response — headers already sent', $refused[1]);
+    }
+
     /**
      * @return array<array-key, mixed>
      */

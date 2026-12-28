@@ -58,11 +58,14 @@ final class BulkDeliveryTest extends CallbackTestCase
         $topic = new RecordingTopicHandler();
 
         $this->bulk($topic)->handle($this->request('POST', '/t', self::bulkEnvelope([
-            ['entryId' => 'e1', 'event' => self::cloudEventData(), 'metadata' => ['X-Priority' => 'high']],
+            ['entryId' => 'e1', 'event' => self::cloudEventData(), 'metadata' => ['count' => 1, 'X-Priority' => 'high', 'X-Region' => 'west']],
             ['entryId' => 'e2', 'event' => self::cloudEventData()],
         ]), ['X-Priority' => 'low', 'X-Tenant' => 'acme']));
 
-        self::assertSame(['high', 'acme'], [$topic->events[0]->metadata['X-Priority'], $topic->events[0]->metadata['X-Tenant']]);
+        self::assertEquals(
+            ['X-Priority' => 'high', 'X-Tenant' => 'acme', 'X-Region' => 'west'],
+            array_diff_key($topic->events[0]->metadata, ['Host' => 1]),
+        );
         self::assertSame('low', $topic->events[1]->metadata['X-Priority']);
     }
 

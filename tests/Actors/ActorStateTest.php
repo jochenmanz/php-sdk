@@ -23,6 +23,7 @@ use Dapr\Tests\Mocks\VirtualSidecar;
 use DateTimeImmutable;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 
@@ -78,6 +79,7 @@ final class ActorStateTest extends TestCase
     private array $commits = [];
     /** What the next transactions answer; 204 when empty. A negative status is one after which the store has the values. */
     private array $commitStatuses = [];
+    private bool $isReadable = true;
     /** @var list<string> */
     private array $errors = [];
     private VirtualSidecar $sidecar;
@@ -210,14 +212,17 @@ final class ActorStateTest extends TestCase
     }
 
     /** 1.x did not check the types of properties, so it may have stored such data. */
-    public function testAStoredValueOfAnotherTypeFailsTheCallAndIsNamedInTheLog(): void
+    #[TestWith(['count', '"many"'])]
+    #[TestWith(['created', '"never"'])]
+    #[TestWith(['status', '"lost"'])]
+    public function testAStoredValueOfAnotherTypeFailsTheCallAndIsNamedInTheLog(string $name, string $json): void
     {
-        $this->store = ['count' => '"many"', 'price' => '"5"'];
+        $this->store = [$name => $json, 'price' => '"5"'];
 
         $response = $this->send(static fn(Cart $cart): string => $cart->price);
 
         self::assertSame(500, $response->getStatusCode());
-        self::assertStringContainsString("'count' does not fit", implode($this->errors));
+        self::assertStringContainsString("'{$name}' does not fit", implode($this->errors));
     }
 
     public function testANestedCallSeesTheChangesOfTheOuterOne(): void
@@ -398,14 +403,21 @@ final class ActorStateTest extends TestCase
         self::assertSame(['price' => '"1.00"'], $this->store);
     }
 
-    public function testARollbackAfterASaveOfUnknownOutcomeReadsTheStoreAgain(): void
+    /** @param array<string, string> $store */
+    #[TestWith([['count' => '1'], 2, -500, 2])]
+    #[TestWith([['count' => '1'], 2, 500, 1])]
+    #[TestWith([['count' => '1'], null, -500, 0])]
+    public function testARollbackAfterASaveOfUnknownOutcomeReadsTheStoreAgain(array $store, ?int $value, int $status, int $expected): void
     {
-        $this->store = ['count' => '1'];
-        $this->commitStatuses = [-500];
+        $this->store = $store;
+        $this->commitStatuses = [$status];
         $app = $this->app();
         CartActor::$methods['inner'] = static fn() => throw new \RuntimeException('inner');
-        $count = $this->turn(function (Cart $cart, Closure $save) use ($app): int {
-            $cart->count = 2;
+        $count = $this->turn(function (Cart $cart, Closure $save) use ($app, $value): int {
+            $cart->count = $value ?? 0;
+            if ($value === null) {
+                unset($cart->count);
+            }
             try {
                 $save();
             } catch (\Dapr\Exceptions\DaprException) {
@@ -415,8 +427,27 @@ final class ActorStateTest extends TestCase
             return $cart->count;
         }, $app);
 
-        self::assertSame(2, $count);
-        self::assertSame('2', $this->store['count']);
+        self::assertSame($expected, $count);
+        self::assertSame($expected, (int) ($this->store['count'] ?? 0));
+    }
+
+    public function testACallFailsWhenTheRollbackCannotReadTheStore(): void
+    {
+        $this->commitStatuses = [500];
+        CartActor::$methods['inner'] = static fn() => throw new \RuntimeException('inner');
+        $response = $this->send(function (Cart $cart, Closure $save): void {
+            $cart->count = 2;
+            try {
+                $save();
+            } catch (\Dapr\Exceptions\DaprException) {
+            }
+            $this->isReadable = false;
+            $this->nested();
+            $cart->price = '1.00';
+        });
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame([], $this->store, 'Nobody knows which values the object should have, so nothing is saved');
     }
 
     public function testAStateThatIsLoadedDuringASaveIsNotTakenForSaved(): void
@@ -485,6 +516,8 @@ final class ActorStateTest extends TestCase
             public readonly int $count;
         })::class, 'is readonly'];
         yield 'default from the constructor' => [(new class {
+            public string $name;
+            public string $note = 'none';
             public int $count = 0;
 
             public function __construct()
@@ -497,6 +530,11 @@ final class ActorStateTest extends TestCase
                 set => "#{$value}";
             }
         })::class, 'has a hook'];
+        yield 'constructor with an argument' => [(new class(1) {
+            public int $count = 0;
+
+            public function __construct(int $start) {}
+        })::class, 'without constructor arguments'];
         yield 'no public property' => [(new class {
             private array $items = [];
         })::class, 'no public property'];
@@ -718,6 +756,9 @@ final class ActorStateTest extends TestCase
             return [$response->getStatusCode(), (string) $response->getBody()];
         }
         if (!str_ends_with($path, '/state')) {
+            if (!$this->isReadable) {
+                return [500, '{"errorCode":"ERR_BOOM","message":"no"}'];
+            }
             $json = $this->store[basename($path)] ?? null;
 
             return $json === null ? [204, ''] : [200, $json, ['Content-Type' => 'application/json']];

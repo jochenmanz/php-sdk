@@ -42,6 +42,12 @@ class ActorConfigTest extends TestCase
         new ActorConfig($actors);
     }
 
+    public function testRemindersNeedAtLeastOnePartition(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new ActorConfig(['Plain' => PlainActor::class], remindersStoragePartitions: 0);
+    }
+
     public function testDaprReceivesTheConfiguredSettings(): void
     {
         $config = new ActorConfig(

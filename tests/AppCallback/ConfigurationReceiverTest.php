@@ -132,6 +132,7 @@ class ConfigurationReceiverTest extends TestCase
         yield 'other store' => ['/configuration/other/a'];
         yield 'store name prefix mismatch' => ['/configuration/configstore2/a'];
         yield 'missing key segment' => ['/configuration/configstore'];
+        yield 'no configuration at all' => ['/configurations/configstore/a'];
     }
 
     #[DataProvider('otherPaths')]
@@ -149,6 +150,12 @@ class ConfigurationReceiverTest extends TestCase
         self::assertSame(404, $this->receiver()->handle($request)->getStatusCode());
         self::assertSame(299, $this->receiver($fallback)->handle($request)->getStatusCode());
         self::assertSame([], $this->updates);
+    }
+
+    public function testAReceiverNeedsAStore(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new ConfigurationReceiver('', static fn(): null => null);
     }
 
     public function testAnotherMethodIsNotAllowed(): void

@@ -46,6 +46,8 @@ interface ProxyShapes
     public function untyped($value);
 
     public function fails(): never;
+
+    public function mixture(\ArrayObject $values): (\Countable&\Traversable)|self|null;
 }
 
 interface ProxyCollidingName
@@ -60,6 +62,7 @@ interface ProxyOtherSignature
 
 interface PlainNames
 {
+
     public function result(): int;
 }
 
@@ -80,10 +83,10 @@ final class ActorProxyTest extends TestCase
 
     public function testEverySignatureOfAnInterfaceCanBeCalled(): void
     {
-        $transport = new MockTransport(array_map(
-            static fn(): Response => new Response(200, body: '[1]'),
-            range(1, 5),
-        ));
+        $transport = new MockTransport([
+            ...array_map(static fn(): Response => new Response(200, body: '[1]'), range(1, 5)),
+            new Response(200, body: 'null'),
+        ]);
         $proxy = new ActorProxy(DaprClient::over($transport)->actor)->get(ProxyShapes::class, 'i', 'T');
         $values = ['v'];
 
@@ -97,8 +100,10 @@ final class ActorProxyTest extends TestCase
             self::assertSame('fails() returned', $returned->getMessage());
         }
 
+        self::assertNull($proxy->mixture(new \ArrayObject()));
+
         self::assertSame(
-            ['byReferenceParameter["v"]', 'optionalnull', 'optional"given"', 'untyped{"x":1}', 'failsnull'],
+            ['byReferenceParameter["v"]', 'optionalnull', 'optional"given"', 'untyped{"x":1}', 'failsnull', 'mixture{}'],
             array_map(
                 static fn(array $call): string => (
                     basename($call['request']->getUri()->getPath()) . $call['request']->getBody()

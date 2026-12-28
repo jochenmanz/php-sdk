@@ -162,6 +162,7 @@ See [Pub/sub](docs/pubsub.md).
 **New**
 
 - `publishBulk()` sends several events in one call and reports which of them failed.
+- A `CloudEvent` can have attributes of your own, `extensions`, and a `dataSchema`.
 - Subscriptions support routing rules, dead-letter topics, bulk delivery and metadata.
 - `#[Subscription]` on a handler class declares its topics.
 - `TopicWorker` receives events in a process without a web server.

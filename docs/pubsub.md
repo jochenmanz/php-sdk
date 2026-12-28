@@ -20,6 +20,9 @@ $event = new CloudEvent(id: 'order-1', source: 'shop', type: 'order.placed', dat
 $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: $event);
 ```
 
+Attributes of your own go into `extensions`, for example `extensions: ['tenantid' => 'acme']`. Their names may contain only lowercase
+letters and digits. The subscriber finds them in `$event->event->extensions`.
+
 ### Many events in one call
 
 ```php
@@ -87,7 +90,9 @@ $builder->topic(
 ### What the handler receives
 
 `$event->dataAs(Order::class)` builds your class from the payload, by the rules for [typed values](client.md#typed-values).
-`$event->event` is the `CloudEvent` with `data`, `id`, `type`, `source` and `dataContentType`. `$event->pubsubName`,
+`$event->event` is the `CloudEvent` with `data`, `id`, `type`, `source`, `dataContentType` and all other attributes. Those without a
+property are in `extensions`, also the ones that Dapr adds, such as `traceparent` and, for an event with a TTL, `expiration`. If you publish the
+same `CloudEvent` again, it keeps them.  `$event->pubsubName`,
 `$event->topic` and `$event->metadata` (the request headers) tell where it came from.
 
 A payload that does not fit the class throws `Dapr\Exceptions\MalformedPayload`, so the event counts as failed and comes

@@ -10,6 +10,7 @@ use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 class CloudEventTest extends TestCase
@@ -55,13 +56,55 @@ class CloudEventTest extends TestCase
             'topic' => 'orders',
             'pubsubname' => 'pubsub',
             'traceid' => '00-4bf9-00f0-01',
+            'dataschema' => 'https://example.com/note.xsd',
             'expiration' => '2026-11-11T10:00:00Z', // an extension of Dapr
+            'tenantid' => 'acme',
         ], JSON_THROW_ON_ERROR));
 
         self::assertEquals(
-            new CloudEvent('a', 's', 't', '<note>hi</note>', 'text/xml', 'order/42', null, '00-4bf9-00f0-01', 'orders', 'pubsub'),
+            new CloudEvent(
+                'a',
+                's',
+                't',
+                '<note>hi</note>',
+                'text/xml',
+                'order/42',
+                null,
+                '00-4bf9-00f0-01',
+                'orders',
+                'pubsub',
+                'https://example.com/note.xsd',
+                ['expiration' => '2026-11-11T10:00:00Z', 'tenantid' => 'acme'],
+            ),
             $event,
         );
+    }
+
+    public function testExtensionsAreSentNextToTheOtherAttributes(): void
+    {
+        $extensions = ['tenantid' => 'acme', 'priority' => 3, 'isreplay' => false, 'nothing' => null];
+        $event = new CloudEvent('a', 's', 't', dataSchema: 'https://example.com/order.json', extensions: $extensions);
+        $sent = [
+            ...self::MINIMAL,
+            'dataschema' => 'https://example.com/order.json',
+            'tenantid' => 'acme',
+            'priority' => 3,
+            'isreplay' => false,
+        ];
+
+        self::assertEquals($sent, $event->jsonSerialize());
+        self::assertEquals($sent, CloudEvent::fromArray($sent)->jsonSerialize(), 'a received event can be published again');
+    }
+
+    #[TestWith(['id'])]
+    #[TestWith(['data_base64'])]
+    #[TestWith(['topic'])]
+    public function testAnExtensionCannotReplaceAnAttribute(string $name): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("'{$name}'");
+
+        new CloudEvent('a', 's', 't', extensions: [$name => 'x']);
     }
 
     /** @return iterable<string, array{string, string}> */

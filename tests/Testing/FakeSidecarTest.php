@@ -20,6 +20,7 @@ use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use LogicException;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use stdClass;
@@ -37,6 +38,10 @@ interface FakeTally
     public function add(string $name): int;
 
     public function clear(): void;
+
+    public function replace(int $count): void;
+
+    public function count(): int;
 }
 
 final class FakeTallyActor extends Actor implements FakeTally
@@ -54,6 +59,19 @@ final class FakeTallyActor extends Actor implements FakeTally
     public function clear(): void
     {
         unset($this->state(FakeTallyState::class)->names, $this->state(FakeTallyState::class)->count);
+    }
+
+    #[\Override]
+    public function replace(int $count): void
+    {
+        unset($this->state(FakeTallyState::class)->names);
+        $this->state(FakeTallyState::class)->count = $count;
+    }
+
+    #[\Override]
+    public function count(): int
+    {
+        return $this->state(FakeTallyState::class)->count;
     }
 }
 
@@ -122,6 +140,20 @@ class FakeSidecarTest extends TestCase
         }
         self::assertNull($state->get('store', 'other')->value);
 
+        // The event of an outbox is published, not stored, and the rest is
+        $state->transaction('store', [
+            StateTransactionRequest::outboxEvent('order', 'placed'),
+            StateTransactionRequest::upsert('order', 'saved'),
+            StateTransactionRequest::upsert('stock', 3),
+        ]);
+        self::assertSame(['saved', 3], [$state->get('store', 'order')->value, $state->get('store', 'stock')->value]);
+        try {
+            $state->transaction('store', [StateTransactionRequest::delete('stock', etag: 'stale')]);
+            self::fail('The transaction must be rejected');
+        } catch (DaprException) {
+            self::assertSame(3, $state->get('store', 'stock')->value);
+        }
+
         // Dapr compares every ETag with the state before the transaction
         $etag = (string) $state->get('store', 'new')->etag;
         $state->transaction('store', [
@@ -138,7 +170,7 @@ class FakeSidecarTest extends TestCase
             ->daprClient(new FakeSidecar()->client())
             ->logger(new NullLogger())
             ->build();
-        $call = static fn(string $id, string $method, ?string $name = null): string => (string) $app->handle(
+        $call = static fn(string $id, string $method, string|int|null $name = null): string => (string) $app->handle(
             new ServerRequest('PUT', "/actors/Tally/{$id}/method/{$method}", body: json_encode($name)),
         )->getBody();
 
@@ -149,6 +181,8 @@ class FakeSidecarTest extends TestCase
         self::assertSame('3', $call('a', 'add', 'z'), 'a failed call saves nothing');
         $call('a', 'clear');
         self::assertSame('1', $call('a', 'add', 'x'));
+        $call('a', 'replace', 7);
+        self::assertSame('7', $call('a', 'count'), 'one key is deleted and another one written');
     }
 
     public function testPublishedEventsAreRecorded(): void
@@ -157,6 +191,7 @@ class FakeSidecarTest extends TestCase
         $pubsub = $sidecar->client()->pubsub;
         $pubsub->publish('bus', 'orders', ['id' => 1], ['ttlInSeconds' => 5]);
         $pubsub->publish('bus', 'logs', 'plain', contentType: 'text/plain');
+        $pubsub->publish('bus', 'audit', ['id' => 4], contentType: 'application/vnd.shop+JSON');
         self::assertSame([], $pubsub->publishBulk('bus', 'orders', [['id' => 2], ['id' => 3]])->failedMessages);
 
         self::assertEquals(
@@ -168,6 +203,7 @@ class FakeSidecarTest extends TestCase
             $sidecar->published('orders'),
         );
         self::assertSame('plain', $sidecar->published()[1]->data);
+        self::assertSame(['id' => 4], $sidecar->published('audit')[0]->data);
     }
 
     public function testPublishedCloudEventsAreRecordedAsTheyAreSent(): void
@@ -245,6 +281,14 @@ class FakeSidecarTest extends TestCase
 
         self::assertSame([EtagConflict::class, SidecarUnavailable::class], $failures);
         self::assertSame(3, $state->get('store', 'key', as: 'int')->value);
+    }
+
+    #[TestWith(['v1.0/secrets/vault/db'])]
+    #[TestWith(['/v1.0/secrets/vault/db?metadata.version=2'])]
+    public function testAnAnswerForAPathThatNoCallHasIsRefused(string $path): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new FakeSidecar()->respond('GET', $path, []);
     }
 
     public function testOtherApisAnswerWithRespondAndFailLoudlyWithoutIt(): void

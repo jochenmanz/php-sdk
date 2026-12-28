@@ -32,9 +32,9 @@ final class HelperProcessTest extends TestCase
     {
         $hasPython = trim((string) shell_exec('command -v python3')) !== '';
         $helpers = array_filter(self::HELPERS, static fn(array $helper): bool => $hasPython || !str_contains($helper[1], '.py'));
-        $code = 'namespace Dapr\Tests\Mocks; require "vendor/autoload.php"; $helper = %s; echo getmypid(), "\n"; while (true) { sleep(60); }';
+        $code = 'namespace Dapr\Tests\Mocks; chdir($argv[1]); require "vendor/autoload.php"; $helper = %s; echo getmypid(), "\n"; while (true) { sleep(60); }';
         $parents = array_map(static fn(array $helper): HelperProcess => HelperProcess::start(
-            [PHP_BINARY, '-r', sprintf($code, $helper[0])],
+            [PHP_BINARY, '-r', sprintf($code, $helper[0]), dirname(__DIR__, 2)],
             hasOutput: true,
         ), $helpers);
         $watched = [];
@@ -67,13 +67,13 @@ final class HelperProcessTest extends TestCase
     public function testASidecarWhoseClientIsGoneDoesNotGoOnWriting(): void
     {
         $sidecar = HelperProcess::start([PHP_BINARY, '-r', <<<'PHP'
-            require 'vendor/autoload.php';
+            require $argv[1];
             [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
             $sidecar = new Dapr\Tests\Mocks\GrpcServer(accepted: $server);
             fclose($client);
             $sidecar->write(Dapr\Grpc\Internal\Http2\Frame::PING, 0, 0, 'are you?');
             echo 'done';
-            PHP], hasOutput: true, limit: 10.0);
+            PHP, dirname(__DIR__, 2) . '/vendor/autoload.php'], hasOutput: true, limit: 10.0);
 
         self::assertSame(['done', 0], [stream_get_contents($sidecar->output), $sidecar->wait()]);
     }

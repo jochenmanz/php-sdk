@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
+use Dapr\Client\DaprClient;
 use Dapr\Client\StateTransactionRequest;
 use Dapr\Consistency\Consistency;
-use Dapr\Tests\DaprTests;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\TestCase;
 
-class StateTransactionBodyTest extends DaprTests
+class StateTransactionBodyTest extends TestCase
 {
     /**
      * @param list<StateTransactionRequest> $operations
@@ -18,11 +20,11 @@ class StateTransactionBodyTest extends DaprTests
     #[\PHPUnit\Framework\Attributes\DataProvider('operations')]
     public function testOperationsAreSentWithOnlyTheFieldsTheyCarry(array $operations, array $expected): void
     {
-        $stack = $this->getHttpClientStack([new Response(204)]);
+        $transport = new MockTransport([new Response(204)]);
 
-        $this->getNewStateHandler($stack->client)->transaction('store', $operations);
+        DaprClient::over($transport)->state->transaction('store', $operations);
 
-        $this->assertRequestBody(json_encode(['operations' => $expected]), $stack->history[0]['request']);
+        self::assertSame(json_encode(['operations' => $expected]), (string) $transport->history[0]['request']->getBody());
     }
 
     /** @return iterable<string, array{list<StateTransactionRequest>, list<array<string, mixed>>}> */

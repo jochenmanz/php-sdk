@@ -10,8 +10,6 @@ use Dapr\Tests\Fixtures\Laravel\MarkResponse;
 use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class LaravelRoutesTest extends TestCase
@@ -63,7 +61,6 @@ class LaravelRoutesTest extends TestCase
     private function boot(array $routes = [], array $subscriptions = []): Application
     {
         $app = new Application(['dapr' => ['subscriptions' => $subscriptions, 'routes' => $routes]]);
-        $app->instance(LoggerInterface::class, new NullLogger());
         $provider = new DaprServiceProvider($app);
         $provider->register();
         $provider->boot();

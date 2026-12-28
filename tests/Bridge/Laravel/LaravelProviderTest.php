@@ -15,8 +15,6 @@ use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 
 interface LaravelCounterClient
 {
@@ -217,7 +215,6 @@ class LaravelProviderTest extends TestCase
     {
         $app = new Application(['dapr' => $dapr]);
         new DaprServiceProvider($app)->register();
-        $app->instance(LoggerInterface::class, new NullLogger());
 
         return $app;
     }

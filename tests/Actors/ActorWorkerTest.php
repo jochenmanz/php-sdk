@@ -18,6 +18,7 @@ use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Tests\Mocks\CleanDaprEnvironment;
 use Dapr\Tests\Mocks\GrpcServer;
+use Dapr\Tests\Mocks\WebServer;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
 use DateInterval;
@@ -50,12 +51,6 @@ final class StreamedActorHost extends Actor implements StreamedActor
     public static int $most = 0;
 
     public static ?Closure $onNap = null;
-
-    #[\Override]
-    public function getType(): string
-    {
-        return 'Streamed';
-    }
 
     #[\Override]
     public function double(int $number): int
@@ -386,29 +381,15 @@ class ActorWorkerTest extends TestCase
 
     public function testADispatchingWorkerPassesCallsToTheWebServer(): void
     {
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        self::assertIsResource($socket);
-        $address = (string) stream_socket_get_name($socket, false);
-        fclose($socket);
-        $server = proc_open(
-            [PHP_BINARY, '-S', $address, __DIR__ . '/../Fixtures/actor-app.php'],
-            [['null'], ['null'], ['null']],
-            $pipes,
-            env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
-        );
-        self::assertIsResource($server);
+        $server = WebServer::start(__DIR__ . '/../Fixtures/actor-app.php', ['APP_API_TOKEN' => 'secret']);
         putenv('APP_API_TOKEN=secret');
         try {
-            for ($try = 0; $try < 100 && @fsockopen('127.0.0.1', (int) substr($address, 10)) === false; $try++) {
-                usleep(20_000);
-            }
-            $this->serve(new RemoteApp("http://{$address}", 5.0), [
+            $this->serve(new RemoteApp($server->url, 5.0), [
                 self::invoke('1', 'where', id: 'a/b'),
                 self::invoke('2', 'missing'),
             ]);
         } finally {
-            proc_terminate($server);
-            proc_close($server);
+            $server->stop();
         }
 
         self::assertSame('"cli-server a\/b"', $this->answers['1']['invoke_response']['data']);

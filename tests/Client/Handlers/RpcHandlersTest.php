@@ -5,18 +5,19 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\DaprClient;
+use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Client\JobFailurePolicy;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Exceptions\SidecarUnavailable;
-use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Mocks\GrpcListener;
+use Dapr\Tests\Mocks\TlsServer;
 use Dapr\Workflow\HistoryEvent;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -336,12 +337,7 @@ class RpcHandlersTest extends TestCase
     #[TestWith(['http/1.1', 'did not negotiate HTTP/2'])]
     public function testACallUsesTlsForAnHttpsEndpoint(string $protocol, ?string $failure): void
     {
-        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
-        $request = openssl_csr_new(['commonName' => 'localhost'], $key);
-        openssl_x509_export(openssl_csr_sign($request, null, $key, 1), $certificate);
-        openssl_pkey_export($key, $privateKey);
-        $file = (string) tempnam(sys_get_temp_dir(), 'cert');
-        file_put_contents($file, $certificate . $privateKey);
+        $file = TlsServer::certificateFor('localhost');
         $before = getenv('SSL_CERT_FILE');
         putenv("SSL_CERT_FILE={$file}");
         try {

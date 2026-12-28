@@ -13,7 +13,6 @@ use PHPUnit\Framework\TestCase;
 
 class LaravelObjectFactoryTest extends TestCase
 {
-
     public function testBindingResolutionFailureBecomesObjectCreationFailed(): void
     {
         $factory = new LaravelObjectFactory(new Container());

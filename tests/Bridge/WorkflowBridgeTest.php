@@ -176,7 +176,6 @@ class WorkflowBridgeTest extends TestCase
     {
         $app = new Application(['dapr' => $dapr]);
         new DaprServiceProvider($app)->register();
-        $app->instance(\Psr\Log\LoggerInterface::class, new \Psr\Log\NullLogger());
 
         return $app;
     }

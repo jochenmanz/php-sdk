@@ -9,7 +9,6 @@ use Dapr\Actors\Internal\ProxyCache;
 use Dapr\Actors\Internal\ProxyClass;
 use Dapr\Exceptions\Internal\CacheFailure;
 use Dapr\Tests\Fixtures\Actors\IFullActor;
-use Dapr\Tests\Fixtures\Actors\IMultiArgumentActor;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;

@@ -7,6 +7,7 @@ namespace Dapr\Tests\AppCallback;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
+use Dapr\Tests\Mocks\CleanDaprEnvironment;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -14,6 +15,8 @@ use Psr\Http\Message\ServerRequestInterface;
 
 abstract class CallbackTestCase extends TestCase
 {
+    use CleanDaprEnvironment;
+
     protected TopicLogger $logger;
 
     #[\Override]

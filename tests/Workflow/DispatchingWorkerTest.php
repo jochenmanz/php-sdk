@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Workflow;
 
-use Dapr\Tests\Mocks\MockTransport;
 use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Internal\Transport\SidecarTransport;
@@ -12,6 +11,8 @@ use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Tests\Mocks\MockTransport;
+use Dapr\Tests\Mocks\WebServer;
 use Dapr\Worker\Internal\AppTransport;
 use Dapr\Workflow\Internal\Worker\DispatchFailure;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
@@ -248,30 +249,12 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
      */
     private function withApp(Closure $test): string
     {
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        self::assertIsResource($socket);
-        $address = (string) stream_socket_get_name($socket, false);
-        fclose($socket);
-        $app = proc_open(
-            [PHP_BINARY, ...self::SETTINGS, '-S', $address, __DIR__ . '/../Fixtures/workflow-app.php'],
-            [['null'], ['null'], ['pipe', 'w']],
-            $pipes,
-            env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
-        );
-        self::assertIsResource($app);
+        $server = WebServer::start(__DIR__ . '/../Fixtures/workflow-app.php', ['APP_API_TOKEN' => 'secret'], self::SETTINGS);
         putenv('APP_API_TOKEN=secret');
         try {
-            $giveUp = hrtime(true) + 10e9;
-            while (($started = @stream_socket_client("tcp://{$address}")) === false && hrtime(true) < $giveUp) {
-                usleep(5_000);
-            }
-            self::assertIsResource($started, 'The web server has not started.');
-            fclose($started);
-            $test(AppTransport::to("http://{$address}/", 10.0));
+            $test(AppTransport::to("{$server->url}/", 10.0));
         } finally {
-            proc_terminate($app);
-            $log = (string) stream_get_contents($pipes[2]);
-            proc_close($app);
+            $log = $server->stop();
         }
 
         return $log;

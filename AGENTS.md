@@ -184,8 +184,8 @@ A test that fails under Infection for another reason than the mutant raises the 
 - `tests/` mirrors the folders of `src/`: the tests of `Dapr\Actors` are in `tests/Actors/`, in the namespace
   `Dapr\Tests\Actors`. Tests of the client handlers are in `tests/Client/Handlers/`. A class does not need a test file of its
   own: classes behind a seam are tested through it, as `KeyLedger` through actor callbacks in `TurnScheduleTest`.
-- `DaprTests.php`: Base test class that offers HTTP mocking helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
-- Tests queue HTTP answers in a `Mocks\MockTransport`, which also keeps the requests
+- Tests queue HTTP answers in a `Mocks\MockTransport`, which also keeps the requests. `Mocks\WebServer` runs a fixture on PHP's
+  web server.
 - A long test class is split by topic (`RetryTest`, `ExternalEventTest`, ...); what several of them need is in an abstract
   `...TestCase` next to them. Classes that only one test file uses may stay in that file, above the test class.
 - Shared fixtures are in `tests/Fixtures/`, stand-ins and harnesses in `tests/Mocks/`, one class per file (PSR-4).

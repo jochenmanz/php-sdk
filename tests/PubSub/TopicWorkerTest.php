@@ -14,12 +14,13 @@ use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Grpc\Internal\Http2\Frame;
-use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Internal\TopicStreams;
 use Dapr\PubSub\RoutingRule;
 use Dapr\PubSub\Subscription;
 use Dapr\PubSub\TopicWorker;
+use Dapr\Tests\Mocks\GrpcServer;
+use Dapr\Tests\Mocks\WebServer;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
 use GuzzleHttp\Psr7\Response;
@@ -305,31 +306,17 @@ class TopicWorkerTest extends TestCase
 
     public function testADispatchingWorkerPassesEventsToTheWebServer(): void
     {
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        self::assertIsResource($socket);
-        $address = (string) stream_socket_get_name($socket, false);
-        fclose($socket);
         $seen = (string) tempnam(sys_get_temp_dir(), 'topic');
-        $server = proc_open(
-            [PHP_BINARY, '-S', $address, __DIR__ . '/../Fixtures/topic-app.php'],
-            [['null'], ['null'], ['null']],
-            $pipes,
-            env_vars: ['APP_API_TOKEN' => 'secret', 'SEEN' => $seen] + getenv(),
-        );
-        self::assertIsResource($server);
+        $server = WebServer::start(__DIR__ . '/../Fixtures/topic-app.php', ['APP_API_TOKEN' => 'secret', 'SEEN' => $seen]);
         putenv('APP_API_TOKEN=secret');
         try {
-            for ($try = 0; $try < 100 && @fsockopen('127.0.0.1', (int) substr($address, 10)) === false; $try++) {
-                usleep(20_000);
-            }
-            $this->receive(new RemoteApp("http://{$address}/", 5.0), ['orders' => [
+            $this->receive(new RemoteApp("{$server->url}/", 5.0), ['orders' => [
                 self::event('a'),
                 self::event('fail'),
             ]], stopAfter: 2);
             self::assertSame("cli-server a\ncli-server fail\n", file_get_contents($seen));
         } finally {
-            proc_terminate($server);
-            proc_close($server);
+            $server->stop();
             unlink($seen);
         }
 

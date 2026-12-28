@@ -9,7 +9,6 @@ use Dapr\Tests\Bridge\WorkflowBridgeTest;
 use Dapr\Tests\Fixtures\Laravel\AppFormController;
 use Dapr\Tests\Fixtures\Laravel\AppPageController;
 use Dapr\Tests\Fixtures\Laravel\Counter;
-use Dapr\Tests\Fixtures\Laravel\RecordingAnyJobHandler;
 use Dapr\Tests\Fixtures\AppCallback\RecordingBindingHandler;
 use Dapr\Tests\Fixtures\AppCallback\RecordingJobHandler;
 use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
@@ -66,12 +65,12 @@ class LaravelFoundationTest extends TestCase
             'bindings' => [['name' => 'cron', 'handler' => RecordingBindingHandler::class]],
             'jobs' => [
                 ['name' => 'nightly', 'handler' => RecordingJobHandler::class],
-                ['name' => '*', 'handler' => RecordingAnyJobHandler::class],
+                ['name' => '*', 'handler' => 'app.any_job_handler'],
             ],
         ]);
         $app->singleton(RecordingTopicHandler::class);
         $app->singleton(RecordingJobHandler::class);
-        $app->singleton(RecordingAnyJobHandler::class);
+        $app->singleton('app.any_job_handler', RecordingJobHandler::class);
     }
 
     /**
@@ -126,7 +125,7 @@ class LaravelFoundationTest extends TestCase
         self::assertCount(1, $this->app->make(RecordingTopicHandler::class)->events);
         self::assertSame(
             ['x'],
-            array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->events),
+            array_map(static fn($job) => $job->name, $this->app->make('app.any_job_handler')->events),
         );
     }
 
@@ -170,7 +169,7 @@ class LaravelFoundationTest extends TestCase
         self::assertSame(200, $job->getStatusCode());
         self::assertSame(
             ['a/b'],
-            array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->events),
+            array_map(static fn($job) => $job->name, $this->app->make('app.any_job_handler')->events),
         );
     }
 

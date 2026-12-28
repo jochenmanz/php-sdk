@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Tests\Grpc\Internal;
 
 use Dapr\Grpc\Internal\Endpoint;
-use Dapr\Tests\Grpc\Internal\Http2\ConnectionTestCase;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
 
-final class EndpointTest extends ConnectionTestCase
+final class EndpointTest extends TestCase
 {
     #[DataProvider('endpoints')]
     public function testEndpointsHaveTheFormsOfEveryDaprSdk(string $endpoint, string $host, int $port, bool $tls): void

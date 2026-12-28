@@ -21,8 +21,6 @@ use GuzzleHttp\Psr7\ServerRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 #[Subscription('bus', 'orders', deadLetterTopic: 'dead', rules: [new RoutingRule('event.type == "paid"', '/orders/paid')])]
@@ -161,7 +159,6 @@ class SubscriberTest extends TestCase
             ['pubsub_name' => 'bus', 'topic' => 'orders', 'route' => '/a', 'handler' => DeclaredTopicsHandler::class],
         ]]]);
         new DaprServiceProvider($laravel)->register();
-        $laravel->instance(LoggerInterface::class, new NullLogger());
         $_ENV['SUBSCRIBER_TEST_BUS'] = 'bus';
         $kernel = new SymfonyBridgeKernel(
             ['subscriptions' => [
@@ -210,7 +207,6 @@ class SubscriberTest extends TestCase
         $laravel = new Application(['dapr' => ['invocations' => $invocations]]);
         new DaprServiceProvider($laravel)->register();
         $laravel->instance('app.invoked', new InvokedOrders());
-        $laravel->instance(LoggerInterface::class, new NullLogger());
         $kernel = new SymfonyBridgeKernel(['invocations' => $invocations], static function (ContainerBuilder $container): void {
             $container->register('app.invoked', InvokedOrders::class);
             $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Runs the workflow that never ends its turn in this process, like a worker; `WaitingInFinallyTest` starts it.
+ * Runs the workflow that never ends its turn in this process, like a worker; `DispatchingWorkerTest` starts it.
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';

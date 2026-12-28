@@ -15,7 +15,6 @@ final class WorkerConnectionTest extends WorkflowWorkerTestCase
 {
     private ?\Closure $onStopping = null;
 
-
     /**
      * Exceeds the worker's failure threshold, with work whose result can no longer be reported.
      *

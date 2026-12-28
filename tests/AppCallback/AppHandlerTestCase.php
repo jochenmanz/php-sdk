@@ -4,42 +4,27 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
-use Dapr\Client\DaprClient;
 use Dapr\Actors\ActorConfig;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Tests\DaprTests;
+use Dapr\Client\DaprClient;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
-use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
-use Dapr\Tests\Mocks\MockedHttpClientContainer;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
-use GuzzleHttp\Psr7\ServerRequest;
-use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\ServerRequestInterface;
 
-abstract class AppHandlerTestCase extends DaprTests
+abstract class AppHandlerTestCase extends CallbackTestCase
 {
-    protected ?MockedHttpClientContainer $sidecar = null;
-
-    protected TopicLogger $logger;
+    protected ?MockTransport $sidecar = null;
 
     /** The client that the app handler shares with the rest of the app. */
     protected DaprClient $client;
 
     #[\Override]
-    public function setUp(): void
+    protected function setUp(): void
     {
         parent::setUp();
         CallbackActor::$log = [];
         CallbackActor::$onRemind = null;
-        $this->logger = new TopicLogger();
-    }
-
-    #[\Override]
-    public function tearDown(): void
-    {
-        putenv('APP_API_TOKEN');
-        parent::tearDown();
     }
 
     /**
@@ -48,8 +33,8 @@ abstract class AppHandlerTestCase extends DaprTests
      */
     protected function handler(?callable $configure = null, array $sidecar = []): DaprAppHandler
     {
-        $this->sidecar = $this->getHttpClientStack($sidecar);
-        $this->client = DaprClient::over($this->sidecar->client);
+        $this->sidecar = new MockTransport($sidecar);
+        $this->client = DaprClient::over($this->sidecar);
         $builder = new DaprAppBuilder()
             ->actors(new ActorConfig(['CallbackActor' => CallbackActor::class], keepActive: true))
             ->daprClient($this->client)
@@ -59,21 +44,5 @@ abstract class AppHandlerTestCase extends DaprTests
         }
 
         return $builder->build();
-    }
-
-    /**
-     * @param array<string, string> $headers
-     */
-    protected function request(string $method, string $path, string $body = '', array $headers = []): ServerRequestInterface
-    {
-        return new ServerRequest($method, $path, $headers, $body);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function json(ResponseInterface $response): array
-    {
-        return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
     }
 }

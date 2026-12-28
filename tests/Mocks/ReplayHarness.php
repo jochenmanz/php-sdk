@@ -114,13 +114,13 @@ final class ReplayHarness
     }
 
     /**
-     * What the orchestrator recorded during the given turn (0-based; default: the latest).
+     * What the orchestrator recorded during the latest turn.
      *
      * @return list<mixed>
      */
-    public function observed(?int $turn = null): array
+    public function observed(): array
     {
-        return $this->turns[$turn ?? array_key_last($this->turns)]['observed'];
+        return $this->turns[array_key_last($this->turns)]['observed'];
     }
 
     /**

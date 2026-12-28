@@ -23,12 +23,6 @@ interface WhereActor
 final class WhereActorHost extends Actor implements WhereActor
 {
     #[\Override]
-    public function getType(): string
-    {
-        return 'Streamed';
-    }
-
-    #[\Override]
     public function where(): string
     {
         return PHP_SAPI . " {$this->id}";

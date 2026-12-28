@@ -28,12 +28,6 @@ final class StoredValueState
 
 final class StatefulActor extends Actor
 {
-    #[\Override]
-    public function getType(): string
-    {
-        return 'Stateful';
-    }
-
     public function write(string $value): string
     {
         $previous = $this->state(StoredValueState::class)->value;
@@ -50,12 +44,6 @@ final class ActivatingActor extends Actor
         private readonly ActorHandler $handler,
     ) {
         parent::__construct($id);
-    }
-
-    #[\Override]
-    public function getType(): string
-    {
-        return 'Activating';
     }
 
     #[\Override]

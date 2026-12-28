@@ -38,7 +38,6 @@ final class DecoratedCallbackActor extends CallbackActor implements DecoratedCal
 
 final class ActorCallbackTest extends AppHandlerTestCase
 {
-
     /** @return iterable<string, array{string, string, string}> */
     public static function methodCalls(): iterable
     {
@@ -122,7 +121,7 @@ final class ActorCallbackTest extends AppHandlerTestCase
     {
         $handler = $this->handler(function (DaprAppBuilder $builder): void {
             $services = new ConstructorObjectFactory([
-                ActorHandler::class => $this->getNewActorHandler($this->sidecar->client),
+                ActorHandler::class => $this->client->actor,
                 LoggerInterface::class => $this->logger,
             ]);
             $builder->objectFactory(new class($services) implements ObjectFactory {

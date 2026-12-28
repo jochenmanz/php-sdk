@@ -4,125 +4,62 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\State\StateItem;
 use Dapr\Client\Handlers\StateHandler;
-use Closure;
-use Dapr\Client\Internal\Transport\PollableTransport;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\EtagConflict;
+use Dapr\State\StateItem;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use GuzzleHttp\Promise\Promise;
-use GuzzleHttp\Promise\PromiseInterface;
-use GuzzleHttp\Psr7\Response;
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
-final class StateDeleteBatchTest extends TestCase implements Ticker
+final class StateDeleteBatchTest extends TestCase
 {
-    /** @var array<string, Promise> */
-    private array $open = [];
-    /** @var list<string> */
-    private array $cancelled = [];
-    /** @var list<string> */
-    private array $conflicting = [];
-    /** @var list<string> */
-    private array $received = [];
-
-    #[\Override]
-    public function tick(): void
-    {
-        foreach ($this->conflicting as $key) {
-            $this->open[$key]->reject(DaprException::fromResponse(
-                new Response(409, [], '{"errorCode":"ERR_STATE_CONFLICT","message":"etag"}'),
-            ));
-            unset($this->open[$key]);
-        }
-        $this->conflicting = [];
-    }
-
-    #[\Override]
-    public function inFlight(): int
-    {
-        return count($this->open);
-    }
-
     public function testCancellingTheGroupCancelsEveryPendingDelete(): void
     {
-        $sidecar = new VirtualSidecar(['bad' => 1], ['bad']);
+        $sidecar = new VirtualSidecar(['bad' => 1], ['bad'], defaultLatency: 9);
         Scheduler::get()->attach($sidecar);
-        Scheduler::get()->attach($this);
-        $state = $this->state();
+        $state = new StateHandler($sidecar);
 
         try {
             Concurrent::all(
-                static fn(): mixed => new StateHandler($sidecar)->get('s', 'bad'),
+                static fn(): mixed => $state->get('s', 'bad'),
                 static fn() => $state->delete('s', 'a', 'b'),
             );
             self::fail('Failure must be rethrown');
         } catch (DaprException) {
         }
 
-        self::assertEqualsCanonicalizing(['a', 'b'], $this->cancelled);
+        self::assertSame(['bad', 'a', 'b'], $sidecar->requested);
+        self::assertSame([2, 1], [$sidecar->cancelled, $sidecar->now]);
     }
 
     public function testAFailingMemberCancelsTheOthers(): void
     {
-        Scheduler::get()->attach($this);
-        $state = $this->state();
-        $this->conflicting = ['b'];
+        $conflict = [409, '{"errorCode":"ERR_STATE_CONFLICT","message":"etag"}'];
+        $sidecar = new VirtualSidecar(['a' => 9], answers: static fn(string $path): ?array => str_ends_with($path, '/b') ? $conflict : null);
+        Scheduler::get()->attach($sidecar);
 
         try {
-            Concurrent::all(static fn() => $state->delete('s', 'a', new StateItem('b', null, etag: 'stale')));
+            Concurrent::all(static fn() => new StateHandler($sidecar)->delete('s', 'a', new StateItem('b', null, etag: 'stale')));
             self::fail('Conflict must be rethrown');
         } catch (EtagConflict) {
         }
 
-        self::assertSame(['a'], $this->cancelled);
+        self::assertSame(['a', 'b'], $sidecar->requested);
+        self::assertSame([1, 1], [$sidecar->cancelled, $sidecar->now], 'The delete of "a" must not be waited for');
     }
 
     public function testAnInvalidEtagOnALaterMemberSendsNothing(): void
     {
+        $sidecar = new VirtualSidecar();
         try {
-            $this->state()->delete('s', 'a', new StateItem('b', null, etag: "bad\r\nvalue"));
+            new StateHandler($sidecar)->delete('s', 'a', new StateItem('b', null, etag: "bad\r\nvalue"));
             self::fail('Invalid ETag must be rejected');
-        } catch (\InvalidArgumentException) {
+        } catch (InvalidArgumentException) {
         }
 
-        self::assertSame([], $this->received, 'First delete must not be dispatched');
-    }
-
-    private function state(): StateHandler
-    {
-        $delete = function (string $path): PromiseInterface {
-            $key = rawurldecode(basename($path));
-            $this->received[] = $key;
-            $promise = new Promise(null, function () use ($key): void {
-                $this->cancelled[] = $key;
-                unset($this->open[$key]);
-            });
-            $this->open[$key] = $promise;
-
-            return $promise;
-        };
-
-        return new StateHandler(new class($delete) implements PollableTransport {
-            public function __construct(
-                private readonly Closure $delete,
-            ) {}
-
-            #[\Override]
-            public function isPolled(): bool
-            {
-                return true;
-            }
-
-            #[\Override]
-            public function request(string $method, string $path, array $options = []): PromiseInterface
-            {
-                return ($this->delete)($path);
-            }
-        });
+        self::assertSame([], $sidecar->requested, 'First delete must not be dispatched');
     }
 }

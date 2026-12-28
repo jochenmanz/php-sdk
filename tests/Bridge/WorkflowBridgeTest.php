@@ -123,9 +123,9 @@ class WorkflowBridgeTest extends TestCase
     public static function commandOptions(): iterable
     {
         foreach (['dapr:workflows', 'dapr:topics', 'dapr:actors'] as $command) {
-            yield "{$command}, not a number" => [$command, ['--concurrency' => 'many'], 'must be a number'];
             yield "{$command}, limit" => [$command, ['--concurrency' => '0'], 'must be at least 1'];
         }
+        yield 'dapr:workflows, not a number' => ['dapr:workflows', ['--concurrency' => 'many'], 'must be a number'];
         yield 'dapr:workflows, web server' => ['dapr:workflows', ['--dispatch' => 'http://127.0.0.1:1'], 'Set APP_API_TOKEN'];
     }
 

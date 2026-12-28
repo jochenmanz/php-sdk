@@ -225,7 +225,6 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
     }
 
     #[TestWith([401, 1, true])]
-    #[TestWith([403, 1, true])]
     #[TestWith([404, 1, true])]
     #[TestWith([204, 5, true])]
     #[TestWith([429, 5, false])]

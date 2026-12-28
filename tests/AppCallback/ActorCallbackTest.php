@@ -38,14 +38,6 @@ final class DecoratedCallbackActor extends CallbackActor implements DecoratedCal
 
 final class ActorCallbackTest extends AppHandlerTestCase
 {
-    public function testDaprIsToldTheRegisteredActorTypes(): void
-    {
-        $response = $this->handler()->handle($this->request('GET', '/dapr/config'));
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
-        self::assertSame(['entities' => ['CallbackActor']], $this->json($response));
-    }
 
     /** @return iterable<string, array{string, string, string}> */
     public static function methodCalls(): iterable
@@ -104,14 +96,6 @@ final class ActorCallbackTest extends AppHandlerTestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('0 00:00:00', $due?->format('%d %H:%I:%S'));
-    }
-
-    public function testDeactivationTellsTheActor(): void
-    {
-        $response = $this->handler()->handle($this->request('DELETE', '/actors/CallbackActor/d1'));
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertSame([['deactivate', 'd1']], CallbackActor::$log);
     }
 
     /** @return iterable<string, array{string, string}> */

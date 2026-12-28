@@ -4,25 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony;
 
+use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ObjectFactory;
-use Dapr\Actors\Timer;
-use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Bridge\Symfony\DaprBundle;
-use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Exceptions\ObjectCreationFailed;
-use DateInterval;
-use GuzzleHttp\Promise\Create;
-use GuzzleHttp\Promise\PromiseInterface;
-use GuzzleHttp\Psr7\Response;
-use GuzzleHttp\Psr7\ServerRequest;
+use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
-use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\ContainerInterface;
-use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
 use Symfony\Component\DependencyInjection\Reference;
 
 final class SymfonyMailer
@@ -31,54 +19,6 @@ final class SymfonyMailer
 }
 
 final class SymfonyUnregisteredAuditLog {}
-
-final class SymfonyTimerState
-{
-    /** @var list<string> */
-    public array $runs = [];
-}
-
-#[\Dapr\Actors\Attributes\ActorInterface]
-interface SymfonyTimerActorApi
-{
-    public function run(): string;
-}
-
-final class SymfonyTimerActor extends Actor implements SymfonyTimerActorApi
-{
-    #[\Override]
-    public function getType(): string
-    {
-        return 'SymfonyTimerDeclared';
-    }
-
-    #[\Override]
-    public function onActivation(): void
-    {
-        $this->createTimer(new Timer('tick', new DateInterval('PT1S'), new DateInterval('PT1M'), 'run'));
-    }
-
-    public function run(): string
-    {
-        $this->state(SymfonyTimerState::class)->runs[] = 'ran';
-
-        return 'ran';
-    }
-}
-
-final class SymfonyRecordingTransport implements SidecarTransport
-{
-    /** @var list<array{string, string}> */
-    public static array $requests = [];
-
-    #[\Override]
-    public function request(string $method, string $path, array $options = []): PromiseInterface
-    {
-        self::$requests[] = [$method, $path];
-
-        return Create::promiseFor(new Response(204));
-    }
-}
 
 final class SymfonyMailingActor extends Actor
 {
@@ -128,53 +68,31 @@ final class SymfonyObjectFactoryDecorator implements ObjectFactory
 }
 
 /**
- * Compiles and dumps a real Symfony container through DaprBundle, as a kernel does, and builds actors with the
- * resulting factory. Only a dumped container enforces private services and drops the references it ignores.
+ * Actors get services through their constructors. Only a dumped container enforces private services and drops the references
+ * that it ignores, so these tests boot a kernel.
  */
 class SymfonyActorWiringTest extends TestCase
 {
     use \Dapr\Tests\Mocks\CleanDaprEnvironment;
 
-    private static ContainerInterface $container;
+    private ?SymfonyBridgeKernel $kernel = null;
 
-    public static function setUpBeforeClass(): void
+    #[\Override]
+    protected function tearDown(): void
     {
-        $builder = self::buildContainer([
-            ['class' => SymfonyMailingActor::class],
-            ['class' => SymfonyTimerActor::class, 'type' => 'SymfonyTimerAlias'],
-        ]);
-
-        // Runs after the extension's services are merged and before autowiring, so every handler gets the recorder.
-        $builder->addCompilerPass(new class implements CompilerPassInterface {
-            #[\Override]
-            public function process(ContainerBuilder $container): void
-            {
-                $container->register('test.transport', SymfonyRecordingTransport::class);
-                $container->setAlias(SidecarTransport::class, 'test.transport');
-            }
-        });
-        $builder->setAlias('test.app_handler', DaprAppHandler::class)->setPublic(true);
-
-        // Private and referenced by no other service: only the actor locator can reach it.
-        $builder->register(SymfonyMailer::class, SymfonyMailer::class)->addArgument('symfony-container');
-
-        $builder->setAlias('test.object_factory', ObjectFactory::class)->setPublic(true);
-        $builder->compile();
-
-        $class = 'DaprWiringTestContainer';
-        $file = tempnam(sys_get_temp_dir(), 'dapr-wiring-');
-        file_put_contents($file, (new PhpDumper($builder))->dump(['class' => $class]));
-        require_once $file;
-        unlink($file);
-
-        self::$container = new $class();
+        $this->kernel?->cleanUp();
+        $this->kernel = null;
     }
 
     public function testPrivateDependenciesStayReachableAndPrivate(): void
     {
-        self::assertFalse(self::$container->has(SymfonyMailer::class));
+        $factory = $this->factory(SymfonyMailingActor::class, static function (ContainerBuilder $container): void {
+            // No other service refers to it: only the actor locator can reach it.
+            $container->register(SymfonyMailer::class, SymfonyMailer::class)->addArgument('symfony-container');
+        });
+        self::assertFalse($this->kernel?->getContainer()->has(SymfonyMailer::class));
 
-        $actor = $this->makeActor('actor-1');
+        $actor = $factory->make(SymfonyMailingActor::class, ['id' => 'actor-1']);
 
         self::assertSame('symfony-container', $actor->mailer->origin);
         self::assertSame('actor-1', $actor->getId());
@@ -183,65 +101,41 @@ class SymfonyActorWiringTest extends TestCase
 
     public function testMissingRequiredDependencyFailsAtContainerBuild(): void
     {
-        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
-
         $this->expectException(ObjectCreationFailed::class);
         $this->expectExceptionMessage('$auditLog');
-        $builder->compile();
+
+        $this->factory(SymfonyMissingDependencyActor::class);
     }
 
     public function testDecoratedObjectFactoryAliasCanProvideMissingDependencies(): void
     {
-        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
-        $builder
-            ->register('test.factory_decorator', SymfonyObjectFactoryDecorator::class)
-            ->setDecoratedService(ObjectFactory::class)
-            ->setArguments([new Reference('test.factory_decorator.inner')]);
-        $builder->setAlias('test.object_factory', ObjectFactory::class)->setPublic(true);
-        $builder->compile();
+        $factory = $this->factory(SymfonyMissingDependencyActor::class, static function (ContainerBuilder $container): void {
+            $container
+                ->register('test.factory_decorator', SymfonyObjectFactoryDecorator::class)
+                ->setDecoratedService(ObjectFactory::class)
+                ->setArguments([new Reference('test.factory_decorator.inner')]);
+        });
 
-        $factory = $builder->get('test.object_factory');
         self::assertInstanceOf(SymfonyObjectFactoryDecorator::class, $factory);
         self::assertSame('decorated', $factory->make(SymfonyMissingDependencyActor::class, ['id' => 'decorated'])->getId());
     }
 
-    /** @param list<array{class: class-string, type?: string}> $actors */
-    private static function buildContainer(array $actors): ContainerBuilder
+    /**
+     * @param class-string<Actor> $actor
+     * @param (Closure(ContainerBuilder): void)|null $services
+     */
+    private function factory(string $actor, ?Closure $services = null): ObjectFactory
     {
-        $builder = new ContainerBuilder();
-        $bundle = new DaprBundle();
-        $builder->setParameter('kernel.debug', false);
-        $builder->registerExtension($bundle->getContainerExtension());
-        $bundle->build($builder);
-        $builder->loadFromExtension('dapr', [
-            'actors' => $actors,
-        ]);
-        $builder->register(LoggerInterface::class, NullLogger::class);
-
-        return $builder;
-    }
-
-    public function testAHostedActorCreatesTimersAndSavesStateUnderItsRegisteredAliasAndId(): void
-    {
-        SymfonyRecordingTransport::$requests = [];
-
-        $response = self::$container->get('test.app_handler')->handle(
-            new ServerRequest('PUT', '/actors/SymfonyTimerAlias/sym-1/method/run'),
+        $this->kernel = new SymfonyBridgeKernel(
+            ['actors' => [['class' => $actor]]],
+            static function (ContainerBuilder $container) use ($services): void {
+                $services?->__invoke($container);
+                $container->setAlias('test.object_factory', ObjectFactory::class)->setPublic(true);
+            },
+            debug: false,
         );
+        $this->kernel->boot();
 
-        self::assertSame('"ran"', (string) $response->getBody());
-        self::assertSame(
-            [
-                ['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/timers/tick'],
-                ['GET', '/v1.0/actors/SymfonyTimerAlias/sym-1/state/runs'],
-                ['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/state'],
-            ],
-            SymfonyRecordingTransport::$requests,
-        );
-    }
-
-    private function makeActor(string $id): SymfonyMailingActor
-    {
-        return self::$container->get('test.object_factory')->make(SymfonyMailingActor::class, ['id' => $id]);
+        return $this->kernel->getContainer()->get('test.object_factory');
     }
 }

@@ -172,6 +172,7 @@ final class ConnectionTest extends ConnectionTestCase
                 self::fail('The call must fail');
             } catch (GrpcException $failure) {
                 self::assertSame($status, $failure->status);
+                self::assertStringContainsString("HTTP status {$http}", $failure->getMessage());
             }
         }
     }
@@ -216,10 +217,6 @@ final class ConnectionTest extends ConnectionTestCase
     /** @return iterable<string, array{Closure(GrpcServer): void, string}> */
     public static function brokenAnswers(): iterable
     {
-        yield 'HTTP 404 response' => [
-            static fn(GrpcServer $server) => $server->write(Frame::HEADERS, 5, 1, GrpcServer::block([':status' => '404'])),
-            'HTTP status 404',
-        ];
         yield 'end of stream without gRPC status' => [
             static fn(GrpcServer $server) => $server->write(Frame::DATA, Frame::END_STREAM, 1, ''),
             'without a status',
@@ -297,7 +294,7 @@ final class ConnectionTest extends ConnectionTestCase
         fclose($socket);
 
         $this->expectException(ConnectionFailed::class);
-        $this->expectExceptionMessage('could not be reached');
+        $this->expectExceptionMessageMatches('/gRPC port could not be reached: .*refused/');
         $isRelayed ? Connection::openRelayed($endpoint, 1.0) : Connection::open($endpoint, 1.0);
     }
 

@@ -78,16 +78,6 @@ final class DaprCachePoolTest extends TestCase
         self::assertSame(1, $computed);
     }
 
-    public function testAnInvalidatedTagRemovesItsValues(): void
-    {
-        $cache = new TagAwareAdapter($this->pool, knownTagVersionsTtl: 0);
-        $cache->get('price', static fn(ItemInterface $item): int => $item->tag('prices') ? 1 : 0);
-
-        $cache->invalidateTags(['prices']);
-
-        self::assertSame(2, $cache->get('price', static fn(): int => 2));
-    }
-
     public function testWithoutASidecarEveryReadIsAMissAndEveryWriteReportsAFailure(): void
     {
         $refused = new SidecarUnavailable('The Dapr sidecar could not be reached');

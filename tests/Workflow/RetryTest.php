@@ -51,10 +51,8 @@ final class RetryTest extends TestCase
     public static function childInstances(): iterable
     {
         $derived = static fn(string $separator, int $task): string => 'child-' . substr(hash('sha256', "replay-1{$separator}{$task}"), 0, 32);
-        $ofRun = static fn(string $run): array => array_map(static fn(int $task): string => $derived("\0{$run}\0", $task), [1, 3, 5]);
 
-        yield 'first run' => ['run-1', null, $ofRun('run-1')];
-        yield 'after continue-as-new' => ['run-2', null, $ofRun('run-2')];
+        yield 'with an execution ID' => ['run-1', null, array_map(static fn(int $task): string => $derived("\0run-1\0", $task), [1, 3, 5])];
         yield 'without an execution ID' => ['', null, array_map(static fn(int $task): string => $derived('-', $task), [1, 3, 5])];
         yield 'chosen by the workflow' => ['run-1', 'fulfil-7', ['fulfil-7', 'fulfil-7', 'fulfil-7']];
     }

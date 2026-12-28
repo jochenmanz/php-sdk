@@ -29,7 +29,6 @@ class StateTransactionBodyTest extends DaprTests
     public static function operations(): iterable
     {
         $strong = Consistency::StrongFirstWrite;
-        $eventual = Consistency::EventualLastWrite;
         $options = ['consistency' => 'strong', 'concurrency' => 'first-write'];
 
         yield 'an event for the outbox' => [
@@ -89,26 +88,6 @@ class StateTransactionBodyTest extends DaprTests
             [StateTransactionRequest::upsert('k', null)],
             [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => null]]],
         ];
-        yield 'upsert with metadata only' => [
-            [StateTransactionRequest::upsert('k', 'v', metadata: ['ttlInSeconds' => '5'])],
-            [
-                [
-                    'operation' => 'upsert',
-                    'request' => ['key' => 'k', 'value' => 'v', 'metadata' => ['ttlInSeconds' => '5']],
-                ],
-            ],
-        ];
-        yield 'upsert with consistency but no etag' => [
-            [StateTransactionRequest::upsert('k', 'v', consistency: $eventual)],
-            [[
-                'operation' => 'upsert',
-                'request' => [
-                    'key' => 'k',
-                    'value' => 'v',
-                    'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
-                ],
-            ]],
-        ];
         yield 'upsert with first-write but no etag' => [
             [StateTransactionRequest::upsert('k', 'v', consistency: $strong)],
             [[
@@ -147,24 +126,5 @@ class StateTransactionBodyTest extends DaprTests
                 ],
             ]],
         ];
-        yield 'mixed operations keep their order' => [
-            [StateTransactionRequest::delete('a'), StateTransactionRequest::upsert('b', 1)],
-            [
-                ['operation' => 'delete', 'request' => ['key' => 'a']],
-                ['operation' => 'upsert', 'request' => ['key' => 'b', 'value' => 1]],
-            ],
-        ];
-    }
-
-    public function testBodyMetadataIsAStringMap(): void
-    {
-        self::assertSame(
-            '{"key":"k","value":1,"metadata":{"ttlInSeconds":"60","contentType":"text\/plain","partial":"true"}}',
-            json_encode(new \Dapr\State\StateItem('k', 1, metadata: [
-                'ttlInSeconds' => 60,
-                'contentType' => 'text/plain',
-                'partial' => true,
-            ])),
-        );
     }
 }

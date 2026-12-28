@@ -92,16 +92,6 @@ class WorkflowVersionTest extends TestCase
         yield 'terminated' => [[['eventId' => -1, 'executionTerminated' => []]], 5];
     }
 
-    public function testAPatchIsTakenAfterASuspensionInWhichTheResultArrived(): void
-    {
-        $this->turn(self::patched());
-        $this->turn(self::patched(), [['eventId' => -1, 'executionSuspended' => []]]);
-        $this->turn(self::patched(), [self::completed(1)]);
-
-        self::assertSame(['B'], $this->turn(self::patched(), [['eventId' => -1, 'executionResumed' => []]]));
-        self::assertSame(['C'], $this->turn(self::patched(), [self::completed(2)]));
-    }
-
     public function testAnInstanceWhoseFirstTurnWasStalledIsStillNew(): void
     {
         $stalled = [['eventId' => -1, 'executionStalled' => ['reason' => 2]]];

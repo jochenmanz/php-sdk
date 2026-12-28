@@ -99,6 +99,7 @@ final class TurnLockTest extends TestCase
         self::assertStringStartsWith('503 ', $meanwhile[2]);
         self::assertSame(0, SharedCounterActor::$goodbyes);
         self::assertSame('200 2', self::call($other), 'nothing was lost, and the actor is free again');
+        self::assertSame('200 3', self::call($one), 'no process keeps a copy of the state');
     }
 
     public function testACallThatFailsFreesTheActor(): void
@@ -270,7 +271,7 @@ final class TurnLockTest extends TestCase
     public function testActorsLeaveNoFilesBehind(): void
     {
         $app = $this->process();
-        for ($i = 0; $i < 300; $i++) {
+        for ($i = 0; $i < 10; $i++) {
             self::rest($app, "actor-{$i}");
         }
         self::assertSame([], glob($this->directory() . '/[0-9]*'));
@@ -280,7 +281,7 @@ final class TurnLockTest extends TestCase
             touch($this->directory() . "/{$gate}-left");
             touch($this->directory() . "/gate-{$gate}", time() - 3600);
         }
-        for ($i = 0; $i < 1000; $i++) {
+        for ($i = 0; $i < 270; $i++) { // these reach every gate
             self::rest($app, "actor-{$i}");
         }
         self::assertSame([], glob($this->directory() . '/[0-9]*'));

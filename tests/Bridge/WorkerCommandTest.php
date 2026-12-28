@@ -127,6 +127,17 @@ final class WorkerCommandTest extends TestCase
         'dapr:actors' => RunActors::class,
     ];
 
+    /** Compiling its container takes a second, so the tests share it. */
+    private static ?SymfonyFrameworkKernel $kernel = null;
+
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        self::$kernel?->cleanUp();
+        self::$kernel = null;
+        parent::tearDownAfterClass();
+    }
+
     #[\Override]
     protected function setUp(): void
     {
@@ -242,7 +253,18 @@ final class WorkerCommandTest extends TestCase
     /** @param \Closure(CommandTester): mixed $run */
     private function inSymfony(string $command, \Closure $run): void
     {
-        $kernel = new SymfonyFrameworkKernel([...self::config(), 'transports' => ['cache' => true]], static function (ContainerBuilder $container) use ($command): void {
+        $kernel = self::$kernel ??= self::kernel();
+        try {
+            $kernel->boot();
+            $run(new CommandTester($kernel->getContainer()->get("test.{$command}")));
+        } finally {
+            $kernel->shutdown(); // the next boot loads the same container again, with new services
+        }
+    }
+
+    private static function kernel(): SymfonyFrameworkKernel
+    {
+        return new SymfonyFrameworkKernel([...self::config(), 'transports' => ['cache' => true]], static function (ContainerBuilder $container): void {
             $container->register(Customer::class, Customer::class);
             // Nothing of the app refers to the registry, as in an app that only injects the entity manager.
             $container->register('doctrine', CustomerRegistry::class)->setPublic(true)->setArguments([new Reference(Customer::class)])->addTag(
@@ -252,14 +274,10 @@ final class WorkerCommandTest extends TestCase
             foreach ([CustomerTopicHandler::class, CustomerActivity::class] as $handler) {
                 $container->register($handler, $handler)->setAutowired(true)->setAutoconfigured(true);
             }
-            $container->setAlias('test.command', self::COMMANDS[$command])->setPublic(true);
+            foreach (self::COMMANDS as $command => $class) {
+                $container->setAlias("test.{$command}", $class)->setPublic(true);
+            }
         });
-        try {
-            $kernel->boot();
-            $run(new CommandTester($kernel->getContainer()->get('test.command')));
-        } finally {
-            $kernel->cleanUp();
-        }
     }
 
     /**

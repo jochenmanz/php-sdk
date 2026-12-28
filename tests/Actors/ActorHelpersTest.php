@@ -122,17 +122,6 @@ class ActorHelpersTest extends DaprTests
         $handler->getTimer($reference, 'x');
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith(['"timers"'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['{"timers":[{"dueTime":"1s"}]}'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['{"timers":[{"name":"a","dueTime":"soon"}]}'])]
-    public function testAnUnreadableListIsMalformed(string $body): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: $body)]);
-
-        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
-        $this->getNewActorHandler($stack->client)->listTimers(new ActorReference('i', 'T'));
-    }
-
     public function testAnActorHasTheTypeItIsRegisteredUnder(): void
     {
         $actor = new HelpersTestActor('7');

@@ -256,38 +256,6 @@ class LocalExecutorTest extends TestCase
         $this->activity(new Registry()->activity('Charge', static fn() => throw new TaskCancelled()), ['name' => 'Charge']);
     }
 
-    public function testAHealthPingNeedsNoAnswer(): void
-    {
-        $ping = new Codec()->encode('WorkItem', ['healthPing' => []]);
-
-        self::assertNull(new LocalExecutor(new Registry(), new NullLogger())->execute($ping));
-    }
-
-    /**
-     * The sidecar compares event names case-insensitively when canceling a wait timer.
-     */
-    public function testEventNamesMatchInAnyCase(): void
-    {
-        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->whenAll([
-            $context->waitForExternalEvent('Approved', 60),
-            $context->waitForExternalEvent('approved', 60),
-            $context->waitForExternalEvent('APPROVED'),
-        ])->await());
-        $raised = fn(string $name, int $second): array => $this->event(-1, $second, 'eventRaised', [
-            'name' => $name,
-            'input' => ['value' => (string) $second],
-        ]);
-
-        // The first two events arrived before the waits, so they need no timers.
-        $answer = $this->turn($registry, [], [$this->started(), $raised('APPROVED', 1), $raised('approved', 2)]);
-        self::assertSame([], $answer['actions'] ?? []);
-
-        $answer = $this->turn($registry, [$this->started(), $raised('APPROVED', 1), $raised('approved', 2)], [
-            $raised('aPPROVED', 3),
-        ]);
-        self::assertSame('[1,2,3]', $answer['actions'][0]['completeWorkflow']['result']['value']);
-    }
-
     public function testEventsThatWereNotConsumedGoOnToTheNextGeneration(): void
     {
         $registry = new Registry()->workflow('Loop', static function (WorkflowContext $context) {

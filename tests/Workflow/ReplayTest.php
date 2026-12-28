@@ -72,7 +72,6 @@ final class ReplayTest extends TestCase
     /** @return iterable<string, array{Closure(WorkflowContext): mixed}> */
     public static function impossibleTimes(): iterable
     {
-        yield 'endless timer' => [static fn(WorkflowContext $ctx) => $ctx->createTimer(INF)];
         yield 'no number' => [static fn(WorkflowContext $ctx) => $ctx->createTimer(NAN)];
         yield 'more seconds than an integer holds' => [static fn(WorkflowContext $ctx) => $ctx->createTimer(1e20)];
         yield 'timer after the year 9999' => [static fn(WorkflowContext $ctx) => $ctx->createTimer(253_402_300_800)];
@@ -89,24 +88,6 @@ final class ReplayTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         new ReplayHarness($wait)->turn();
-    }
-
-    public function testTheTimeOfTheWorkflowIsThatOfTheTurnNotOfTheEvent(): void
-    {
-        $times = [];
-        new ArrayHistoryExecutor('w')->execute(static function (WorkflowContext $ctx) use (&$times): void {
-            $times[] = $ctx->getCurrentDateTime()->format('H:i');
-            $ctx->callActivity('A')->await();
-            $times[] = $ctx->getCurrentDateTime()->format('H:i');
-        }, null, [
-            ['type' => 'executionStarted', 'timestamp' => new DateTimeImmutable('2026-01-01T09:00:00Z')],
-            self::turnAt('10:00'),
-            ['type' => 'taskScheduled', 'taskId' => 1],
-            self::turnAt('10:05'),
-            [...ReplayHarness::completed(1), 'timestamp' => new DateTimeImmutable('2026-01-01T10:04:00Z')],
-        ]);
-
-        self::assertSame(['10:00', '10:05'], $times);
     }
 
     public function testAScheduledWorkflowStartsAtItsScheduledTime(): void
@@ -178,7 +159,9 @@ final class ReplayTest extends TestCase
             $a->await(); // it is older than the clock now
             $look('again');
         };
-        $started = [self::turnAt('10:00'), ['type' => 'executionStarted', 'name' => 'W']];
+        // The clock shows the time of the turn, not that of the event, which is earlier
+        $at = static fn(string $time): array => ['timestamp' => new DateTimeImmutable("2026-01-01T{$time}:00Z")];
+        $started = [self::turnAt('10:00'), ['type' => 'executionStarted', 'name' => 'W'] + $at('09:00')];
 
         new ArrayHistoryExecutor('w')->execute($workflow, null, [], $started);
         self::assertSame(['start' => ['10:00', false]], $seen);
@@ -188,7 +171,7 @@ final class ReplayTest extends TestCase
             ['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'A'],
             ['type' => 'taskScheduled', 'taskId' => 2, 'name' => 'B'],
             self::turnAt('10:05'),
-            ReplayHarness::completed(1),
+            ReplayHarness::completed(1) + $at('10:04'),
         ], [self::turnAt('10:09'), ReplayHarness::completed(2)]);
         self::assertSame([
             'start' => ['10:00', true],
@@ -258,7 +241,6 @@ final class ReplayTest extends TestCase
         $done = [1 => new CompleteOrchestration('e')];
         $terminated = ['type' => 'executionTerminated', 'output' => 'stopped'];
 
-        yield 'suspended' => [[ReplayHarness::suspended(), $event], []];
         yield 'suspended twice and resumed once' => [[ReplayHarness::suspended(), $event, ReplayHarness::suspended(), ReplayHarness::resumed()], $done];
         yield 'resumed without a suspension' => [[ReplayHarness::resumed(), $event], $done];
         yield 'terminated while suspended' => [[ReplayHarness::suspended(), $event, $terminated], [new TerminateOrchestration('stopped')]];

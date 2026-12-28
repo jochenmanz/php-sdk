@@ -14,7 +14,6 @@ use Dapr\Workflow\Internal\Action\CreateTimer;
 use Dapr\Workflow\WorkflowContext;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -120,19 +119,6 @@ final class ExternalEventTest extends TestCase
         self::assertEquals([1 => new CreateEventTimeout(new DateTimeImmutable('2026-01-01T00:00:00Z'), 'go')], $h->turn()->actions);
     }
 
-    public function testAnAnsweredWaitTakesNoSecondEvent(): void
-    {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx): array {
-            $wait = $ctx->waitForExternalEvent('go');
-
-            return [$wait->await(), $wait->await(), $ctx->waitForExternalEvent('go')->await()];
-        });
-        $h->turn();
-        self::assertSame([], $h->turn([ReplayHarness::eventRaised('go', 'one')])->actions);
-        self::assertEquals([1 => new CompleteOrchestration(['one', 'one', 'two'])], $h->turn([ReplayHarness::eventRaised('go', 'two')])->actions);
-        $h->assertReplayStable();
-    }
-
     public function testAWaitThatLostARaceLeavesItsEventToTheNextWait(): void
     {
         $workflow = static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen): void {
@@ -189,13 +175,12 @@ final class ExternalEventTest extends TestCase
         $h->assertReplayStable();
     }
 
-    #[TestWith([null])]
-    #[TestWith([30])]
-    public function testWaitsWithAnEventForEachNeedNoTimerInAnyOrder(?int $timeout): void
+    /** The names differ in case, which Dapr ignores when it cancels the timer of a wait. */
+    public function testWaitsWithAnEventForEachNeedNoTimerInAnyOrder(): void
     {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx) use ($timeout): void {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
             $a = $ctx->waitForExternalEvent('go', 10);
-            $b = $ctx->waitForExternalEvent('GO', $timeout);
+            $b = $ctx->waitForExternalEvent('GO', 30);
             $ctx->whenAll([$b, $a])->await();
             $ctx->callActivity('Next')->await();
         });

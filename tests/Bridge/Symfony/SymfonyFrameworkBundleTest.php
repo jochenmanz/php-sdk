@@ -203,7 +203,8 @@ class SymfonyFrameworkBundleTest extends TestCase
             $kernel->boot();
             $consume = new CommandTester($kernel->getContainer()->get('test.consume'));
 
-            self::assertSame(0, $consume->execute(['--all' => true, '--time-limit' => '1']));
+            // Reached at once, but Messenger looks at it only after it has asked every transport
+            self::assertSame(0, $consume->execute(['--all' => true, '--memory-limit' => '1']));
         } finally {
             $kernel->cleanUp();
         }

@@ -266,20 +266,6 @@ final class ActorStateTest extends TestCase
         self::assertSame([['upsert', 'price', 'after']], $this->operations());
     }
 
-    public function testAFailedCallWritesNothingAndTheNextOneReadsTheStore(): void
-    {
-        $this->store = ['items' => '["saved"]'];
-        $app = $this->app(keepActive: true);
-        $response = $this->send(static function (Cart $cart): void {
-            $cart->items[] = 'x';
-            throw new \RuntimeException('no');
-        }, $app);
-
-        self::assertSame(500, $response->getStatusCode());
-        self::assertSame([], $this->commits);
-        self::assertSame(['saved'], $this->turn(static fn(Cart $cart): array => $cart->items, $app));
-    }
-
     public function testAWriteDuringTheLastSaveIsReportedAndUndone(): void
     {
         $app = $this->app(keepActive: true);

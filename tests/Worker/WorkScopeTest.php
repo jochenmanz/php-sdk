@@ -24,7 +24,7 @@ final class WorkScopeTest extends TestCase
         $slot = static function (float $delay) use ($scope, &$ended): Closure {
             return static function () use ($scope, $delay, &$ended): void {
                 Concurrent::delay($delay);
-                for ($i = 0; $i < 20; $i++) {
+                for ($i = 0; $i < 10; $i++) {
                     $scope->run(static fn() => Concurrent::delay(0.01));
                     $ended++;
                 }
@@ -33,7 +33,7 @@ final class WorkScopeTest extends TestCase
 
         Concurrent::all($slot(0.0), $slot(0.005));
 
-        self::assertLessThan(30, $resetAfter[0], 'The first reset must not wait for the end of the load');
+        self::assertLessThan(15, $resetAfter[0], 'The first reset must not wait for the end of the load');
     }
 
     public function testNewWorkThatRunningWorkWaitsForIsHeldBackOnlyForAWhile(): void

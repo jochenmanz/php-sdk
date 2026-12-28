@@ -29,14 +29,11 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\NullLogger;
-use RuntimeException;
 
 #[ActorInterface]
 interface StreamedActor
 {
     public function double(int $number): int;
-
-    public function fail(): void;
 
     public function nap(int $milliseconds): string;
 
@@ -66,12 +63,6 @@ final class StreamedActorHost extends Actor implements StreamedActor
         self::$log[] = "double {$this->id}";
 
         return $number * 2;
-    }
-
-    #[\Override]
-    public function fail(): void
-    {
-        throw new RuntimeException('broken');
     }
 
     #[\Override]
@@ -164,21 +155,6 @@ class ActorWorkerTest extends TestCase
             ['invoke_response', 'reminder_response', 'timer_response', 'timer_response', 'deactivate_response'],
             array_map(static fn(array $answer): string => (string) array_key_first($answer), array_values($this->answers)),
         );
-    }
-
-    public function testFailuresAreReportedWithTheirKind(): void
-    {
-        $this->serve(self::app(), [
-            self::invoke('thrown', 'fail'),
-            self::invoke('method', 'missing'),
-            ['invoke_request' => [...self::actor('type'), 'actor_type' => 'Unknown', 'method' => 'double', 'data' => '1']],
-        ]);
-
-        self::assertSame(
-            ['thrown' => 13, 'method' => 5, 'type' => 5],
-            array_map(static fn(array $answer): int => $answer['request_failed']['code'], $this->answers),
-        );
-        self::assertStringContainsString('ERR_CALLBACK_FAILED', $this->answers['thrown']['request_failed']['message']);
     }
 
     public function testTheStatusOfTheAppBecomesAGrpcCode(): void

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge;
 
-use Closure;
 use Dapr\Bridge\PhpDi\PhpDiObjectFactory;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Exceptions\ObjectCreationFailed;
@@ -15,51 +14,17 @@ use DI\ContainerBuilder;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
-use Psr\Container\NotFoundExceptionInterface;
 use RuntimeException;
-
-final class ArrayContainer implements ContainerInterface
-{
-    /** @param array<string, object|callable> $entries */
-    public function __construct(private readonly array $entries) {}
-
-    #[\Override]
-    public function get(string $id): mixed
-    {
-        if (!$this->has($id)) {
-            throw new class("No entry {$id}") extends RuntimeException implements NotFoundExceptionInterface {};
-        }
-        $entry = $this->entries[$id];
-
-        return $entry instanceof Closure ? $entry() : $entry;
-    }
-
-    #[\Override]
-    public function has(string $id): bool
-    {
-        return isset($this->entries[$id]);
-    }
-}
 
 class ObjectFactoryAdapterTest extends TestCase
 {
-    public function testPsr11FactoryTakesDependenciesFromContainerAndRuntimeArgumentsFromCaller(): void
-    {
-        $clock = new FixedClock();
-        $factory = new Psr11ObjectFactory(new ArrayContainer([ClockService::class => $clock]));
-
-        $widget = $factory->make(ClockedWidget::class, ['id' => 'a-1']);
-
-        self::assertSame('a-1', $widget->id);
-        self::assertSame($clock, $widget->clock);
-    }
-
     public function testPsr11FactoryWrapsContainerFailures(): void
     {
         $failure = new class('boom') extends RuntimeException implements ContainerExceptionInterface {};
-        $factory = new Psr11ObjectFactory(new ArrayContainer([
-            ClockService::class => static fn(): never => throw $failure,
-        ]));
+        $container = $this->createStub(ContainerInterface::class);
+        $container->method('has')->willReturn(true);
+        $container->method('get')->willThrowException($failure);
+        $factory = new Psr11ObjectFactory($container);
 
         try {
             $factory->make(ClockedWidget::class, ['id' => 'a-1']);

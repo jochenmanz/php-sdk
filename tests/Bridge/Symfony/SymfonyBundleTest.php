@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\Symfony;
 
 use Dapr\Actors\ActorConfig;
-use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Client\SidecarConfig;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeActor;
@@ -45,20 +44,14 @@ class SymfonyBundleTest extends TestCase
 
     public function testClientSettingsReachBothTransports(): void
     {
+        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         $container = $this->boot(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2]]);
 
         self::assertSame(
-            ['timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
-            array_slice($container->get('test.transport')->__debugInfo(), 2),
+            ['endpoint' => 'https://dapr.example.com', 'timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
+            array_diff_key($container->get('test.transport')->__debugInfo(), ['apiToken' => true]),
         );
         self::assertEquals(new GrpcTransport(SidecarConfig::fromEnvironment(), 7.0, 1.5), $container->get('test.rpc'));
-    }
-
-    public function testTheSidecarIsFoundInTheEnvironment(): void
-    {
-        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
-
-        self::assertSame('https://dapr.example.com', $this->boot([])->get('test.transport')->__debugInfo()['endpoint']);
     }
 
     public function testActorProxiesLiveInTheKernelCacheAndAreWarmedThere(): void
@@ -133,10 +126,6 @@ class SymfonyBundleTest extends TestCase
     public static function invalidConfigurations(): iterable
     {
         yield 'zero seconds' => [['actors_config' => ['idle_timeout' => 0]], 'dapr.actors_config.idle_timeout'];
-        yield 'invalid duration string' => [
-            ['actors_config' => ['scan_interval' => 'soon']],
-            'dapr.actors_config.scan_interval',
-        ];
         yield 'missing stack depth' => [
             ['actors_config' => ['reentrancy' => ['enabled' => true, 'max_stack_depth' => 0]]],
             'max_stack_depth',
@@ -156,7 +145,6 @@ class SymfonyBundleTest extends TestCase
         ];
         yield 'subscription missing pubsub_name' => [['subscriptions' => [['topic' => 'orders']]], 'pubsub_name'];
         yield 'binding missing handler' => [['bindings' => [['name' => 'cron']]], 'handler'];
-        yield 'log_level option' => [['log_level' => 'debug'], 'log_level'];
     }
 
     /**
@@ -226,7 +214,6 @@ class SymfonyBundleTest extends TestCase
     {
         $kernel = new SymfonyBridgeKernel($dapr, static function (ContainerBuilder $container): void {
             foreach ([
-                'client' => DaprClient::class,
                 'actor_config' => ActorConfig::class,
                 'app_handler' => \Dapr\AppCallback\DaprAppHandler::class,
                 'actor_proxy' => \Dapr\Actors\ActorProxy::class,

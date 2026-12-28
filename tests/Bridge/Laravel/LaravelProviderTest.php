@@ -47,15 +47,16 @@ class LaravelProviderTest extends TestCase
 
     public function testClientSettingsReachTheTransport(): void
     {
-        $settings = static fn(SidecarTransport $http): array => array_slice($http->__debugInfo(), 2);
+        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
+        $settings = static fn(SidecarTransport $http): array => array_diff_key($http->__debugInfo(), ['apiToken' => true]);
 
         self::assertSame(
-            ['timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
+            ['endpoint' => 'https://dapr.example.com', 'timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2],
             $settings($this->app(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2]])->make(SidecarTransport::class)),
         );
         // No limit; and what comes from the environment is text
         self::assertSame(
-            ['timeout' => 0, 'connectTimeout' => 5000, 'retries' => 2],
+            ['endpoint' => 'https://dapr.example.com', 'timeout' => 0, 'connectTimeout' => 5000, 'retries' => 2],
             $settings($this->app(['client' => ['timeout' => null, 'retries' => '2']])->make(SidecarTransport::class)),
         );
     }
@@ -80,19 +81,6 @@ class LaravelProviderTest extends TestCase
         $client->workflow->getHistory('a');
 
         self::assertCount(3, $fake->rpcs, 'Every handler must use the transport of the container');
-    }
-
-    public function testTheSidecarIsFoundByEndpoint(): void
-    {
-        $previous = getenv('DAPR_HTTP_ENDPOINT');
-        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
-        try {
-            $found = $this->app([])->make(SidecarTransport::class);
-
-            self::assertSame('https://dapr.example.com', $found->__debugInfo()['endpoint']);
-        } finally {
-            $previous === false ? putenv('DAPR_HTTP_ENDPOINT') : putenv('DAPR_HTTP_ENDPOINT=' . $previous);
-        }
     }
 
     public function testDaprIsToldTheConfiguredActorsAndTheirSettings(): void
@@ -155,9 +143,11 @@ class LaravelProviderTest extends TestCase
         yield 'subscription without a topic' => [['subscriptions' => [['pubsub_name' => 'bus']]], 'dapr.subscriptions[0].topic'];
         yield 'binding without a handler' => [['bindings' => [['name' => 'cron']]], 'dapr.bindings[0].handler'];
         yield 'job without a name' => [['jobs' => [['handler' => 'x']]], 'dapr.jobs[0].name'];
-        yield 'bulk limit of zero' => [
-            ['subscriptions' => [['pubsub_name' => 'bus', 'topic' => 't', 'bulk' => ['max_messages_count' => 0]]]],
-            'maxMessagesCount',
+        yield 'invocation without a method' => [['invocations' => [['handler' => 'x']]], 'dapr.invocations[0].method'];
+        yield 'invocation without a handler' => [['invocations' => [['method' => 'x']]], 'dapr.invocations[0].handler'];
+        yield 'invocation without HTTP methods' => [
+            ['invocations' => [['method' => 'x', 'handler' => 'x', 'http_methods' => []]]],
+            'dapr.invocations[0].http_methods',
         ];
     }
 

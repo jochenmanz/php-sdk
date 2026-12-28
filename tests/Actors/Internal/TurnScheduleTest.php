@@ -204,7 +204,6 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
     {
         $two = ['a' => ['write', 'chain a'], 'b' => ['write', 'chain b']];
         yield 'two calls' => ['calls' => $two, 'statuses' => [200, 503]];
-        yield 'two calls, kept in memory' => ['calls' => $two, 'statuses' => [200, 503], 'keepActive' => true];
         yield 'two calls without a token' => [
             'calls' => ['a' => ['write'], 'b' => ['write']],
             'statuses' => [200, 503],

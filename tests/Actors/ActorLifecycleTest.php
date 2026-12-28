@@ -62,7 +62,7 @@ final class LifecycleActor extends Actor implements LifecycleActorApi
     public function onActivation(): void
     {
         self::$log[] = 'activated';
-        (self::$onActivation ?? static fn(): null => null)();
+        (self::$onActivation ?? static fn(): null => null)($this);
     }
 
     #[\Override]
@@ -220,6 +220,16 @@ class ActorLifecycleTest extends TestCase
             ['/v1.0/actors/A/007/timers/tick', '/v1.0/actors/B/2/timers/tick', '/v1.0/actors/A/007/timers/tick'],
             array_column($this->sidecar->requests, 'path'),
         );
+    }
+
+    public function testAnActorCanCreateATimerWhileItIsActivated(): void
+    {
+        LifecycleActor::$onActivation = static fn(LifecycleActor $actor) => $actor->startTimer('tick');
+        $this->sidecar->respond('POST', '/v1.0/actors/A/007/timers/tick', null);
+
+        self::assertSame(200, $this->put($this->app(), 'A/007', 'a')->getStatusCode());
+        self::assertSame(['A/007' => 'a'], $this->saved());
+        self::assertContains('/v1.0/actors/A/007/timers/tick', array_column($this->sidecar->requests, 'path'));
     }
 
     public function testNullReachesAParameterThatHasNoDefault(): void

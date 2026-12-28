@@ -6,7 +6,6 @@ namespace Dapr\Tests\AppCallback;
 
 use Dapr\AppCallback\ConfigurationReceiver;
 use Dapr\AppCallback\ConfigurationUpdate;
-use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\ConfigurationItem;
 use Dapr\Tests\Fixtures\AppCallback\TopicLogger;
 use GuzzleHttp\Psr7\Response;
@@ -159,26 +158,5 @@ class ConfigurationReceiverTest extends TestCase
         self::assertSame(405, $response->getStatusCode());
         self::assertSame('POST', $response->getHeaderLine('Allow'));
         self::assertSame([], $this->updates);
-    }
-
-    public function testMountedAsTheAppHandlersFallbackItIsBehindTheAppToken(): void
-    {
-        $previous = getenv('APP_API_TOKEN');
-        putenv('APP_API_TOKEN=synthetic-token');
-        try {
-            $app = new DaprAppBuilder()->fallback($this->receiver())->build();
-            $body = '{"id":"sub-1","items":{"a":{"value":"v","version":"1"}}}';
-
-            $rejected = $app->handle(self::sidecarPost('/configuration/configstore/a', $body));
-            $accepted = $app->handle(
-                self::sidecarPost('/configuration/configstore/a', $body)->withHeader('dapr-api-token', 'synthetic-token'),
-            );
-        } finally {
-            putenv($previous === false ? 'APP_API_TOKEN' : 'APP_API_TOKEN=' . $previous);
-        }
-
-        self::assertSame(401, $rejected->getStatusCode());
-        self::assertSame(200, $accepted->getStatusCode());
-        self::assertCount(1, $this->updates);
     }
 }

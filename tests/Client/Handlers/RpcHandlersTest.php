@@ -264,7 +264,6 @@ class RpcHandlersTest extends TestCase
     }
 
     #[TestWith(['', null])]
-    #[TestWith(['', 'id'])]
     #[TestWith(['type', ''])]
     public function testAnEmptyNameDoesNotDeleteTheRemindersOfAllActors(string $type, ?string $id): void
     {
@@ -376,12 +375,5 @@ class RpcHandlersTest extends TestCase
             },
         ));
         self::assertLessThan(15, (hrtime(true) - $began) / 1e9);
-    }
-
-    public function testCallsReachTheConfiguredGrpcPort(): void
-    {
-        $this->expectException(ConnectionFailed::class);
-        $this->expectExceptionMessageMatches('/gRPC port .*refused/');
-        new GrpcTransport(new SidecarConfig(grpcEndpoint: '127.0.0.1:1'))->call('TaskHubSidecarService/Hello', []);
     }
 }

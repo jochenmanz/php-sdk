@@ -13,7 +13,6 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Kernel;
 
 /**
@@ -23,6 +22,8 @@ use Symfony\Component\HttpKernel\Kernel;
  */
 final class SymfonyBridgeKernel extends Kernel
 {
+    use TemporaryKernel;
+
     private static int $instances = 0;
 
     /**
@@ -55,32 +56,5 @@ final class SymfonyBridgeKernel extends Kernel
             $container->register('app.any_job_handler', RecordingJobHandler::class);
             ($this->services)?->__invoke($container);
         });
-    }
-
-    #[\Override]
-    public function getProjectDir(): string
-    {
-        return dirname(__DIR__, 3);
-    }
-
-    #[\Override]
-    public function getCacheDir(): string
-    {
-        $temporary = realpath(sys_get_temp_dir()) ?: throw new \RuntimeException('Cannot resolve the test temp directory.');
-        return $temporary . '/dapr-bridge-kernel-' . getmypid() . '/' . $this->environment;
-    }
-
-    #[\Override]
-    public function getLogDir(): string
-    {
-        return $this->getCacheDir();
-    }
-
-    public function cleanUp(): void
-    {
-        $this->shutdown();
-        new Filesystem()->remove($this->getCacheDir());
-        // Remove the parent directory only if empty; another kernel in this run may still use it.
-        @rmdir(dirname($this->getCacheDir()));
     }
 }

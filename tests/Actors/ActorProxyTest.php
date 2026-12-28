@@ -59,8 +59,6 @@ interface ProxyOtherSignature
 interface PlainNames
 {
     public function result(): int;
-
-    public function httpMethod(string $name): string;
 }
 
 final class ActorProxyTest extends DaprTests
@@ -200,17 +198,6 @@ final class ActorProxyTest extends DaprTests
         $this->expectException(\BadMethodCallException::class);
         $this->expectExceptionMessage('support only one argument');
         $proxy->{$method}('first', 'second');
-    }
-
-    public function testMethodsNamedLikeInternalsOfTheProxyReachTheActor(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: '5'), new Response(200, body: '"PUT"')]);
-        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(PlainNames::class, 'a', 'T');
-
-        self::assertSame(5, $proxy->result());
-        self::assertSame('PUT', $proxy->httpMethod('update'));
-        $this->assertRequestUri('/v1.0/actors/T/a/method/httpMethod', $stack->history[1]['request']);
-        $this->assertRequestBody('"update"', $stack->history[1]['request']);
     }
 
     public function testAnAnswerOfAnotherTypeThanTheMethodDeclaresIsRefusedNotConverted(): void

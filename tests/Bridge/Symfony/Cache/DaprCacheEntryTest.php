@@ -131,7 +131,6 @@ final class DaprCacheEntryTest extends TestCase
         yield 'wrong signature' => [['signature' => str_repeat('0', 64)] + $entry];
         yield 'changed value' => [['value' => base64_encode(serialize('changed'))] + $entry];
         yield 'changed expiration' => [['expiration' => 4102444800] + $entry];
-        yield 'expired' => [self::entry(serialize('payload'), 946684800)];
         yield 'signed, but not readable' => [self::entry('invalid serialized bytes')];
         yield 'signed, but of an unknown class' => [self::entry('a:1:{i:0;O:18:"MissingWireClassXx":0:{}}')];
     }

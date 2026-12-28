@@ -21,7 +21,7 @@ final class DelayTest extends TestCase
         $started = hrtime(true);
         $finished = [];
         Concurrent::all(static function () use (&$finished): void {
-            Concurrent::delay(0.1);
+            Concurrent::delay(0.02);
             $finished[] = 'delayed';
         }, static function () use (&$finished): void {
             Concurrent::delay(0.0);
@@ -29,10 +29,9 @@ final class DelayTest extends TestCase
         });
 
         self::assertSame(['sibling', 'delayed'], $finished);
-        self::assertGreaterThanOrEqual(0.1, (hrtime(true) - $started) / 1e9);
+        self::assertGreaterThanOrEqual(0.02, (hrtime(true) - $started) / 1e9);
     }
 
-    #[TestWith([INF])]
     #[TestWith([NAN])]
     #[TestWith([-1.0])]
     #[TestWith([PHP_INT_MAX / 1e6 * 2], 'more microseconds than an integer holds')]

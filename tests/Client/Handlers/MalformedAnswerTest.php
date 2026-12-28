@@ -43,6 +43,10 @@ final class MalformedAnswerTest extends TestCase
             static fn(DaprClient $dapr) => $dapr->actor->getReminder($actor, 'r'),
             ['5', '{"dueTime":5}', '{"dueTime":"zzz"}', '{"dueTime":"1s","period":"Pxx"}'],
         ];
+        yield 'timers' => [
+            static fn(DaprClient $dapr) => $dapr->actor->listTimers($actor),
+            ['"timers"', '{"timers":[{"dueTime":"1s"}]}', '{"timers":[{"name":"a","dueTime":"soon"}]}'],
+        ];
         yield 'secret' => [static fn(DaprClient $dapr) => $dapr->secret->get('s', 'k'), ['not json', '5', '{"key":{"nested":1}}']];
         yield 'secrets in bulk' => [static fn(DaprClient $dapr) => $dapr->secret->getBulk('s'), ['"text"', '{"a":{"b":1}}']];
         yield 'invoked app' => [static fn(DaprClient $dapr) => $dapr->invoke->invoke('orders', 'create'), ['{oops']];

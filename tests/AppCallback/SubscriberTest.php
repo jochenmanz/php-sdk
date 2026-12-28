@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\AppCallback;
 
-use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\DeliveryStatus;
@@ -234,24 +233,5 @@ class SubscriberTest extends TestCase
             putenv('APP_API_TOKEN');
             $kernel->cleanUp();
         }
-    }
-
-    #[DataProvider('invalidInvocations')]
-    public function testLaravelRefusesAnInvalidInvocation(array $invocation, string $key): void
-    {
-        $app = new Application(['dapr' => ['invocations' => [$invocation]]]);
-        new DaprServiceProvider($app)->register();
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("dapr.invocations[0].{$key}");
-        $app->make(AppCallbacks::class);
-    }
-
-    /** @return iterable<string, array{array<string, mixed>, string}> */
-    public static function invalidInvocations(): iterable
-    {
-        yield 'missing method' => [['handler' => 'x'], 'method'];
-        yield 'missing handler' => [['method' => 'x'], 'handler'];
-        yield 'empty HTTP methods' => [['method' => 'x', 'handler' => 'x', 'http_methods' => []], 'http_methods'];
     }
 }

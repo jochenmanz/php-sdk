@@ -86,7 +86,8 @@ Any server running PHP 8.5 or later works. Keep these Dapr-specific constraints 
   `DAPR_GRPC_ENDPOINT`, `DAPR_API_TOKEN`, and `APP_API_TOKEN`.
 - **Long-running workers** (FrankenPHP worker mode, RoadRunner, Swoole). Build `DaprAppHandler` once per worker and
   reuse it across requests. For Swoole, follow [this example](hosting.md#in-a-swoole-server).
-- **Read-only file systems.** Create the [proxy classes of actors](actors.md#generated-proxy-classes) during the build.
+- **Read-only file systems.** Create the [proxy classes of actors](actors.md#generated-proxy-classes) during the build. An app that
+  hosts actors also needs a writable [folder for temporary files](actors.md#busy-actors).
 
 ## Workers
 

@@ -120,6 +120,12 @@ final readonly class ActorConfig implements \JsonSerializable
         return $this->keepActive;
     }
 
+    /** @internal */
+    public function isReentrant(): bool
+    {
+        return $this->reentrantConfig !== null;
+    }
+
     /**
      * @return array{
      *     entities: list<string>,

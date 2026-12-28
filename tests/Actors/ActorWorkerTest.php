@@ -341,7 +341,8 @@ class ActorWorkerTest extends TestCase
             ...$call['invoke_request'],
             'metadata' => ['Dapr-Reentrancy-Id' => $token],
         ]];
-        $this->serve(self::app(), [
+        $config = new ActorConfig(['Streamed' => StreamedActorHost::class], reentrantConfig: new ReentrantConfig());
+        $this->serve(self::app($config), [
             $with(self::invoke('1', 'nap', '30'), $running),
             $with(self::invoke('2', 'double', '4'), $incoming),
         ], concurrency: 2);

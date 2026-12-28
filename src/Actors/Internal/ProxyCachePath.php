@@ -9,9 +9,15 @@ final class ProxyCachePath
 {
     public static function defaultDirectory(): string
     {
+        return self::temporaryDirectory('dapr-actor-proxies');
+    }
+
+    /** One for each user, because users cannot trust the files of each other. */
+    public static function temporaryDirectory(string $name): string
+    {
         $temporary = realpath(sys_get_temp_dir()) ?: sys_get_temp_dir();
 
-        return rtrim($temporary, '/\\') . DIRECTORY_SEPARATOR . 'dapr-actor-proxies-' . self::effectiveUser();
+        return rtrim($temporary, '/\\') . DIRECTORY_SEPARATOR . "{$name}-" . self::effectiveUser();
     }
 
     public static function assertDirectory(string $directory): void

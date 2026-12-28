@@ -70,7 +70,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
    remembers their ETags
 2. **Actors** (`src/Actors/`): the base class `Actor`, ActorProxy, ActorConfig.
    Behind `Internal\ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
-   does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits and rolls back.
+   does no I/O. `Internal\TurnLock` keeps the turns of different PHP processes apart. `Internal\Activation` creates actors, `Internal\Settlement` commits and rolls back.
    `Actor::state()` hands out plain objects. `Internal\ActorStates` loads and saves those of one activation, and finds changes by
    comparing the JSON of each property (`Internal\TrackedProperty`) with what was saved last.
    Whoever holds a ticket finishes it, and unwinds it in a `finally` block.

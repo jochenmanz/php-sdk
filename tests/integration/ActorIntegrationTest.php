@@ -12,6 +12,12 @@ class ActorIntegrationTest extends IntegrationTestCase
         $this->assertTestPassed($result, 'Actor');
     }
 
+    public function testACallIsRefusedWhileAnAbandonedOneStillRuns(): void
+    {
+        $result = $this->doGet('/test/actors/abandoned');
+        $this->assertTestPassed($result, 'Actor call without a caller');
+    }
+
     public function testReminderAndTimerFire(): void
     {
         $result = $this->doGet('/test/actors/callbacks');

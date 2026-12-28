@@ -9,6 +9,7 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Attributes\ActorInterface;
+use Dapr\Actors\ReentrantConfig;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Client\DaprClient;
@@ -588,7 +589,11 @@ final class TurnScheduleTest extends TestCase implements SidecarTransport
     private function app(bool $keepActive): DaprAppHandler
     {
         return new DaprAppBuilder()
-            ->actors(new ActorConfig(['Scheduled' => ScheduledActor::class], keepActive: $keepActive))
+            ->actors(new ActorConfig(
+                ['Scheduled' => ScheduledActor::class],
+                reentrantConfig: new ReentrantConfig(),
+                keepActive: $keepActive,
+            ))
             ->daprClient($this->client = DaprClient::over($this))
             ->logger(new NullLogger())
             ->build();

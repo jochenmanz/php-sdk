@@ -175,12 +175,31 @@ class CloudEventTest extends TestCase
         CloudEvent::fromArray($raw);
     }
 
-    public function testAnEmptySubjectIsReceivedButNotSent(): void
+    public function testAnEmptyAttributeCannotBeSent(): void
     {
-        $event = CloudEvent::fromArray(['subject' => ''] + self::MINIMAL);
-
-        self::assertSame('', $event->subject);
         $this->expectException(LogicException::class);
-        $event->jsonSerialize();
+
+        new CloudEvent('a', 's', 't', subject: '')->jsonSerialize();
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, array<string, mixed>}> */
+    public static function eventsToForward(): iterable
+    {
+        $empty = ['subject' => '', 'datacontenttype' => '', 'dataschema' => ''];
+        yield 'empty attributes count as missing' => [$empty + self::MINIMAL, self::MINIMAL];
+        $binary = ['data_base64' => base64_encode("\xFF\x00"), 'datacontenttype' => 'image/png'] + self::MINIMAL;
+        yield 'binary data' => [$binary, $binary];
+        $unusual = ['x_y' => ['nested' => [1.5]], 'UPPER' => 'z', 'traceparent' => ''] + self::MINIMAL;
+        yield 'attributes that the specification does not allow' => [$unusual, $unusual];
+    }
+
+    /**
+     * @param array<string, mixed> $received
+     * @param array<string, mixed> $sent
+     */
+    #[DataProvider('eventsToForward')]
+    public function testAReceivedEventCanBePublishedAgain(array $received, array $sent): void
+    {
+        self::assertEquals($sent, json_decode(json_encode(CloudEvent::fromArray($received), JSON_THROW_ON_ERROR), true));
     }
 }

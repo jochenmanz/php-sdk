@@ -158,7 +158,8 @@ final readonly class CloudEvent implements \JsonSerializable
         // @mago-expect analysis:mixed-assignment — event JSON has no static type; it is checked below
         $value = $raw[$name] ?? null;
 
-        return is_scalar($value) ? (string) $value : null;
+        // Some publishers send an attribute without a value as empty text, which the specification does not allow.
+        return is_scalar($value) && $value !== '' ? (string) $value : null;
     }
 
     /**
@@ -206,6 +207,8 @@ final readonly class CloudEvent implements \JsonSerializable
             throw new LogicException('Cloud Event has an empty content type, schema or subject');
         }
 
+        $isBinary = is_string($this->data) && !mb_check_encoding($this->data, 'UTF-8');
+
         return array_filter(
             [
                 'id' => $this->id,
@@ -216,7 +219,7 @@ final readonly class CloudEvent implements \JsonSerializable
                 'dataschema' => $this->dataSchema,
                 'subject' => $this->subject,
                 'time' => $this->time === null ? null : self::formatTime($this->time),
-                'data' => $this->data,
+                $isBinary ? 'data_base64' : 'data' => $isBinary ? base64_encode($this->data) : $this->data,
                 'traceid' => $this->traceId,
             ] + $this->extensions,
             static fn(mixed $value): bool => $value !== null,

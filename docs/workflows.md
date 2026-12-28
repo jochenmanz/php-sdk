@@ -131,7 +131,7 @@ final readonly class Charge
 | The work runs in | the worker | your web server, one request per step |
 | At the same time | `concurrency` steps (1 by default), and only while they wait for the SDK | `concurrency` steps (8 by default), each in a PHP worker of its own |
 | New code after | a restart of the worker | the next request |
-| Good for | activities that wait for the SDK or are short, a container of its own | activities that block or compute, php-fpm |
+| Good for | activities that wait for the SDK or are short, a container of its own | activities that block or compute |
 
 For `dispatchingTo()`, register the same workflows in the web app:
 
@@ -139,7 +139,7 @@ For `dispatchingTo()`, register the same workflows in the web app:
 $handler = new \Dapr\AppCallback\DaprAppBuilder()->workflows($registry)->build();
 ```
 
-- Set the same [`APP_API_TOKEN`](deployment.md#tokens) for app, worker and sidecar. The worker signs its requests with it, and the
+- Set the same [`APP_API_TOKEN`](integration.md#tokens) for app, worker and sidecar. The worker signs its requests with it, and the
   app refuses all others. To use another secret, pass `secret:` to both methods.
 - Keep `concurrency` below the number of PHP workers. A step may take an hour (`timeout`), so check the request timeout of
   your web server too.
@@ -182,7 +182,7 @@ use Dapr\Workflow\Registry;
 $registry = new Registry(new Psr11ObjectFactory($container));
 ```
 
-For how to run a worker in production, see [Workers](deployment.md#workers).
+For how to run a worker in production, see [Workers](workers.md).
 
 ## Managing instances
 

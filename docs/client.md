@@ -15,7 +15,7 @@ $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: ['id' 
 ```
 
 In Symfony and Laravel, inject `DaprClient` instead. The settings below are under `dapr.client` in the configuration
-([Symfony](hosting.md#symfony), [Laravel](hosting.md#laravel)).
+([Symfony](integration.md#symfony), [Laravel](integration.md#laravel)).
 
 `create()` finds the sidecar through environment variables, which `dapr run` and Kubernetes set for you. It reads the
 process environment, then `$_SERVER` and `$_ENV`, so a `.env` file works too. In Laravel it also works with a cached
@@ -25,7 +25,7 @@ configuration.
 | --- | --- |
 | `DAPR_HTTP_PORT` | Port of the sidecar on localhost, 3500 by default |
 | `DAPR_HTTP_ENDPOINT` | Address of a sidecar elsewhere, such as `https://dapr.example.com`; wins over the port |
-| `DAPR_GRPC_PORT`, `DAPR_GRPC_ENDPOINT` | The same for gRPC, 50001 by default. Used by [workers](deployment.md#workers) and the few operations that Dapr offers only over gRPC |
+| `DAPR_GRPC_PORT`, `DAPR_GRPC_ENDPOINT` | The same for gRPC, 50001 by default. Used by [workers](workers.md) and the few operations that Dapr offers only over gRPC |
 | `DAPR_API_TOKEN` | Token that the sidecar expects from your app |
 
 ## Timeouts, retries and logging
@@ -99,7 +99,7 @@ $order = $client->state->get('statestore', 'order-1', as: Order::class)->value
 ```
 
 The same rules fill the properties of a state object and the result of an actor method, from its declared return type. In a
-[callback handler](hosting.md#handlers), `dataAs()` takes only classes, and throws a `MalformedPayload` when the payload is empty or
+[callback handler](integration.md#handlers), `dataAs()` takes only classes, and throws a `MalformedPayload` when the payload is empty or
 does not fit.
 
 - **Classes** are filled through their constructor parameters and remaining public properties. A class with a static

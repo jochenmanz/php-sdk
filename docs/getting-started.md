@@ -232,17 +232,17 @@ An exception in a handler appears in the output of `dapr run`, on a line with `[
 
 | Symptom | Cause |
 | --- | --- |
-| `ConnectionFailed` | The app was not started with `dapr run`, or `DAPR_HTTP_PORT` does not reach PHP, as under [php-fpm](deployment.md#web-servers) |
+| `ConnectionFailed` | The app was not started with `dapr run`, or `DAPR_HTTP_PORT` does not reach PHP: some servers do not pass on their environment |
 | `ERR_STATE_STORE_NOT_FOUND`, `ERR_PUBSUB_NOT_FOUND` | No component has this name. The sidecar logs the components it loads |
 | Events never arrive | No `--app-port`, or another component or topic name. `curl localhost:8080/dapr/subscribe` lists your subscriptions |
 | An event arrives again and again | The handler throws, so the event counts as failed |
-| Calls time out under load, but work one by one | Every PHP worker waits for a callback: [start more](deployment.md#web-servers) |
+| Calls time out under load, but work one by one | Every PHP worker waits for a callback: [start more](integration.md#several-php-workers) |
 
 ## Where to go next
 
-- **Symfony or Laravel:** [Symfony](hosting.md#symfony) and [Laravel](hosting.md#laravel) need three small steps, and
+- **Symfony or Laravel:** [Symfony](integration.md#symfony) and [Laravel](integration.md#laravel) need three small steps, and
   then handlers are ordinary services.
 - **A process with several steps** that survives crashes and waits for days: [workflows](workflows.md).
 - **An object with its own state** that takes one call at a time: [actors](actors.md).
 - **Everything the client can do:** [building blocks](building-blocks.md).
-- **Production:** [running and deploying](deployment.md).
+- **Production:** set the [tokens](integration.md#tokens), and see how to run [workers](workers.md).

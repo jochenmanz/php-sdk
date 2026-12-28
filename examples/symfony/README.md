@@ -23,4 +23,4 @@ curl -X POST localhost:8080/order/ada
 curl localhost:8080/cart/ada # empty again, once the event has arrived
 ```
 
-See [Symfony](../../docs/hosting.md#symfony) for all settings.
+See [Symfony](../../docs/integration.md#symfony) for all settings.

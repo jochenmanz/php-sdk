@@ -56,7 +56,7 @@ new \Dapr\AppCallback\SapiEmitter()->emit($handler->handle(\GuzzleHttp\Psr7\Serv
 PHP_CLI_SERVER_WORKERS=8 dapr run --app-id counter --app-port 8080 -- php -S 127.0.0.1:8080 public/index.php
 ```
 
-In Symfony and Laravel, list the class under `actors` in the [configuration](hosting.md#handlers).
+In Symfony and Laravel, list the class under `actors` in the [configuration](integration.md#handlers).
 
 Call it from any app that knows the interface:
 
@@ -77,7 +77,7 @@ both, and their state seems to come and go. So give each app names of its own.
 Two things have to be in place:
 
 - The state store needs the metadata `actorStateStore: "true"`. The one that `dapr init` creates has it.
-- The app needs [several PHP workers](deployment.md#web-servers), also when it calls its own actors.
+- The app needs [several PHP workers](integration.md#several-php-workers), also when it calls its own actors.
 
 ## The remote interface
 
@@ -220,7 +220,7 @@ same actors.
   `keepActive` keeps the objects and their state in memory. With several processes they would overwrite each other's changes.
 
 Set these and Dapr's own options with an `ActorConfig`, or under `actors_config` in the
-[Symfony](hosting.md#symfony) and [Laravel](hosting.md#laravel) configuration:
+[Symfony](integration.md#symfony) and [Laravel](integration.md#laravel) configuration:
 
 ```php
 use Dapr\Actors\ActorConfig;
@@ -309,7 +309,7 @@ php bin/console dapr:actors               # Symfony
 php artisan dapr:actors --concurrency=100 # Laravel
 ```
 
-For how to run it in production, see [Workers](deployment.md#workers).
+For how to run it in production, see [Workers](workers.md).
 
 - **No app port:** start its sidecar without `--app-port`. With one, Dapr calls the app over HTTP and refuses the stream with the message
   `actor callback streaming requires a gRPC app channel`.

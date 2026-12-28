@@ -23,8 +23,7 @@ function served(string $name): void
     $isFirst = !str_contains((string) file_get_contents((string) getenv('SEEN')), $name);
     file_put_contents((string) getenv('SEEN'), "{$name}\n", FILE_APPEND);
     if ($name === 'restart' && $isFirst) {
-        http_response_code(502); // as the proxy in front of an app that has just gone
-        exit();
+        define('IS_GONE', true);
     }
 }
 
@@ -48,4 +47,9 @@ $handler = new DaprAppBuilder()
     ->topic(new Subscription('pubsub', 'orders'), static fn(TopicEvent $event) => served($event->event->id))
     ->workflows(new Registry()->activity('Serve', static fn(mixed $context, string $name) => served($name)))
     ->build();
-new SapiEmitter()->emit($handler->handle(ServerRequest::fromGlobals()));
+$response = $handler->handle(ServerRequest::fromGlobals());
+if (defined('IS_GONE')) {
+    http_response_code(502); // as the proxy in front of an app that has just gone
+    exit();
+}
+new SapiEmitter()->emit($response);

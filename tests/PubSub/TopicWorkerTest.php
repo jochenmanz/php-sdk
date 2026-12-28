@@ -256,7 +256,7 @@ class TopicWorkerTest extends TestCase
         }
         ksort($data);
         self::assertSame(['bulk' => ['b', ['n' => 1]], 'raw' => ['r', '{"x":1}']], $data);
-        self::assertSame([0, 0], array_column($this->confirmed, 'status'));
+        self::assertEqualsCanonicalizing([['topic' => 'bulk', 'id' => 'b', 'status' => 0], ['topic' => 'raw', 'id' => 'r', 'status' => 0]], $this->confirmed);
     }
 
     public function testAStopConfirmsTheEventInProgressAndLeavesTheOthersToTheBroker(): void

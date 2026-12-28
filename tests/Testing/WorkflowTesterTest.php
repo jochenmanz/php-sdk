@@ -5,6 +5,11 @@ declare(strict_types=1);
 namespace Dapr\Tests\Testing;
 
 use Closure;
+use Dapr\Testing\Internal\TestClock;
+use Dapr\Testing\Internal\TestedApp;
+use Dapr\Testing\Internal\TestedWorkflows;
+use Dapr\Testing\Internal\WorkflowActions;
+use Dapr\Testing\Internal\WorkflowEngine;
 use Dapr\Testing\WorkflowTester;
 use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\ExternalEventTimeoutException;
@@ -491,13 +496,35 @@ class WorkflowTesterTest extends TestCase
         $tester->start('W');
     }
 
-    public function testAnEndlessLoopIsReported(): void
+    /** @return iterable<string, array{Closure(WorkflowContext): mixed, string}> */
+    public static function endlessLoops(): iterable
     {
-        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => $context->continueAsNew(null)));
+        yield 'each generation is short' => [
+            static fn(WorkflowContext $context) => $context->continueAsNew(null),
+            'keep running without waiting for anything',
+        ];
+        yield 'the history grows' => [
+            static function (WorkflowContext $context): never {
+                while (true) {
+                    $context->callActivity('Echo')->await();
+                }
+            },
+            "'W' took 10 turns",
+        ];
+    }
+
+    #[DataProvider('endlessLoops')]
+    public function testAnEndlessLoopIsReported(Closure $workflow, string $message): void
+    {
+        $clock = new TestClock(new DateTimeImmutable());
+        $app = new TestedApp(self::registry($workflow));
+        $workflows = new TestedWorkflows($clock);
+        $engine = new WorkflowEngine($app, $workflows, new WorkflowActions($app, $workflows, $clock), $clock, mostTurns: 10, mostTurnsAtOnce: 30);
+        $workflows->start('W', null);
 
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('endless loop');
-        $tester->start('W');
+        $this->expectExceptionMessage($message);
+        $engine->run();
     }
 
     private static function registry(Closure $workflow): Registry

@@ -15,6 +15,7 @@ use Dapr\State\StateItem;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\RecordedRequest;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
+use Dapr\Tests\Fixtures\AppCallback\CallbackActorApi;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -32,6 +33,8 @@ use Symfony\Component\DependencyInjection\Reference;
  */
 final class ReplacedClientTest extends TestCase
 {
+    use \Dapr\Tests\Mocks\CleanDaprEnvironment;
+
     private const array ACTORS = [['class' => CallbackActor::class, 'type' => 'CallbackActor']];
 
     private static ?SymfonyBridgeKernel $kernel = null;
@@ -61,7 +64,7 @@ final class ReplacedClientTest extends TestCase
                 ['actors' => self::ACTORS],
                 static function (ContainerBuilder $container): void {
                     $container->register(DaprClient::class, DaprClient::class)->setSynthetic(true)->setPublic(true);
-                    foreach ([StateHandler::class, DaprAppHandler::class] as $service) {
+                    foreach ([StateHandler::class, DaprAppHandler::class, ActorProxy::class] as $service) {
                         $container->setAlias("test.{$service}", $service)->setPublic(true);
                     }
                 },
@@ -93,6 +96,11 @@ final class ReplacedClientTest extends TestCase
             array_map(static fn(RecordedRequest $request): string => $request->path, $sidecar->requests),
         );
         self::assertSame(['turn-1'], (array) $sidecar->requests[1]->headers['dapr-reentrancy-id']);
+
+        $services->get($prefix . DaprAppHandler::class)->handle(new ServerRequest('PUT', '/actors/CallbackActor/a1/method/bump'));
+        self::assertSame('/v1.0/actors/CallbackActor/a1/state', array_last($sidecar->requests)->path, 'state of an actor');
+        $proxy = $services->get($prefix . ActorProxy::class)->get(CallbackActorApi::class, 'other', 'CallbackActor');
+        self::assertSame('other', $proxy->whoAmI());
     }
 
     public function testALoggerOfSymfonyMayUseTheClientItself(): void

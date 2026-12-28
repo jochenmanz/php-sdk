@@ -15,6 +15,12 @@ use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
 /** The files of generated proxies, which PHP executes. The framework bridges create them with `ProxyClass::warm()`. */
+/** PHP keeps a proxy class once it is loaded, so no other test may use this one. */
+interface OnlyHereActorApi
+{
+    public function ping(): void;
+}
+
 final class ProxyCacheTest extends TestCase
 {
     private string $directory;
@@ -95,7 +101,7 @@ final class ProxyCacheTest extends TestCase
     public function testAnUnusableDirectoryGivesWayToAPrivateOne(): void
     {
         touch("{$this->directory}/file");
-        $class = ProxyClass::for(IMultiArgumentActor::class, "{$this->directory}/file/proxies");
+        $class = ProxyClass::for(OnlyHereActorApi::class, "{$this->directory}/file/proxies");
         $directory = dirname((string) new ReflectionClass($class)->getFileName());
 
         self::assertSame(ProxyCache::defaultDirectory(), $directory);

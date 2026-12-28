@@ -238,7 +238,11 @@ class RpcHandlersTest extends TestCase
         self::assertSame(['name_prefix' => 'report-'], $this->sidecar->rpcs[0]['request']);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->client->jobs->deleteByPrefix('');
+        try {
+            $this->client->jobs->deleteByPrefix('');
+        } finally {
+            self::assertCount(1, $this->sidecar->rpcs);
+        }
     }
 
     public function testRemindersAreDeletedForATypeOrOneActor(): void
@@ -320,12 +324,10 @@ class RpcHandlersTest extends TestCase
         self::assertLessThan(15, (hrtime(true) - $began) / 1e9);
     }
 
-    #[TestWith([5.0, 5.0])]
-    #[TestWith([0.0, 0.0])]
-    public function testACallOpensAConnectionAndClosesIt(float $timeout, float $connect): void
+    public function testZeroMeansNoTimeLimit(): void
     {
         $listener = new GrpcListener();
-        $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "localhost:{$listener->port}"), $timeout, $connect);
+        $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "localhost:{$listener->port}"), 0.0, 0.0);
 
         self::assertSame([[]], Concurrent::all(static fn(): array => $rpc->call('TaskHubSidecarService/Hello', [])));
         self::assertSame(['/TaskHubSidecarService/Hello'], array_column($listener->connections[0]->headers, ':path'));

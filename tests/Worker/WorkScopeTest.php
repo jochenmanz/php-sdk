@@ -39,13 +39,16 @@ final class WorkScopeTest extends TestCase
     public function testNewWorkThatRunningWorkWaitsForIsHeldBackOnlyForAWhile(): void
     {
         $scope = new WorkScope(static fn(): null => null, holdAfter: 0.0, holdFor: 0.02);
-        $isDone = false;
+        [$isDone, $gotIt] = [false, false];
         Concurrent::all(
-            static fn() => $scope->run(static function () use (&$isDone): void {
-                for ($i = 0; $i < 200 && !$isDone; $i++) {
-                    Concurrent::delay(0.005);
-                }
-            }),
+            static function () use ($scope, &$isDone, &$gotIt): void {
+                $scope->run(static function () use (&$isDone, &$gotIt): void {
+                    for ($i = 0; $i < 200 && !$isDone; $i++) {
+                        Concurrent::delay(0.005);
+                    }
+                    $gotIt = $isDone;
+                });
+            },
             static function () use ($scope, &$isDone): void {
                 $scope->run(static fn(): null => null);
                 Concurrent::delay(0.001);
@@ -55,7 +58,7 @@ final class WorkScopeTest extends TestCase
             },
         );
 
-        self::assertTrue($isDone);
+        self::assertTrue($gotIt, 'The running work must get what it waits for');
     }
 
     /** Symfony's cache pools save what is deferred while they are reset, which is a call to the sidecar. */
@@ -66,12 +69,14 @@ final class WorkScopeTest extends TestCase
             Concurrent::delay(0.02);
             $customer = null;
         });
-        $serve = static fn(string $name): ?string => $scope->run(static function () use ($name, &$customer): ?string {
-            $customer = $name;
-            Concurrent::delay(0.03);
+        $serve = static function (string $name) use ($scope, &$customer): ?string {
+            return $scope->run(static function () use ($name, &$customer): ?string {
+                $customer = $name;
+                Concurrent::delay(0.03);
 
-            return $customer;
-        });
+                return $customer;
+            });
+        };
 
         [, $second] = Concurrent::all(static fn(): ?string => $serve('a'), static function () use ($serve): ?string {
             Concurrent::delay(0.04);

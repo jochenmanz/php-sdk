@@ -121,7 +121,7 @@ class StateTransactionBodyTest extends DaprTests
             ]],
         ];
         yield 'upsert with everything' => [
-            [StateTransactionRequest::upsert('k', ['a' => 1], Consistency::StrongLastWrite, '9', ['m' => 'x'])],
+            [StateTransactionRequest::upsert('k', ['a' => 1], Consistency::StrongLastWrite, '9', ['m' => true, 'ttlInSeconds' => 60])],
             [
                 [
                     'operation' => 'upsert',
@@ -129,7 +129,7 @@ class StateTransactionBodyTest extends DaprTests
                         'key' => 'k',
                         'value' => ['a' => 1],
                         'etag' => '9',
-                        'metadata' => ['m' => 'x'],
+                        'metadata' => ['m' => 'true', 'ttlInSeconds' => '60'],
                         'options' => $options,
                     ],
                 ],

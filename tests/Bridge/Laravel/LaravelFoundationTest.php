@@ -28,6 +28,8 @@ use PHPUnit\Framework\Attributes\DataProviderExternal;
  */
 class LaravelFoundationTest extends TestCase
 {
+    use \Dapr\Tests\Mocks\CleanDaprEnvironment;
+
     private const string EVENT = '{"specversion":"1.0","id":"e1","source":"test","type":"t","datacontenttype":"application/json","data":{"sku":"a-1"}}';
 
     /**
@@ -105,7 +107,10 @@ class LaravelFoundationTest extends TestCase
         $this->app->make(ExceptionHandler::class)->reportable(static fn(\DomainException $_): never => throw new \RuntimeException('tracker is down'));
         $this->app->bind(RecordingJobHandler::class, static fn(): never => throw new \DomainException('no such report'));
 
-        self::assertSame(500, $this->sidecarPost('/job/nightly', '{}', 'application/json')->getStatusCode());
+        $answer = $this->sidecarPost('/job/nightly', '{}', 'application/json');
+
+        self::assertSame(500, $answer->getStatusCode());
+        self::assertStringContainsString('ERR_CALLBACK_FAILED', (string) $answer->getContent(), 'Laravel itself also answers 500');
     }
 
     public function testASidecarPostWithoutATokenReachesTheHandlerWhileTheWebRouteIsRefused(): void

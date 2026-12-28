@@ -89,10 +89,10 @@ final class OperationsTest extends TestCase
             static fn(DaprClient $dapr) => $dapr->state->transaction('s/t', [
                 'named' => StateTransactionRequest::upsert('a', 42),
                 StateTransactionRequest::delete('b', Consistency::EventualLastWrite, '7'),
-            ]),
+            ], ['zone' => 1]),
             'POST /v1.0/state/s%2Ft/transaction',
             '{"operations":[{"operation":"upsert","request":{"key":"a","value":42}},'
-                . '{"operation":"delete","request":{"key":"b","etag":"7","options":{"consistency":"eventual","concurrency":"first-write"}}}]}',
+                . '{"operation":"delete","request":{"key":"b","etag":"7","options":{"consistency":"eventual","concurrency":"first-write"}}}],"metadata":{"zone":"1"}}',
         ];
         yield 'state query' => [
             static fn(DaprClient $dapr) => $dapr->state->query('s/t', ['page' => ['limit' => 5]], ['zone' => 'w']),

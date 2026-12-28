@@ -17,6 +17,8 @@ use Symfony\Contracts\Cache\ItemInterface;
 
 class SymfonyFrameworkBundleTest extends TestCase
 {
+    use \Dapr\Tests\Mocks\CleanDaprEnvironment;
+
     private static ?SymfonyFrameworkKernel $sharedKernel = null;
 
     private const string EVENT = '{"specversion":"1.0","id":"e1","source":"test","type":"t","data":{"sku":"a-1"}}';

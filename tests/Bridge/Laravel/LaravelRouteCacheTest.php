@@ -10,6 +10,8 @@ use Symfony\Component\Process\Process;
 
 class LaravelRouteCacheTest extends TestCase
 {
+    use \Dapr\Tests\Mocks\CleanDaprEnvironment;
+
     private const string EVENT = '{"specversion":"1.0","id":"e1","source":"test","type":"t","datacontenttype":"application/json","data":{"sku":"a-1"}}';
 
     private static string $app;

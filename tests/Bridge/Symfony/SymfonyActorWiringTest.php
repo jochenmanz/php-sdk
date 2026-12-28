@@ -133,6 +133,8 @@ final class SymfonyObjectFactoryDecorator implements ObjectFactory
  */
 class SymfonyActorWiringTest extends TestCase
 {
+    use \Dapr\Tests\Mocks\CleanDaprEnvironment;
+
     private static ContainerInterface $container;
 
     public static function setUpBeforeClass(): void

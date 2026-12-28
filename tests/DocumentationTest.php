@@ -58,7 +58,7 @@ class DocumentationTest extends TestCase
     public function testSnippetsCallTheClientAsItIs(string $document): void
     {
         foreach (self::snippets($document) as $line => $code) {
-            preg_match_all('/\$client->(\w+)->(\w+)(\((?:[^()]++|(?3))*\))/', $code, $calls, PREG_SET_ORDER);
+            preg_match_all('/\$(?:client|dapr|this->dapr)->(\w+)->(\w+)(\((?:[^()]++|(?3))*\))/', $code, $calls, PREG_SET_ORDER);
             foreach ($calls as [, $block, $method, $arguments]) {
                 $where = "{$document}, snippet at line {$line}: \$client->{$block}->{$method}()";
                 self::assertTrue(property_exists(DaprClient::class, $block), $where);

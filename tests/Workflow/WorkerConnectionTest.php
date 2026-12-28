@@ -13,6 +13,8 @@ use ReflectionProperty;
 
 final class WorkerConnectionTest extends WorkflowWorkerTestCase
 {
+    private ?\Closure $onStopping = null;
+
 
     /**
      * Exceeds the worker's failure threshold, with work whose result can no longer be reported.
@@ -133,6 +135,17 @@ final class WorkerConnectionTest extends WorkflowWorkerTestCase
 
     public function testAConnectionThatClosesDuringAStopEndsTheWorkOnIt(): void
     {
+        $server = $this->sidecar([self::activity('Stopping', 1)]);
+        $this->onStopping = function () use ($server): void {
+            $this->loop?->stop();
+            $server->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', 1, 0));
+        };
+
+        self::assertSame(['stopping'], $this->serveLongWork([$server], isStopped: true));
+    }
+
+    public function testWorkThatArrivesWithAStopIsLeftToTheNextWorker(): void
+    {
         $draining = new GrpcServer(function (GrpcServer $server, int $stream, string $path): void {
             if ($path === self::HELLO) {
                 self::answer($server, $stream);
@@ -144,7 +157,7 @@ final class WorkerConnectionTest extends WorkflowWorkerTestCase
             $server->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', $stream, 0));
         });
 
-        self::assertContains($this->serveLongWork([$draining], isStopped: true), [['long'], []]);
+        self::assertSame([], $this->serveLongWork([$draining], isStopped: true));
     }
 
     /**
@@ -158,6 +171,11 @@ final class WorkerConnectionTest extends WorkflowWorkerTestCase
         $registry = new Registry()
             ->activity('Long', static function () use (&$ran): void {
                 $ran[] = 'long';
+                Concurrent::delay(20);
+            })
+            ->activity('Stopping', function () use (&$ran): void {
+                $ran[] = 'stopping';
+                ($this->onStopping)();
                 Concurrent::delay(20);
             })
             ->activity('Buffered', static function () use (&$ran): void {

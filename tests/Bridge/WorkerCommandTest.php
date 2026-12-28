@@ -171,10 +171,11 @@ final class WorkerCommandTest extends TestCase
 
     public function testAWorkerThatReachesItsMemoryLimitReportsItsWorkAndTakesNoMore(): void
     {
-        $limit = (string) (memory_get_usage(true) + (24 * 1024 * 1024));
         $answers = $this->serveUntilTheWorkerEnds(['leak', 'b', 'c'], fn(\Closure $serve) => $this->inSymfony(
             'dapr:workflows',
-            static fn(CommandTester $tester) => $serve(static fn(): int => $tester->execute(['--memory-limit' => $limit])),
+            static fn(CommandTester $tester) => $serve(static fn(): int => $tester->execute([
+                '--memory-limit' => (string) (memory_get_usage(true) + (24 * 1024 * 1024)),
+            ])),
         ));
 
         self::assertSame(['leak: leak'], Customer::$kept);

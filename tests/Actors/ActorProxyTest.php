@@ -26,6 +26,11 @@ interface ActorTestTypedApi
     public function since(): \DateTimeInterface;
 }
 
+interface StopwatchInterface
+{
+    public function getType(): string;
+}
+
 interface ProxyShapes
 {
     public static function make(): self;
@@ -156,6 +161,8 @@ final class ActorProxyTest extends DaprTests
         self::assertSame('FullActor', $proxy->getType());
         $proxy->count(1);
         $this->assertRequestUri('/v1.0/actors/FullActor/id-1/method/count', $stack->history[0]['request']);
+        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(StopwatchInterface::class, 'id-1');
+        self::assertSame('Stopwatch', $proxy->getType());
     }
 
     /** @return iterable<string, array{class-string, string}> */

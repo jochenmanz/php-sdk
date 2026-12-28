@@ -67,12 +67,7 @@ class SymfonyBundleTest extends TestCase
         $kernel->boot();
         $proxyDir = $kernel->getCacheDir() . '/dapr/proxies';
 
-        self::assertSame(
-            [],
-            new \Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer([SymfonyCounterClient::class], $proxyDir)->warmUp(
-                $kernel->getCacheDir(),
-            ),
-        );
+        $kernel->getContainer()->get('test.proxy_warmer')->warmUp($kernel->getCacheDir());
         self::assertCount(1, glob($proxyDir . '/*.php') ?: []);
 
         $proxy = $kernel->getContainer()->get('test.actor_proxy')->get(SymfonyCounterClient::class, '1', 'Counter');

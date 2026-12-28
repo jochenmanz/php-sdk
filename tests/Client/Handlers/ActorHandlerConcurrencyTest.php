@@ -125,7 +125,8 @@ final class ActorHandlerConcurrencyTest extends TestCase
         self::assertInstanceOf(TaskCancelled::class, $thrown, 'Cancellation must propagate to the turn unchanged');
         $this->sidecar->requested = [];
         $later = $this->runtime->resolveActor($reference, static fn(Actor $actor): string => $actor->getId());
-        self::assertSame('a', $later, 'Actor should reactivate on the next turn');
+        self::assertSame('a', $later);
+        self::assertSame(['ping'], $this->sidecar->requested, 'Actor should reactivate on the next turn');
     }
 
     public function testATurnCancelledDuringItsCommitLeavesStateThatALaterTurnCanReadAndCommit(): void

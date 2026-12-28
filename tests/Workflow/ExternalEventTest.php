@@ -179,12 +179,13 @@ final class ExternalEventTest extends TestCase
     public function testWaitsWithAnEventForEachNeedNoTimerInAnyOrder(): void
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx): void {
-            $a = $ctx->waitForExternalEvent('go', 10);
-            $b = $ctx->waitForExternalEvent('GO', 30);
-            $ctx->whenAll([$b, $a])->await();
+            $a = $ctx->waitForExternalEvent('geprüft', 10);
+            $b = $ctx->waitForExternalEvent('GEPRÜFT', 30);
+            $c = $ctx->waitForExternalEvent('Geprüft', 20);
+            $ctx->whenAll([$b, $c, $a])->await();
             $ctx->callActivity('Next')->await();
         });
-        $actions = $h->turn([ReplayHarness::eventRaised('go'), ReplayHarness::eventRaised('go')])->actions;
+        $actions = $h->turn(array_fill(0, 3, ReplayHarness::eventRaised('geprüft')))->actions;
         self::assertSame([1], array_keys($actions));
         self::assertSame('Next', $actions[1]->name);
         $h->assertReplayStable();

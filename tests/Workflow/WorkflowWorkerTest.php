@@ -218,8 +218,28 @@ final class WorkflowWorkerTest extends WorkflowWorkerTestCase
             $registry->activity('Count', static fn() => 1);
         }
         WorkflowWorker::inProcess($registry);
-        $this->expectException(IllegalStateTransition::class);
-        $registry->activity('Late', static fn() => 2);
+        $refused = 0;
+        foreach ([$registry->activity(...), $registry->workflow(...)] as $register) {
+            try {
+                $register('Late', static fn() => 2);
+            } catch (IllegalStateTransition) {
+                $refused++;
+            }
+        }
+        self::assertSame(2, $refused, 'Other workers of the process would not know a late one');
+    }
+
+    public function testANameIsRegisteredOnlyOnce(): void
+    {
+        $registry = new Registry()->activity('Same', static fn() => 1)->workflow('Same', static fn() => 1);
+        foreach ([$registry->activity(...), $registry->workflow(...)] as $register) {
+            try {
+                $register('Same', static fn() => 2);
+                self::fail('One of them would never run');
+            } catch (InvalidArgumentException $refused) {
+                self::assertStringContainsString("'Same' is already registered", $refused->getMessage());
+            }
+        }
     }
 
     public function testFrameworkServiceIdsTakePrecedenceOverFunctionNames(): void

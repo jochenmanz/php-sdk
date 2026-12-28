@@ -184,6 +184,40 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
         }
     }
 
+    public function testAnExplicitSecretWinsOverTheTokenOfTheApp(): void
+    {
+        putenv('APP_API_TOKEN=for everything else');
+        $app = new DaprAppBuilder()->workflows(new Registry()->activity('Count', static fn() => 1), 'for workflows')->build();
+        $status = static fn(string $secret): int => $app->handle(
+            self::signed(self::activity('Count', 1), $secret)->withHeader('dapr-api-token', 'for everything else'),
+        )->getStatusCode();
+
+        self::assertSame([200, 401], [$status('for workflows'), $status('for everything else')]);
+        putenv('APP_API_TOKEN');
+        self::assertInstanceOf(WorkflowWorker::class, WorkflowWorker::dispatchingTo('http://127.0.0.1:1', secret: 'for workflows'));
+    }
+
+    public function testAnAppThatIsDownIsNotFlooded(): void
+    {
+        $executor = new HttpExecutor(new MockTransport(array_fill(0, 5, new Response(503))), 'secret', new NullLogger(), firstDelay: 0.02);
+        $began = hrtime(true);
+        try {
+            $executor->execute(self::activity('Charge', 1), static fn(): bool => true);
+            self::fail('The app never answers');
+        } catch (DispatchFailure) {
+        }
+
+        self::assertGreaterThanOrEqual(0.29, (hrtime(true) - $began) / 1e9, 'Each pause is twice as long as the one before');
+    }
+
+    /** Dapr would otherwise send the same item again, as often as the retry policy allows. */
+    public function testAnItemThatIsTooLargeIsNotRetried(): void
+    {
+        $result = self::dispatcher(new MockTransport([new Response(413)]))->execute(self::activity('Charge', 1), static fn(): bool => true);
+
+        self::assertTrue(new Codec()->decode('ActivityResponse', (string) $result?->message)['failureDetails']['isNonRetriable']);
+    }
+
     /**
      * @param list<Response|Throwable> $answers
      * @param string|null $outcome the error type of the reported failure, or null when the item stays unanswered

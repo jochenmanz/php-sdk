@@ -72,6 +72,16 @@ final class ReplayMismatchTest extends TestCase
             $retrying,
             "sequence ID 2 was recorded in history as activity 'Work', but the orchestrator code now produces timer",
         ];
+        yield 'timer instead of the one of a retry' => [
+            [['name' => 'Work-retry', 'origin' => 'activityRetry'] + self::TIMER],
+            static fn(WorkflowContext $ctx) => $ctx->createTimer(5),
+            'sequence ID 1 was recorded in history as timer',
+        ];
+        yield 'timer instead of the timeout of an event' => [
+            [['origin' => 'externalEvent:go'] + self::TIMER],
+            static fn(WorkflowContext $ctx) => $ctx->createTimer(5),
+            'sequence ID 1 was recorded in history as timer',
+        ];
         yield 'next attempt instead of a timer' => [
             [
                 self::ACTIVITY,

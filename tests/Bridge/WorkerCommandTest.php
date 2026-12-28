@@ -21,6 +21,7 @@ use Dapr\Tests\Mocks\GrpcListener;
 use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\Tests\Mocks\WebServer;
 use Dapr\Workflow\ActivityContext;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Orchestra\Testbench\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -42,6 +43,9 @@ final class Customer
     /** What a leak has left behind. */
     public static string $leaked = '';
 
+    /** @var array<string, mixed>|null what each piece of work found in the context of the log */
+    public static ?array $logContexts = null;
+
     public ?string $name = null;
 
     public function serve(string $name): void
@@ -50,6 +54,10 @@ final class Customer
             self::$leaked = str_repeat('x', 32 * 1024 * 1024);
         }
         self::$found[] = $this->name;
+        if (self::$logContexts !== null) {
+            self::$logContexts[] = Log::sharedContext();
+            Log::shareContext(['customer' => $name]);
+        }
         $this->name = $name;
         Concurrent::delay($name === 'slow' ? 0.05 : 0.0);
         self::$kept[] = "{$name}: {$this->name}";
@@ -148,6 +156,7 @@ final class WorkerCommandTest extends TestCase
         Customer::$found = [];
         Customer::$kept = [];
         Customer::$leaked = '';
+        Customer::$logContexts = null;
     }
 
     /** @return iterable<string, array{string}> */
@@ -170,10 +179,12 @@ final class WorkerCommandTest extends TestCase
     public function testLaravelForgetsScopedServicesAfterEachPieceOfWork(string $command): void
     {
         $this->app->scoped(Customer::class);
+        Customer::$logContexts = [];
         $laravel = $this->app->make(\Illuminate\Contracts\Console\Kernel::class);
         $this->serve($command, ['a', 'b', 'c'], static fn(): int => $laravel->call($command, ['--concurrency' => '1']));
 
         self::assertSame([null, null, null], Customer::$found);
+        self::assertSame([[], [], []], Customer::$logContexts);
     }
 
     public function testWorkInProgressKeepsItsServices(): void

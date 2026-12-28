@@ -65,7 +65,7 @@ class WorkflowBridgeTest extends TestCase
 
     public function testLaravelRunsTheConfiguredActivities(): void
     {
-        $app = $this->laravel(['activities' => ['charge-card' => 'app.charge']]);
+        $app = $this->laravel(['activities' => ['other' => 'app.other', 'charge-card' => 'app.charge']]);
         $app->bind('app.charge', static fn(): BridgeChargeActivity => new BridgeChargeActivity());
 
         $this->assertRunsTheActivity($app->make(DaprAppHandler::class));
@@ -112,6 +112,8 @@ class WorkflowBridgeTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function invalidHandlers(): iterable
     {
+        yield 'workflows as text' => [['workflows' => 'charge'], 'workflows'];
+        yield 'no class name for a version' => [['workflows' => ['charge' => ['v1' => '']]], 'workflows'];
         yield 'no version' => [['workflows' => ['charge' => []]], 'workflows'];
         yield 'non-string class name' => [['activities' => ['charge' => 1]], 'activities'];
         yield 'non-array value' => [['activities' => 'charge'], 'activities'];

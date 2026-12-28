@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Laravel;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use Dapr\Tests\Fixtures\Laravel\MarkResponse;
@@ -26,6 +27,16 @@ class LaravelRoutesTest extends TestCase
         self::assertSame('yes', $app->send('GET', '/healthz')->headers->get('X-Marked'));
     }
 
+    #[TestWith(['web'])]
+    #[TestWith([['name' => 'web']])]
+    #[TestWith([[7]])]
+    public function testMiddlewareIsAListOfNames(mixed $middleware): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('dapr.routes.middleware must be a list');
+        $this->boot(['middleware' => $middleware]);
+    }
+
     public function testTheRoutesCanBeTurnedOff(): void
     {
         self::assertCount(0, $this->boot(['enabled' => false])->router()->getRoutes());
@@ -36,6 +47,7 @@ class LaravelRoutesTest extends TestCase
     {
         yield 'space and colon' => ['my bus', 'orders:eu'];
         yield 'slash, braces and trailing dollar' => ['bus/main', '{orders}$'];
+        yield 'trailing space' => ['bus', 'late '];
     }
 
     #[DataProvider('topics')]

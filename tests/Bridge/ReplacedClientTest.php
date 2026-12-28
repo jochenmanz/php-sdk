@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge;
 
+use Dapr\State\Attributes\StateStore;
+use Dapr\State\StateManager;
 use Closure;
 use Dapr\Actors\ActorProxy;
 use Dapr\AppCallback\DaprAppHandler;
@@ -26,6 +28,12 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+
+#[StateStore('statestore')]
+final class ReplacedClientCart
+{
+    public int $count = 0;
+}
 
 /**
  * The guide tells applications to put the client of a `FakeSidecar` into the container for their tests. Everything that
@@ -55,6 +63,7 @@ final class ReplacedClientTest extends TestCase
             $provider->register();
             $provider->boot(); // creates the app handler for its routes
             $app->make(ActorProxy::class);
+            $app->make(StateManager::class);
             $app->instance(DaprClient::class, $client);
 
             return $app;
@@ -64,7 +73,7 @@ final class ReplacedClientTest extends TestCase
                 ['actors' => self::ACTORS],
                 static function (ContainerBuilder $container): void {
                     $container->register(DaprClient::class, DaprClient::class)->setSynthetic(true)->setPublic(true);
-                    foreach ([StateHandler::class, DaprAppHandler::class, ActorProxy::class] as $service) {
+                    foreach ([StateHandler::class, DaprAppHandler::class, ActorProxy::class, StateManager::class] as $service) {
                         $container->setAlias("test.{$service}", $service)->setPublic(true);
                     }
                 },
@@ -101,6 +110,9 @@ final class ReplacedClientTest extends TestCase
         self::assertSame('/v1.0/actors/CallbackActor/a1/state', array_last($sidecar->requests)->path, 'state of an actor');
         $proxy = $services->get($prefix . ActorProxy::class)->get(CallbackActorApi::class, 'other', 'CallbackActor');
         self::assertSame('other', $proxy->whoAmI());
+        $calls = count($sidecar->requests);
+        $services->get($prefix . StateManager::class)->loadObject(new ReplacedClientCart());
+        self::assertCount($calls + 1, $sidecar->requests);
     }
 
     public function testALoggerOfSymfonyMayUseTheClientItself(): void

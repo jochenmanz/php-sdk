@@ -7,6 +7,7 @@ namespace Dapr\Tests\Bridge\Symfony;
 use Dapr\Actors\ActorConfig;
 use Dapr\Client\Internal\Transport\GrpcTransport;
 use Dapr\Client\SidecarConfig;
+use Dapr\PubSub\Subscription;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeActor;
 use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
 use Dapr\Tests\Fixtures\Symfony\SymfonyPlainActor;
@@ -26,6 +27,9 @@ interface SymfonyDebugCounterClient
 {
     public function get(): int;
 }
+
+#[Subscription('bus', 'orders')]
+final class ClaimsToHandle {}
 
 class SymfonyBundleTest extends TestCase
 {
@@ -65,7 +69,8 @@ class SymfonyBundleTest extends TestCase
 
         $proxy = $kernel->getContainer()->get('test.actor_proxy')->get(SymfonyCounterClient::class, '1', 'Counter');
         self::assertInstanceOf(SymfonyCounterClient::class, $proxy);
-        self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'Proxy should load from the warmed file');
+        $file = (string) new \ReflectionClass($proxy)->getFileName();
+        self::assertSame(realpath($proxyDir), dirname($file), 'Proxy should load from the warmed file');
     }
 
     public function testInDebugModeProxiesWorkAlthoughTheRuntimeMakesTheKernelCacheWorldWritable(): void
@@ -164,6 +169,18 @@ class SymfonyBundleTest extends TestCase
         $this->expectExceptionMessage('app.missing');
 
         $this->kernel(['jobs' => [['name' => 'x', 'handler' => 'app.missing']]])->boot();
+    }
+
+    public function testAClassThatOnlyClaimsToHandleATopicFailsWhenTheContainerIsBuilt(): void
+    {
+        $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
+            $container->register(ClaimsToHandle::class, ClaimsToHandle::class)->addTag('dapr.topic_handler');
+        });
+        $this->kernels[] = $kernel;
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage(ClaimsToHandle::class);
+        $kernel->boot();
     }
 
     /** With several processes, an actor that stays in memory may work with an old state. */

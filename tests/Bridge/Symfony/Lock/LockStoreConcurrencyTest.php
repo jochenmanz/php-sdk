@@ -118,6 +118,28 @@ final class LockStoreConcurrencyTest extends TestCase
         self::assertTrue($this->store->exists($key));
     }
 
+    public function testAPendingAcquisitionIsStillKnownAfterAnotherStoreHasAcquiredTheKey(): void
+    {
+        $key = new Key('resource');
+        $sidecar = new VirtualSidecar(['/v1.0-alpha1/lock/slow' => 9], defaultLatency: 3);
+        Scheduler::get()->attach($sidecar);
+        $slow = new DaprLockStore(new LockHandler($sidecar), 'slow');
+        $quick = new DaprLockStore(new LockHandler($sidecar), 'quick');
+        $refused = null;
+
+        Concurrent::all(static fn() => $slow->save($key), static function () use ($slow, $quick, $key, &$refused): void {
+            $quick->save($key);
+            try {
+                $slow->save($key);
+            } catch (LockAcquiringException $failure) {
+                $refused = $failure;
+            }
+        });
+
+        self::assertInstanceOf(LockAcquiringException::class, $refused);
+        self::assertCount(2, $sidecar->requested);
+    }
+
     public function testTheFirstOfTwoStaggeredReleasesDoesNotConfirmTheOtherOne(): void
     {
         $key = new Key('resource');

@@ -98,7 +98,7 @@ final class DaprCachePoolTest extends TestCase
     public function testACommitThatFailsForOneValueStoresTheOthers(): void
     {
         $this->sidecar->respondOnce('POST', self::STORE, new Response(500));
-        foreach (['a' => 1, 'object' => new \stdClass(), 'b' => 2] as $key => $value) {
+        foreach (['object' => new \stdClass(), 'a' => 1, 'b' => 2] as $key => $value) {
             $this->pool->saveDeferred($this->pool->getItem($key)->set($value));
         }
 
@@ -106,6 +106,15 @@ final class DaprCachePoolTest extends TestCase
 
         $hits = array_map(static fn(ItemInterface $item): bool => $item->isHit(), iterator_to_array($this->pool->getItems(['a', 'object', 'b'])));
         self::assertEquals(['a' => true, 'object' => false, 'b' => true], $hits);
+    }
+
+    /** Symfony resets its services between two messages, and nobody commits after that. */
+    public function testAResetStoresWhatWasDeferred(): void
+    {
+        $this->pool->saveDeferred($this->pool->getItem('a')->set(1));
+        $this->pool->reset();
+
+        self::assertTrue(new DaprCachePool($this->sidecar->client()->state)->getItem('a')->isHit());
     }
 
     public function testATaskThatIsCancelledWhileItReadsTheCacheStops(): void

@@ -21,7 +21,9 @@ on:
       - 'src/Grpc/**'
       - 'src/Worker/**'
       - 'src/Workflow/**'
+      - 'tests/Fixtures/helper-process.php'
       - 'tests/Fixtures/workflow-registry.php'
+      - 'tests/Mocks/HelperProcess.php'
       - '.github/workflows/swoole.yml'
   pull_request:
     paths:
@@ -38,7 +40,9 @@ on:
       - 'src/Grpc/**'
       - 'src/Worker/**'
       - 'src/Workflow/**'
+      - 'tests/Fixtures/helper-process.php'
       - 'tests/Fixtures/workflow-registry.php'
+      - 'tests/Mocks/HelperProcess.php'
       - '.github/workflows/swoole.yml'
   workflow_dispatch:
 

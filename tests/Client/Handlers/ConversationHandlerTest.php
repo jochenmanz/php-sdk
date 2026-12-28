@@ -24,6 +24,7 @@ final class ConversationHandlerTest extends TestCase
 
         $asked = [ConversationMessage::system('Be brief.'), ConversationMessage::user('Umbrella?')];
         $reply = $conversation->converse('openai', $asked);
+        self::assertFalse(json_decode((string) $transport->lastRequest()?->getBody(), true)['scrubPii']);
         self::assertSame([null, 'c1', $calls], [$reply->text(), $reply->contextId, $reply->toolCalls()]);
         self::assertSame([
             ['ofSystem' => ['content' => [['text' => 'Be brief.']]]],

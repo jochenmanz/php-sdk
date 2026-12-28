@@ -33,6 +33,7 @@ final class ReminderFailurePolicyTest extends TestCase
 
     #[TestWith(['1m'], 'interval in minutes')]
     #[TestWith(['-1s'], 'negative interval')]
+    #[TestWith(['1sec'], 'unit that begins like seconds')]
     #[TestWith(['1s', -1], 'negative retries')]
     #[TestWith(['1s', 1, 'data'], 'data')]
     #[TestWith(['1s', 1, null, ''], 'no actor ID')]

@@ -55,6 +55,7 @@ class OutboxEventsTest extends TestCase
         $event = StateTransactionRequest::outboxEvent('a', 1);
         foreach ([
             [$event],
+            [StateTransactionRequest::upsert('a', 1, metadata: ['outbox.projection' => ' True '])],
             [StateTransactionRequest::delete('a'), $event],
             [StateTransactionRequest::upsert('a', 1), $event, $event],
         ] as $operations) {

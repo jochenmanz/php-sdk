@@ -41,10 +41,10 @@ final class StateHandlerTest extends TestCase
 
     public function testAQueryReturnsItsResultsAndTheTokenOfTheNextPage(): void
     {
-        $answer = '{"results":[{"key":"a","data":{"n":1},"etag":7},{"key":"b","error":"boom"}],"token":"next"}';
+        $answer = '{"results":[{"key":"a","data":{"n":1},"etag":7},{"key":"b","error":"boom"},{"key":"c","data":1,"etag":"x"}],"token":"next"}';
 
         self::assertEquals(
-            new StateQueryResponse([new StateQueryResult('a', ['n' => 1], '7', null), new StateQueryResult('b', null, null, 'boom')], 'next'),
+            new StateQueryResponse([new StateQueryResult('a', ['n' => 1], '7', null), new StateQueryResult('b', null, null, 'boom'), new StateQueryResult('c', 1, 'x', null)], 'next'),
             DaprClient::over(new MockTransport([new Response(200, [], $answer)]))->state->query('store', []),
         );
     }

@@ -298,6 +298,7 @@ class RpcHandlersTest extends TestCase
      * A server that accepts the connection and then stays silent, as a stalled TLS handshake or an overloaded sidecar.
      */
     #[TestWith(['127.0.0.1', 0.1, 30.0], 'timeout of the call')]
+    #[TestWith(['https://127.0.0.1', 0.1, 30.0], 'timeout of the call while it connects')]
     #[TestWith(['https://127.0.0.1', 30.0, 0.1], 'timeout of the connection')]
     public function testASilentServerDelaysNeitherTheDeadlineNorSiblings(string $host, float $timeout, float $connect): void
     {

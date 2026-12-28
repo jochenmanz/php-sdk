@@ -95,6 +95,7 @@ final class PubSubHandlerTest extends TestCase
             '{"failedEntries":["x"]}',
             '{"failedEntries":[]}',
             '{"failedEntries":[{"entryId":[]}]}',
+            '{"failedEntries":[{"entryId":"one","error":7}]}',
             '{"failedEntries":[{"entryId":"","error":"boom"}]}',
             '{"failedEntries":[{"entryId":"one","error":"boom"},{"error":"no id"}]}',
         ];

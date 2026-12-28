@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Closure;
+use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;
@@ -79,7 +80,7 @@ final class SidecarHandlerTest extends TestCase
         $logger = new TopicLogger();
         $transport = new MockTransport([new Response(500, [], '{"errorCode":"ERR","message":"still busy"}')]);
 
-        new SidecarHandler($transport, $logger)->createShutdownHandler()();
+        DaprClient::over($transport, logger: $logger)->sidecar->createShutdownHandler()();
 
         self::assertSame('/v1.0/shutdown', $transport->lastRequest()?->getUri()->getPath());
         self::assertSame('error', $logger->records[0][0] ?? null);

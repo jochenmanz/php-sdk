@@ -10,13 +10,14 @@ use Dapr\Client\DaprClient;
 use Dapr\Exceptions\DaprException;
 use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class ConfigurationHandlerTest extends TestCase
 {
     public function testItemsAreReadByKey(): void
     {
-        $answer = '{"a":{"value":"1","version":"7"},"b":{"value":"2","version":"8"}}';
+        $answer = '{"unreadable":null,"a":{"value":"1","version":"7"},"b":{"value":"2","version":"8"}}';
         $configuration = DaprClient::over(new MockTransport([new Response(200, [], $answer), new Response(204)]))->configuration;
 
         $items = $configuration->get('config');
@@ -24,6 +25,14 @@ final class ConfigurationHandlerTest extends TestCase
         self::assertSame(['a' => '1', 'b' => '2'], array_map(static fn(ConfigurationItem $item): string => $item->value, $items));
         self::assertSame('7', $items['a']->version);
         self::assertSame([], $configuration->get('config', ['missing']), 'Dapr 1.19 answers 204 when none of the keys exist');
+    }
+
+    #[TestWith(['', 'sub-1'])]
+    #[TestWith(['config', ''])]
+    public function testASubscriptionNeedsAStoreAndAnId(string $store, string $id): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new ConfigurationSubscription($store, $id);
     }
 
     public function testASubscriptionHasTheIdThatEndsIt(): void

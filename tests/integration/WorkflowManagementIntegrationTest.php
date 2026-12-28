@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
 use Dapr\Exceptions\DaprException;
+use Dapr\Tests\Mocks\HelperProcess;
 use Dapr\Workflow\WorkflowStatus;
 use PHPUnit\Framework\TestCase;
 
@@ -14,28 +15,21 @@ use PHPUnit\Framework\TestCase;
  */
 class WorkflowManagementIntegrationTest extends TestCase
 {
-    /** @var resource|null */
-    private $worker = null;
+    private ?HelperProcess $worker = null;
 
     #[\Override]
     protected function tearDown(): void
     {
-        if ($this->worker !== null) {
-            proc_terminate($this->worker);
-            proc_close($this->worker);
-        }
+        $this->worker?->stop();
     }
 
     public function testAnAppManagesTheWorkflowsOfAnother(): void
     {
-        $null = ['file', '/dev/null', 'w'];
-        $worker = proc_open([PHP_BINARY, __DIR__ . '/workflow-worker.php'], [1 => $null, 2 => $null], $pipes, env_vars: [
+        $this->worker = HelperProcess::start([PHP_BINARY, __DIR__ . '/workflow-worker.php'], environment: [
             'TEST_APP' => 'other',
             'DAPR_HTTP_PORT' => getenv('DAPR_TEST_OTHER_HTTP_PORT') ?: '3502',
             'DAPR_GRPC_PORT' => getenv('DAPR_TEST_OTHER_GRPC_PORT') ?: '3512',
-        ] + getenv());
-        self::assertIsResource($worker);
-        $this->worker = $worker;
+        ]);
         $client = DaprClient::create(timeout: 20.0);
         $client->sidecar->awaitStarted(maxAttempts: 30);
         $own = $client->workflow;
@@ -65,12 +59,7 @@ class WorkflowManagementIntegrationTest extends TestCase
     public function testAWorkflowStartsAtItsTime(): void
     {
         $workflows = DaprClient::create(timeout: 20.0)->workflow;
-        $this->worker = proc_open(
-            [PHP_BINARY, __DIR__ . '/workflow-worker.php'],
-            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-            $pipes,
-            env_vars: ['TEST_APP' => 'this'] + getenv(),
-        );
+        $this->worker = HelperProcess::start([PHP_BINARY, __DIR__ . '/workflow-worker.php'], environment: ['TEST_APP' => 'this']);
         $startAt = null;
         $id = $this->onceConnected(static function () use ($workflows, &$startAt): string {
             $startAt = new DateTimeImmutable('+3 seconds');

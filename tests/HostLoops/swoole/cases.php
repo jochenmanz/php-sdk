@@ -32,6 +32,7 @@ use function Dapr\Tests\HostLoops\runCancellationProbe;
 
 use const Dapr\Tests\HostLoops\LATENCY;
 use const Dapr\Tests\HostLoops\LIMIT;
+use Dapr\Tests\Mocks\HelperProcess;
 
 require dirname(__DIR__, 3) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/common/common.php';
@@ -515,11 +516,8 @@ function endlessWorkflow(): array
     fclose($probe);
     putenv('APP_API_TOKEN=secret');
     // A pipe that is full stops a loop that writes, so a failure of this case cannot fill the disk.
-    $server = proc_open(
-        [PHP_BINARY, __DIR__ . '/server.php', explode(':', $address)[1]],
-        [['null'], ['pipe', 'w'], ['redirect', 1]],
-        $pipes,
-    );
+    $command = [PHP_BINARY, __DIR__ . '/server.php', explode(':', $address)[1]];
+    $server = HelperProcess::start(['sh', '-c', 'exec "$@" 2>&1', 'sh', ...$command], hasOutput: true);
     $isHealthy = static function (float $seconds) use ($address): bool {
         $giveUp = microtime(true) + $seconds;
         do {
@@ -547,10 +545,9 @@ function endlessWorkflow(): array
         $goesOn = $isHealthy(5);
         usleep(200_000); // the other worker may have answered before the new one has started
     } finally {
-        proc_terminate($server);
-        $log = (string) stream_get_contents($pipes[1], 1_000_000);
-        fclose($pipes[1]);
-        proc_close($server);
+        $server->signal();
+        $log = (string) stream_get_contents($server->output, 1_000_000);
+        $server->stop();
     }
     $messages = substr_count($log, 'Workflow order-1 waits in an endless loop');
     $workers = substr_count($log, 'worker started');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
+use Dapr\Tests\Mocks\HelperProcess;
 use Dapr\Workflow\WorkflowStatus;
 use PHPUnit\Framework\TestCase;
 
@@ -15,7 +16,7 @@ class OtherAppWorkflowIntegrationTest extends TestCase
 {
     private const string OTHER_APP = 'other-app';
 
-    /** @var list<resource> */
+    /** @var list<HelperProcess> */
     private array $workers = [];
 
     private DaprClient $client;
@@ -35,8 +36,7 @@ class OtherAppWorkflowIntegrationTest extends TestCase
     #[\Override]
     protected function tearDown(): void
     {
-        array_map(proc_terminate(...), $this->workers);
-        array_map(proc_close(...), $this->workers);
+        array_map(static fn(HelperProcess $worker) => $worker->stop(), $this->workers);
         $this->workers = [];
     }
 
@@ -57,10 +57,6 @@ class OtherAppWorkflowIntegrationTest extends TestCase
      */
     private function startWorker(array $environment = []): void
     {
-        $null = ['file', '/dev/null', 'w'];
-        $command = [PHP_BINARY, __DIR__ . '/workflow-worker.php'];
-        $worker = proc_open($command, [1 => $null, 2 => $null], $pipes, env_vars: $environment + getenv());
-        self::assertIsResource($worker);
-        $this->workers[] = $worker;
+        $this->workers[] = HelperProcess::start([PHP_BINARY, __DIR__ . '/workflow-worker.php'], environment: $environment);
     }
 }

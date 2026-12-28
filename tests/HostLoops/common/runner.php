@@ -5,6 +5,8 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\HostLoops;
 
+use Dapr\Tests\Mocks\HelperProcess;
+
 /**
  * @param list<string> $argv
  */
@@ -25,40 +27,6 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
         exit(1);
     }
 
-    $fixture = null;
-    $fixturePid = null;
-    $activeCase = null;
-    $activeCasePid = null;
-    $cleaned = false;
-
-    $cleanup = static function () use (&$fixture, &$fixturePid, &$activeCase, &$activeCasePid, &$cleaned): void {
-        if ($cleaned) {
-            return;
-        }
-        $cleaned = true;
-        if ($activeCasePid !== null) {
-            stopProcess($activeCase, $activeCasePid, SIGKILL);
-            $activeCase = null;
-            $activeCasePid = null;
-        }
-        if ($fixturePid !== null) {
-            stopProcess($fixture, $fixturePid, SIGTERM);
-            $fixture = null;
-            $fixturePid = null;
-        }
-    };
-
-    register_shutdown_function($cleanup);
-    if (function_exists('pcntl_async_signals') && function_exists('pcntl_signal')) {
-        pcntl_async_signals(true);
-        $onSignal = static function (int $signal) use ($cleanup): never {
-            $cleanup();
-            exit(128 + $signal);
-        };
-        pcntl_signal(SIGTERM, $onSignal);
-        pcntl_signal(SIGINT, $onSignal);
-    }
-
     $failed = false;
     $rows = [];
     $all = [];
@@ -72,16 +40,7 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
         $port = (int) explode(':', (string) stream_socket_get_name($probe, false))[1];
         fclose($probe);
 
-        $fixture = proc_open(
-            [PHP_BINARY, __DIR__ . '/fixture.php', (string) $port],
-            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-            $fixturePipes,
-        );
-        if (!is_resource($fixture)) {
-            fwrite(STDERR, "failed to spawn fixture.php\n");
-            exit(1);
-        }
-        $fixturePid = proc_get_status($fixture)['pid'];
+        $fixture = HelperProcess::start([PHP_BINARY, __DIR__ . '/fixture.php', (string) $port]);
         $base = "http://127.0.0.1:$port";
         $ready = false;
         for ($i = 0; $i < 50; $i++) {
@@ -97,13 +56,13 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
             fwrite(STDERR, "fixture failed to start on $base\n");
             exit(1);
         }
-        fwrite(STDERR, sprintf("fixture pid %d on %s, php %s, %s\n", $fixturePid, $base, PHP_VERSION, $runtimeSummary));
+        fwrite(STDERR, sprintf("fixture on %s, php %s, %s\n", $base, PHP_VERSION, $runtimeSummary));
 
         foreach ($cases as $name) {
             if ($only !== null && !in_array($name, $only, true)) {
                 continue;
             }
-            [$exit, $out, $err] = runChild([PHP_BINARY, $casesFile, $name, $base], 60, $activeCase, $activeCasePid);
+            [$exit, $out, $err] = runChild([PHP_BINARY, $casesFile, $name, $base], 60);
 
             $result = null;
             if (preg_match('/^RESULT (.+)$/m', $out, $m)) {
@@ -149,7 +108,7 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
             $failed = true;
         }
     } finally {
-        $cleanup();
+        isset($fixture) && $fixture->stop();
     }
 
     foreach ($rows as $row) {
@@ -163,76 +122,26 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
 
 /**
  * @param list<string> $command
- * @param resource|null $activeProc
  *
  * @return array{0: int, 1: string, 2: string} exit code, stdout, stderr
  */
-function runChild(array $command, int $timeoutSeconds, mixed &$activeProc = null, ?int &$activePid = null): array
+function runChild(array $command, int $timeoutSeconds): array
 {
-    $proc = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    if (!is_resource($proc)) {
-        return [-1, '', 'failed to spawn child process'];
-    }
-    $activeProc = $proc;
-    $activePid = proc_get_status($proc)['pid'];
-    stream_set_blocking($pipes[1], false);
-    stream_set_blocking($pipes[2], false);
+    $process = HelperProcess::start($command, hasOutput: true, hasErrors: true, limit: $timeoutSeconds);
+    stream_set_blocking($process->output, false);
+    stream_set_blocking($process->errors, false);
     $out = $err = '';
-    $deadline = microtime(true) + $timeoutSeconds;
-    $exit = -1;
-    while (true) {
-        $out .= (string) stream_get_contents($pipes[1]);
-        $err .= (string) stream_get_contents($pipes[2]);
-        $status = proc_get_status($proc);
-        if (!$status['running']) {
-            $exit = $status['exitcode'];
-            break;
-        }
-        if (microtime(true) > $deadline) {
-            proc_terminate($proc, 9);
-            $err .= sprintf("\ntimed out after %d s", $timeoutSeconds);
-            break;
-        }
+    while (!feof($process->output) || !feof($process->errors)) {
+        $out .= (string) stream_get_contents($process->output);
+        $err .= (string) stream_get_contents($process->errors);
         usleep(20_000);
     }
-    $out .= (string) stream_get_contents($pipes[1]);
-    $err .= (string) stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
-    $closeExit = proc_close($proc);
-    if ($exit === -1) {
-        $exit = $closeExit;
+    $exit = $process->wait();
+    if ($exit === 128 + 9) {
+        $err .= sprintf("\nended by SIGKILL, which is what happens after %d s", $timeoutSeconds);
     }
-    $activeProc = null;
-    $activePid = null;
 
     return [$exit, $out, $err];
-}
-
-function stopProcess(mixed $proc, int $pid, int $signal): void
-{
-    if (function_exists('posix_kill')) {
-        @posix_kill($pid, $signal);
-    } elseif (is_resource($proc)) {
-        @proc_terminate($proc, $signal);
-    }
-    if (!is_resource($proc)) {
-        return;
-    }
-    $deadline = microtime(true) + 1.0;
-    while (microtime(true) < $deadline) {
-        if (!proc_get_status($proc)['running']) {
-            break;
-        }
-        usleep(10_000);
-    }
-    if (proc_get_status($proc)['running']) {
-        if (function_exists('posix_kill')) {
-            @posix_kill($pid, SIGKILL);
-        }
-        @proc_terminate($proc, 9);
-    }
-    @proc_close($proc);
 }
 
 function clipOutput(string $s): string

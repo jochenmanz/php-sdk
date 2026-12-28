@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Mocks;
 
-use PHPUnit\Framework\Assert;
-
 /**
  * A server with a certificate of its own for `localhost`, in a process of its own, because a TLS handshake needs both sides at
  * the same time. It accepts one connection and prints the first bytes that it receives over TLS.
@@ -21,13 +19,8 @@ final class TlsServer
         echo @stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_SERVER) ? fread($socket, 14) : '';
         PHP;
 
-    /**
-     * @param resource $process
-     * @param resource $output
-     */
     private function __construct(
-        private $process,
-        private $output,
+        private readonly HelperProcess $process,
         public readonly string $certificate,
         public readonly int $port,
     ) {}
@@ -50,10 +43,9 @@ final class TlsServer
     public static function start(string $host = 'localhost'): self
     {
         $file = self::certificateFor($host);
-        $process = proc_open([PHP_BINARY, '-r', self::SCRIPT, $file], [['null'], ['pipe', 'w'], ['null']], $pipes);
-        Assert::assertIsResource($process);
+        $process = HelperProcess::start([PHP_BINARY, '-r', self::SCRIPT, $file], hasOutput: true);
 
-        return new self($process, $pipes[1], $file, (int) fgets($pipes[1]));
+        return new self($process, $file, (int) fgets($process->output));
     }
 
     /**
@@ -63,8 +55,8 @@ final class TlsServer
      */
     public function received(): string
     {
-        $received = (string) stream_get_contents($this->output);
-        proc_close($this->process);
+        $received = (string) stream_get_contents($this->process->output);
+        $this->process->wait();
         unlink($this->certificate);
 
         return $received;

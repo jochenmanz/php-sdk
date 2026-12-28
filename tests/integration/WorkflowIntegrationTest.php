@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
 use Dapr\Client\SidecarConfig;
+use Dapr\Tests\Mocks\HelperProcess;
 use Dapr\Workflow\HistoryEvent;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
@@ -18,7 +19,7 @@ class WorkflowIntegrationTest extends TestCase
 {
     private const string APP = '127.0.0.1:9503';
 
-    /** @var list<resource> */
+    /** @var list<HelperProcess> */
     private array $processes = [];
 
     private DaprClient $client;
@@ -33,8 +34,7 @@ class WorkflowIntegrationTest extends TestCase
     #[\Override]
     protected function tearDown(): void
     {
-        array_map(proc_terminate(...), $this->processes);
-        array_map(proc_close(...), $this->processes);
+        array_map(static fn(HelperProcess $process) => $process->stop(), $this->processes);
         $this->processes = [];
     }
 
@@ -109,7 +109,7 @@ class WorkflowIntegrationTest extends TestCase
         $first = $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
         $id = $this->client->workflow->schedule('Everything', input: ['numbers' => [5]]);
         $this->client->workflow->waitForStart($id, timeoutSeconds: 20);
-        proc_terminate($first, 9);
+        $first->signal(9);
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
         // Until the sidecar has noticed both changes, it may reject the event
         for ($try = 0; true; $try++) {
@@ -189,7 +189,7 @@ class WorkflowIntegrationTest extends TestCase
             array_column($this->client->workflow->getHistory($before), 'type'),
             true,
         ));
-        $this->stop($first);
+        $first->stop();
 
         $second = $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'second']);
         $after = $workflows->schedule('Patched');
@@ -203,7 +203,7 @@ class WorkflowIntegrationTest extends TestCase
         self::assertSame('v2', $this->finish($new)->getOutput());
         $this->waitUntil(static fn(): bool => $workflows->getState($old)->runtimeStatus === WorkflowStatus::Stalled);
 
-        $this->stop($second);
+        $second->stop();
         $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'first']);
         self::assertSame('v1', $this->finish($old)->getOutput());
     }
@@ -229,15 +229,6 @@ class WorkflowIntegrationTest extends TestCase
         }
     }
 
-    /**
-     * @param resource $process
-     */
-    private function stop($process): void
-    {
-        proc_terminate($process);
-        $this->waitUntil(static fn(): bool => !proc_get_status($process)['running']);
-    }
-
     private function finish(string $id): WorkflowState
     {
         return $this->client->workflow->waitForCompletion($id, timeoutSeconds: 30);
@@ -246,15 +237,9 @@ class WorkflowIntegrationTest extends TestCase
     /**
      * @param list<string> $command
      * @param array<string, string> $environment
-     *
-     * @return resource
      */
-    private function start(array $command, array $environment = [])
+    private function start(array $command, array $environment = []): HelperProcess
     {
-        $null = ['file', '/dev/null', 'w'];
-        $process = proc_open($command, [1 => $null, 2 => $null], $pipes, env_vars: ['APP_API_TOKEN' => 'secret'] + $environment + getenv());
-        self::assertIsResource($process);
-
-        return $this->processes[] = $process;
+        return $this->processes[] = HelperProcess::start($command, environment: ['APP_API_TOKEN' => 'secret'] + $environment);
     }
 }

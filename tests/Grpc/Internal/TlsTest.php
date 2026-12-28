@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Grpc\Internal;
 
+use Dapr\Tests\Mocks\HelperProcess;
 use Dapr\Tests\Mocks\TlsServer;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -42,14 +43,12 @@ final class TlsTest extends TestCase
     ): void {
         $server = TlsServer::start($host);
         $trust = $isTrusted ? ['-d', "openssl.cafile={$server->certificate}"] : [];
-        $process = proc_open(
+        $process = HelperProcess::start(
             [PHP_BINARY, ...$trust, '-r', self::CLIENT, dirname(__DIR__, 3) . '/vendor/autoload.php', (string) $server->port, $caller],
-            [['null'], ['pipe', 'w'], ['null']],
-            $pipes,
+            hasOutput: true,
         );
-        self::assertIsResource($process);
-        $message = (string) stream_get_contents($pipes[1]);
-        proc_close($process);
+        $message = (string) stream_get_contents($process->output);
+        $process->wait();
 
         self::assertSame($received, $server->received(), $message);
         if ($received === '') {

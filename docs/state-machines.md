@@ -216,7 +216,7 @@ Invariants: only one call chain holds it; a Turn that belongs to none shares it 
 | held | another process enters | otherwise | held | `ActorBusy` |
 | held | a process leaves or dies | others are left | held | |
 | held | a process leaves | the last one | free | deletes the file |
-| held | a process dies | the last one | free | the next one uses the file again |
+| held | a process dies | the last one | free | the next one uses the file again, or it is deleted after a minute by a call at the same gate |
 
 In between: every step happens while the process holds one of 64 gate files, so no other one sees it half done. It never suspends.
 Known deviation: with Reentrancy, a call that the Sidecar repeats after a timeout has the same token as the one that still runs, and enters.

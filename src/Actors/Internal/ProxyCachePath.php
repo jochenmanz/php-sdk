@@ -75,7 +75,7 @@ final class ProxyCachePath
         return $entry['mode'];
     }
 
-    private static function effectiveUser(): int
+    public static function effectiveUser(): int
     {
         if (function_exists('posix_geteuid')) {
             return posix_geteuid();

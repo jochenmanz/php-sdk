@@ -278,10 +278,14 @@ Dapr normally holds back a second call until the first one has ended. If Dapr ha
 because its caller disconnected, the second one arrives while the first still runs. The SDK then rejects it before it does
 anything, also if the first one runs in another PHP process. Its caller gets a `DaprException` whose message contains
 `ERR_ACTOR_BUSY`, and can repeat the call. The same happens to any call that arrives while the changes of another one are being saved.
+Dapr repeats a rejected reminder like one that has failed: three times, a second apart. If your calls may run longer without a caller,
+give a reminder without a period a [`failurePolicy`](#timers-and-reminders), or it can be lost.
 
 - The PHP processes that serve an actor recognize each other by files in PHP's folder for temporary files, for example
   `/tmp/dapr-actor-locks-1000`. So they need the same folder and the same user, and must be able to write there. Otherwise actor calls
   fail with a message that names the folder. To use another one, set the environment variable `TMPDIR`, or `sys_temp_dir` in `php.ini`.
+  Do not empty the folder while the app runs: calls that run at that moment could then overlap with the next ones.
+- A process that dies frees its actors. If a call has forked a child process, the actor stays busy until the child has ended too.
 - If Dapr deactivates an actor whose call still runs in another process, `onDeactivation()` is not called.
 - When Dapr moves an actor to another machine, it waits for a running call only as long as `drainTimeout`. After that, calls could overlap.
 - With reentrancy, a call that Dapr repeats by a [resiliency policy](https://docs.dapr.io/operations/resiliency/) after a timeout looks like

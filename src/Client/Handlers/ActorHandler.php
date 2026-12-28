@@ -13,6 +13,7 @@ use Dapr\Client\Handlers\Internal\ReminderMessage;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\Internal\ResponseJson;
+use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Client\Internal\Transport\RpcTransport;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
@@ -35,6 +36,18 @@ final class ActorHandler
         private ReentrancyTokenContext $reentrancy,
         private RpcTransport $rpc,
     ) {}
+
+    /**
+     * @internal the actor runtime tells the actors of different apps on one machine apart with it
+     *
+     * @return string the same in all processes that use the same sidecar; a fake one belongs to its process
+     */
+    public function sidecar(): string
+    {
+        return $this->transport instanceof CurlTransport
+            ? $this->transport->address()
+            : getmypid() . '#' . spl_object_id($this->transport);
+    }
 
     /**
      * Calls a method of an actor. {@see \Dapr\Actors\ActorProxy} does this through the actor's interface.

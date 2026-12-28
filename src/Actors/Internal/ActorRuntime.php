@@ -45,7 +45,7 @@ class ActorRuntime
         ActorHandler $actorHandler,
     ) {
         $this->ledger = new KeyLedger($actorConfig->keepsActive() ? Retention::Keep : Retention::Drop);
-        $this->lock = new TurnLock();
+        $this->lock = new TurnLock($actorHandler->sidecar(...));
         $this->isReentrant = $actorConfig->isReentrant();
         $this->log = new RuntimeLog($logger);
         $this->classes = new RegisteredClasses($actorConfig);
